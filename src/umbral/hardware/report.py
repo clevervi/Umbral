@@ -56,7 +56,13 @@ def render_summary(record: Mapping[str, Any]) -> str:
         f"- Job remoto: `{job['id']}`" if job else "- Job remoto: — (no enviado)",
         f"- run_id: `{record['run_id']}`",
     ]
-    if record["status"] in {"submitted", "queued", "running"} and job:
+    if record["status"] == "submitted" and job:
+        lines.append(
+            "- Siguiente: `collect` espera el resultado (en `qpu.yml` es el paso siguiente); "
+            "si la espera se agota, lanza `qpu.yml` con `action=recover` y "
+            f"`job_id={job['id']}`."
+        )
+    elif record["status"] in {"queued", "running"} and job:
         lines.append(
             "- Pendiente: lanza `qpu.yml` con `action=recover` y "
             f"`job_id={job['id']}` para recoger el resultado."
@@ -123,6 +129,11 @@ def render_report(record: Mapping[str, Any]) -> str:
         f"tiempo de QPU facturado al plan: {_fmt(job['qpu_seconds'])} s"
         if job
         else "- Job remoto: —",
+        f"- Cuota de QPU al verificar la cuenta, antes del envío: "
+        f"{_fmt(provider['usage_remaining_seconds'])} s restantes de "
+        f"{_fmt(provider['usage_limit_seconds'])} s (no descuenta este job)"
+        if provider
+        else "- Cuota de QPU: —",
         f"- Shots: {execution['shots']} · tiempo máximo de QPU por job: "
         f"{execution['max_execution_time_s']} s",
         f"- Circuito: {circuit['num_qubits']} qubits, profundidad transpilada "

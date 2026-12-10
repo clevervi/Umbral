@@ -70,6 +70,41 @@ def test_summary_of_pending_job_explains_recovery(make_record: RecordFactory) ->
     assert "job_id=d1abcdef0123456789" in summary
 
 
+def test_summary_of_submitted_job_points_to_collect(make_record: RecordFactory) -> None:
+    record = make_record(
+        status="submitted",
+        result=None,
+        validation=None,
+        calibration=None,
+        **{"evidence.class": "unverified", "evidence.checks": None},
+    )
+    summary = render_summary(record)
+    assert "Siguiente: `collect` espera el resultado" in summary
+    assert "job_id=d1abcdef0123456789" in summary
+    assert "Pendiente" not in summary
+
+
+def test_report_says_quota_was_read_before_submission(make_record: RecordFactory) -> None:
+    text = render_report(make_record())
+    assert "antes del envío: 540 s restantes de 600 s (no descuenta este job)" in text
+
+
+def test_report_without_provider_has_no_quota(make_record: RecordFactory) -> None:
+    text = render_report(
+        make_record(
+            status="prepared",
+            provider=None,
+            backend=None,
+            job=None,
+            result=None,
+            validation=None,
+            calibration=None,
+            **{"evidence.class": "unverified", "evidence.checks": None},
+        )
+    )
+    assert "- Cuota de QPU: —" in text
+
+
 def test_summary_of_done_job(make_record: RecordFactory) -> None:
     summary = render_summary(make_record())
     assert "Veredicto: `pass`" in summary

@@ -1,0 +1,160 @@
+{
+  "backend": {
+    "name": "ibm_marrakesh",
+    "num_qubits": 156,
+    "processor_type": "Heron r2",
+    "simulator": false,
+    "version": "1.0.21"
+  },
+  "calibration": {
+    "last_update": "2026-12-10 15:01:22+00:00",
+    "qubits": {
+      "0": {
+        "readout_error": 0.0146484375,
+        "t1_s": 0.00016502722033400036,
+        "t2_s": 3.062583449710441e-05
+      },
+      "1": {
+        "readout_error": 0.017333984375,
+        "t1_s": 0.00021073505833935438,
+        "t2_s": 0.00016912106513570122
+      }
+    },
+    "source": "job.properties()",
+    "two_qubit_gate_errors": {
+      "cz_0_1": 0.0024590158072907153,
+      "cz_1_0": 0.0024590158072907153,
+      "rzz_0_1": 0.0030075351696818853,
+      "rzz_1_0": 0.0030075351696818853
+    }
+  },
+  "circuit": {
+    "depth": 8,
+    "layout": [
+      0,
+      1
+    ],
+    "name": "bell",
+    "num_clbits": 2,
+    "num_qubits": 2,
+    "ops": {
+      "cz": 1,
+      "measure": 2,
+      "rz": 6,
+      "sx": 3
+    },
+    "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nc[0] = measure q[0];\nc[1] = measure q[1];\n",
+    "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[2] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nc[0] = measure $0;\nc[1] = measure $1;\n"
+  },
+  "evidence": {
+    "checks": {
+      "backend_matches": true,
+      "backend_physical": true,
+      "executed_timestamp": true,
+      "instance_matches": true,
+      "job_done": true,
+      "plan_verified": true,
+      "qpu_usage_positive": true
+    },
+    "class": "hardware_measured"
+  },
+  "execution": {
+    "max_execution_time_s": 30,
+    "max_qubits": 5,
+    "options": {
+      "dynamical_decoupling": false,
+      "mode": "job",
+      "optimization_level": 1,
+      "primitive": "Sampler",
+      "twirling": false
+    },
+    "shots": 1024
+  },
+  "experiment_id": "ghz.v1",
+  "job": {
+    "error": null,
+    "id": "dcdchjvamn1s73apu580",
+    "provider_status": "DONE",
+    "qpu_seconds": 2.0,
+    "tags": [
+      "umbral",
+      "umbral-run-01a260a0-5003-7dfa-81cf-2a4f2cc655e2",
+      "umbral-exp-bell",
+      "umbral-shots-1024",
+      "umbral-backend-ibm_marrakesh",
+      "umbral-layout-0.1"
+    ],
+    "timestamps": {
+      "created": "2026-12-10T15:44:15.598759Z",
+      "finished": "2026-12-10T15:45:23.781689Z",
+      "running": "2026-12-10T15:44:17.142832Z"
+    }
+  },
+  "params": {
+    "n": 2
+  },
+  "provider": {
+    "instance_fingerprint": "d8d546ce729d57e5",
+    "name": "ibm_quantum",
+    "plan": "open",
+    "pricing_type": "free",
+    "region": "us-east",
+    "usage_limit_seconds": 600.0,
+    "usage_remaining_seconds": 600.0
+  },
+  "record_type": "hardware_run",
+  "reference": {
+    "engine": "reference",
+    "engine_version": "1",
+    "evidence_class": "simulated",
+    "probabilities": {
+      "00": 0.5,
+      "11": 0.5
+    }
+  },
+  "result": {
+    "counts": {
+      "00": 527,
+      "01": 16,
+      "10": 15,
+      "11": 466
+    }
+  },
+  "run_id": "01a260a0-5003-7dfa-81cf-2a4f2cc655e2",
+  "schema_version": "1",
+  "software": {
+    "adapter": "ibm.v1",
+    "commit": "f72f8fba0a2d4cbbcf88bfa3b6843a3b75ec5e2e",
+    "python": "3.12.16",
+    "sdk": {
+      "qiskit": "2.6.3",
+      "qiskit-ibm-runtime": "0.52.1"
+    },
+    "umbral": "0.1.0.dev0"
+  },
+  "status": "done",
+  "timestamps": {
+    "account_checked": "2026-12-10T15:44:13.045792Z",
+    "finished": "2026-12-10T15:45:53.194630Z",
+    "prepared": "2026-12-10T15:44:08.707823Z",
+    "submitted": "2026-12-10T15:44:15.710786Z",
+    "validated": "2026-12-10T15:45:53.194630Z"
+  },
+  "validation": {
+    "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+    "metrics": {
+      "hellinger_fidelity": 0.9688108465622758,
+      "p_ideal": 0.9697265625,
+      "p_ideal_ci95_high": 0.978591776246615,
+      "p_ideal_ci95_low": 0.957350232848603,
+      "shots": 1024.0,
+      "tvd": 0.044921875,
+      "uniform_baseline": 0.5
+    },
+    "verdict": {
+      "detail": "P(ideal) = 0.970, IC95 [0.957, 0.979] > 0.5",
+      "max_error": 0.044921875,
+      "status": "pass"
+    }
+  }
+}
