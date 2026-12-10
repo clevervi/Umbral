@@ -7,6 +7,8 @@ Subcomandos::
     umbral qpu check-account              barrera económica + backends físicos (sin enviar nada)
     umbral qpu prepare  --experiment K    registro 'prepared' con la referencia ideal (sin red)
     umbral qpu submit   --experiment K --shots N [--mitigation m3] --confirm "EJECUTAR EN QPU"
+    umbral qpu predict  --experiment K --shots N  simula con ruido con la calibración del
+                                                  backend (sin enviar jobs ni gastar cuota)
     umbral qpu collect  --record RUTA     espera y cierra un registro enviado
     umbral qpu recover  --job-id ID       reconstruye el registro solo con el ID remoto
     umbral qpu report   --record RUTA     informe Markdown (sin red)
@@ -33,7 +35,13 @@ from typing import Any, Final, TextIO
 from umbral.core.hardware import HardwareError, JobHandle, PlanNotAllowedError
 from umbral.hardware import ibm
 from umbral.hardware.cost import check_estimate, estimate_job
-from umbral.hardware.experiments import EXPERIMENTS, get_experiment
+from umbral.hardware.experiments import (
+    EXPERIMENTS,
+    PREDICTABLE,
+    HardwareExperiment,
+    get_experiment,
+    get_predictable,
+)
 from umbral.hardware.lifecycle import (
     DEFAULT_POLL_INTERVAL_S,
     Record,
@@ -53,11 +61,15 @@ from umbral.hardware.limits import (
     MAX_CIRCUITS,
     MAX_EXECUTION_TIME_S,
     MAX_EXECUTIONS_PER_JOB,
-    MAX_QUBITS,
     MIN_REMAINING_SECONDS,
+    PREDICT_MAX_QUBITS,
+    QUBIT_STAGES,
     SHOT_CHOICES,
+    check_shots,
     execution_limits,
 )
+from umbral.hardware.prediction import predict
+from umbral.hardware.prediction_report import render_prediction_report, render_prediction_summary
 from umbral.hardware.readout import MITIGATION_CHOICES, MITIGATION_METHOD, calibration_size
 from umbral.hardware.report import render_report, render_summary
 
@@ -74,7 +86,7 @@ __all__ = [
 ]
 
 CONFIRMATION: Final = "EJECUTAR EN QPU"
-ACTIONS: Final = ("check-account", "submit", "recover")
+ACTIONS: Final = ("check-account", "submit", "recover", "predict")
 """Acciones de ``qpu.yml``."""
 EXIT_USAGE: Final = 2
 EXIT_JOB_FAILED: Final = 6
@@ -136,7 +148,7 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
 
     req = commands.add_parser("check-request", help="valida los inputs de qpu.yml, sin red")
     req.add_argument("--action", required=True, choices=ACTIONS)
-    req.add_argument("--experiment", required=True, choices=sorted(EXPERIMENTS))
+    req.add_argument("--experiment", required=True, choices=sorted(PREDICTABLE))
     req.add_argument("--shots", type=int, required=True, choices=SHOT_CHOICES)
     req.add_argument("--mitigation", default="none", choices=MITIGATION_CHOICES)
     req.add_argument("--backend", default="")
@@ -167,6 +179,14 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
     experiment_args(sub)
     sub.add_argument("--backend", type=_backend, default=None)
     sub.add_argument("--confirm", required=True, help=f'debe ser exactamente "{CONFIRMATION}"')
+
+    pred = commands.add_parser(
+        "predict", help="predicción con ruido con la calibración del backend, sin enviar nada"
+    )
+    pred.add_argument("--experiment", required=True, choices=sorted(PREDICTABLE))
+    pred.add_argument("--shots", type=int, default=DEFAULT_SHOTS, choices=SHOT_CHOICES)
+    pred.add_argument("--backend", type=_backend, default=None)
+    pred.add_argument("--out", type=Path, default=Path("qpu-runs"))
 
     col = commands.add_parser("collect", help="espera y cierra un registro enviado")
     col.add_argument("--record", type=Path, required=True)
@@ -246,9 +266,13 @@ def _status(session: Session, out: _Out) -> int:
     if status == "not_configured":
         out.line(ibm.NOT_CONFIGURED_MESSAGE)
     out.line(f"experimentos permitidos: {', '.join(EXPERIMENTS)}")
+    candidates = [key for key in PREDICTABLE if key not in EXPERIMENTS]
+    if candidates:
+        out.line(f"candidatos (solo predict): {', '.join(candidates)}")
     out.line(
         f"límites: shots {ALLOWED_SHOTS} ({' y '.join(map(str, EXTENDED_SHOTS))} solo en "
-        f"circuitos marcados), ≤ {MAX_QUBITS} qubits, ≤ {MAX_CIRCUITS} circuitos, ≤ "
+        f"circuitos marcados), etapas de qubits aprobadas {QUBIT_STAGES} (cada experimento "
+        f"declara la suya), ≤ {MAX_CIRCUITS} circuitos, ≤ "
         f"{MAX_EXECUTIONS_PER_JOB} ejecuciones y ≤ {MAX_EXECUTION_TIME_S} s de QPU por job, "
         f"cuota mínima restante {MIN_REMAINING_SECONDS} s"
     )
@@ -326,6 +350,26 @@ def _submit(session: Session, args: argparse.Namespace, out: _Out) -> int:
     return _finish(record, path, out)
 
 
+def _predict(session: Session, args: argparse.Namespace, out: _Out) -> int:
+    record, path = predict(
+        session,
+        get_predictable(args.experiment),
+        shots=args.shots,
+        out_dir=args.out,
+        backend_name=args.backend,
+    )
+    report = path.with_suffix(".md")
+    report.write_text(render_prediction_report(record), encoding="utf-8")
+    out.line(f"predicción: {path}")
+    out.line(f"informe: {report}")
+    for circuit in record["circuits"]:
+        verdict = circuit["predicted"]["validation"]["verdict"]
+        out.line(f"{circuit['name']}: {verdict['status']} — {verdict['detail']} (simulated)")
+    out.summary(render_prediction_summary(record))
+    out.output("record", str(path))
+    return 0
+
+
 def _collect(session: Session, args: argparse.Namespace, out: _Out) -> int:
     record = collect(
         session, args.record, timeout_s=args.wait_timeout, poll_interval_s=args.poll_interval
@@ -360,19 +404,21 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
             "### UMBRAL · QPU · petición rechazada\n\n" + "\n".join(f"- {p}" for p in problems)
         )
         return EXIT_USAGE
-    experiment = get_experiment(args.experiment)
+    experiment = get_predictable(args.experiment)
+    if args.action == "predict":
+        return _check_predict(args, experiment, out)
     count = len(experiment.batch)
     widest = max(circuit.num_qubits for circuit in experiment.circuits())
     calibration = calibration_size(widest) if args.mitigation == MITIGATION_METHOD else 0
     estimate = estimate_job(count + calibration, args.shots)
     if args.action == "submit":
         try:
-            limits = execution_limits(args.shots, max_shots=experiment.max_shots)
+            limits = execution_limits(
+                args.shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits
+            )
             check_estimate(None, limits, estimate)
         except PlanNotAllowedError as exc:
-            out.line(f"petición rechazada: {exc}")
-            out.summary(f"### UMBRAL · QPU · petición rechazada\n\n- {exc}")
-            return exc.exit_code
+            return _rejected(exc, out)
     lines = [
         "### UMBRAL · QPU · petición",
         "",
@@ -385,13 +431,50 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         else "- Mitigación de lectura: ninguna (cuentas en bruto)",
         f"- Tiempo de QPU estimado: {estimate.seconds:.2f} s para {estimate.executions} "
         "ejecuciones (fórmula de IBM, sin red; la cuota se comprueba en el paso con secretos)",
-        f"- Límites: ≤ {experiment.max_shots} shots por circuito en este experimento, ≤ "
-        f"{MAX_QUBITS} qubits, ≤ {MAX_CIRCUITS} circuitos, ≤ {MAX_EXECUTIONS_PER_JOB} "
+        f"- Límites: ≤ {experiment.max_shots} shots por circuito y ≤ {experiment.max_qubits} "
+        f"qubits en este experimento, ≤ {MAX_CIRCUITS} circuitos, ≤ {MAX_EXECUTIONS_PER_JOB} "
         f"ejecuciones y ≤ {MAX_EXECUTION_TIME_S} s de QPU por job, cuota mínima restante "
         f"{MIN_REMAINING_SECONDS} s; solo Open Plan gratuito en us-east",
     ]
     if args.action == "recover":
         lines.append(f"- Job a recuperar: `{args.job_id}`")
+    for line in lines[2:]:
+        out.line(line[2:])
+    out.summary("\n".join(lines))
+    return 0
+
+
+def _rejected(exc: PlanNotAllowedError, out: _Out) -> int:
+    out.line(f"petición rechazada: {exc}")
+    out.summary(f"### UMBRAL · QPU · petición rechazada\n\n- {exc}")
+    return exc.exit_code
+
+
+def _check_predict(args: argparse.Namespace, experiment: HardwareExperiment, out: _Out) -> int:
+    """``predict`` no envía nada: solo valida shots y explica qué hará."""
+    try:
+        check_shots(args.shots, max_shots=experiment.max_shots)
+    except PlanNotAllowedError as exc:
+        return _rejected(exc, out)
+    count = len(experiment.batch)
+    stage = (
+        f"etapa aprobada de {experiment.max_qubits} qubits"
+        if experiment.approved
+        else f"candidato de la etapa de {experiment.max_qubits} qubits, aún no aprobada"
+    )
+    lines = [
+        "### UMBRAL · QPU · petición",
+        "",
+        "- Acción: `predict` (simulación con ruido con la calibración publicada del backend; "
+        "no envía ningún job ni gasta cuota)",
+        f"- Experimento: `{experiment.key}` ({experiment.description}), {count} "
+        f"{'circuito' if count == 1 else 'circuitos'}, {args.shots} shots por circuito para "
+        "las cuentas esperadas",
+        f"- Etapa: {stage}",
+        f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
+        f"- Límites: ≤ {PREDICT_MAX_QUBITS} qubits activos por circuito (matriz densidad); "
+        "la barrera económica se comprueba igual que al enviar",
+    ]
     for line in lines[2:]:
         out.line(line[2:])
     out.summary("\n".join(lines))
@@ -429,6 +512,7 @@ def run(
             "check-account": lambda: _check_account(session, out),
             "prepare": lambda: _prepare(session, args, out),
             "submit": lambda: _submit(session, args, out),
+            "predict": lambda: _predict(session, args, out),
             "collect": lambda: _collect(session, args, out),
             "recover": lambda: _recover(session, args, out),
         }

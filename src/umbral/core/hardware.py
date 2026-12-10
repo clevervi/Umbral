@@ -369,6 +369,8 @@ class QPUProvider(Protocol):
       al job completo y vuelve en cuanto el proveedor lo acepta, sin esperar su resultado.
     - ``fetch`` funciona con solo el ``job_id``, también días después del envío, y devuelve las
       cuentas de cada circuito en el orden de envío.
+    - ``noise_calibration`` lee la calibración publicada de un backend ya listado, solo de los
+      qubits pedidos y de las puertas entre ellos, sin enviar nada ni gastar cuota (#102).
     """
 
     @property
@@ -396,5 +398,9 @@ class QPUProvider(Protocol):
     def fetch(self, job_id: str, qubits: Sequence[int] = ()) -> ProviderResult: ...
 
     def cancel(self, job_id: str) -> None: ...
+
+    def noise_calibration(
+        self, backend: BackendDescriptor, qubits: Sequence[int]
+    ) -> Mapping[str, JSONValue]: ...
 
     def software_versions(self) -> Mapping[str, str]: ...

@@ -93,7 +93,10 @@ __all__ = [
     "TAG_PREFIX",
     "Record",
     "Session",
+    "account_entry",
+    "backend_entry",
     "collect",
+    "compile_batch",
     "experiment_for",
     "finalize",
     "job_tags",
@@ -103,6 +106,7 @@ __all__ = [
     "record_path",
     "recover",
     "save_record",
+    "select_backend",
     "submit",
     "utc_now",
     "wait",
@@ -185,7 +189,9 @@ def new_record(
     if mitigation not in MITIGATION_CHOICES:
         raise ValueError(f"mitigación {mitigation!r} no admitida; valores: {MITIGATION_CHOICES}")
     circuits = experiment.circuits()
-    limits = execution_limits(shots, max_shots=experiment.max_shots)
+    limits = execution_limits(
+        shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits
+    )
     readout = (
         _readout_entry(max(c.num_qubits for c in circuits))
         if mitigation == MITIGATION_METHOD
@@ -296,8 +302,9 @@ def experiment_for(record: Mapping[str, Any]) -> HardwareExperiment:
     )
 
 
-def _apply_account(record: Record, account: AccountCheck, now: str) -> None:
-    record["provider"] = {
+def account_entry(account: AccountCheck) -> dict[str, Any]:
+    """Bloque ``provider`` de un registro: la cuenta verificada, con la instancia como huella."""
+    return {
         "name": account.provider,
         "plan": account.plan,
         "pricing_type": account.pricing_type,
@@ -306,17 +313,26 @@ def _apply_account(record: Record, account: AccountCheck, now: str) -> None:
         "usage_remaining_seconds": account.usage_remaining_seconds,
         "usage_limit_seconds": account.usage_limit_seconds,
     }
-    record["timestamps"]["account_checked"] = now
 
 
-def _apply_backend(record: Record, backend: BackendDescriptor) -> None:
-    record["backend"] = {
+def backend_entry(backend: BackendDescriptor) -> dict[str, Any]:
+    """Bloque ``backend`` de un registro."""
+    return {
         "name": backend.name,
         "num_qubits": backend.num_qubits,
         "version": backend.version,
         "processor_type": backend.processor_type,
         "simulator": False,
     }
+
+
+def _apply_account(record: Record, account: AccountCheck, now: str) -> None:
+    record["provider"] = account_entry(account)
+    record["timestamps"]["account_checked"] = now
+
+
+def _apply_backend(record: Record, backend: BackendDescriptor) -> None:
+    record["backend"] = backend_entry(backend)
 
 
 def _apply_compiled(
@@ -332,7 +348,7 @@ def _apply_compiled(
         )
 
 
-def _compile_batch(
+def compile_batch(
     provider: QPUProvider, circuits: Sequence[Circuit], backend: BackendDescriptor
 ) -> tuple[tuple[CompiledCircuit, ...], tuple[int, ...]]:
     """Compila el lote con un layout inicial compartido. Devuelve los circuitos compilados en
@@ -498,7 +514,7 @@ def parse_tags(tags: Sequence[str]) -> dict[str, str]:
     return parsed
 
 
-def _select_backend(
+def select_backend(
     provider: QPUProvider, backends: Sequence[BackendDescriptor], name: str | None, qubits: int
 ) -> BackendDescriptor:
     if not backends:
@@ -537,14 +553,16 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     account = provider.verify_account()
     _apply_account(record, account, session.clock())
     save_record(record, path)
-    limits = execution_limits(shots, max_shots=experiment.max_shots)
+    limits = execution_limits(
+        shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits
+    )
     check_estimate(account, limits, estimate_job(_pub_count(record), limits.shots))
 
     circuits = experiment.circuits()
     widest = max(circuit.num_qubits for circuit in circuits)
     backends = provider.list_backends(min_qubits=widest)
-    backend = _select_backend(provider, backends, backend_name, widest)
-    compiled, initial_layout = _compile_batch(provider, circuits, backend)
+    backend = select_backend(provider, backends, backend_name, widest)
+    compiled, initial_layout = compile_batch(provider, circuits, backend)
     _apply_backend(record, backend)
     _apply_compiled(record, compiled, initial_layout)
     calibration = _compile_calibration(provider, record, backend)

@@ -56,6 +56,7 @@ from umbral.core.hardware import (
 )
 from umbral.engines.ir import Circuit
 from umbral.engines.qasm import to_qasm2, to_qasm3
+from umbral.hardware.calibration import noise_calibration
 from umbral.hardware.cost import check_estimate, estimate_job
 from umbral.hardware.credentials import IBMCredentials, fingerprint, parse_crn, redact
 from umbral.hardware.limits import (
@@ -607,6 +608,30 @@ class IBMQuantumProvider:
             calibration=_calibration(job, qubits) if snapshot.state == "done" else {},
             error=snapshot.error,
         )
+
+    def noise_calibration(
+        self, backend: BackendDescriptor, qubits: Sequence[int]
+    ) -> dict[str, JSONValue]:
+        """Calibración publicada del backend (``properties(refresh=True)``) de ``qubits`` y de
+        las puertas entre ellos. No envía nada ni gasta cuota (#102)."""
+        native = self._backends.get(backend.name)
+        if native is None:
+            raise BackendSelectionError(
+                self.name, f"{backend.name} no salió de list_backends() en esta sesión"
+            )
+        try:
+            props: Any = native.properties(refresh=True)
+            data: Any = None if props is None else props.to_dict()
+        except Exception as exc:
+            raise self._wrap(ProviderError, "no se pudo leer la calibración", exc) from None
+        if not isinstance(data, Mapping):
+            raise ProviderError(self.name, f"{backend.name} no publica calibración ahora")
+        try:
+            return noise_calibration(
+                cast("Mapping[str, Any]", data), qubits, source="backend.properties()"
+            )
+        except ValueError as exc:
+            raise ProviderError(self.name, str(exc)) from None
 
     def cancel(self, job_id: str) -> None:
         job = self._job(job_id)

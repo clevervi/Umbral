@@ -8,6 +8,11 @@ Cada experimento es un **lote** de uno o más circuitos que viajan en un solo jo
 circuito (#96): comparten backend, layout inicial, opciones y coste fijo por job. Cada circuito
 tiene su referencia ideal y su criterio de validación; un ``analyzer`` opcional combina las
 cuentas de todo el lote en un veredicto de experimento.
+
+Cada experimento declara su tope de qubits (#102). :data:`EXPERIMENTS` solo admite topes de
+etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATES` son
+experimentos de una etapa aún no aprobada, que solo se pueden predecir con ruido
+(``umbral qpu predict``) hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción.
 """
 
 from __future__ import annotations
@@ -20,13 +25,22 @@ from typing import Final
 from umbral.core.contracts import EngineOptions, JSONValue
 from umbral.engines.ir import Circuit
 from umbral.engines.reference import REFERENCE_VERSION, ReferenceEngine
-from umbral.hardware.limits import ALLOWED_SHOTS, EXTENDED_SHOTS, MAX_CIRCUITS, MAX_QUBITS
+from umbral.hardware.limits import (
+    ALLOWED_SHOTS,
+    EXTENDED_SHOTS,
+    MAX_CIRCUITS,
+    MAX_QUBITS,
+    PREDICT_MAX_QUBITS,
+    QUBIT_STAGES,
+)
 from umbral.hardware.validation import HardwareValidation, validate_ghz
 from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
 from umbral.research.entanglement import ghz_circuit
 
 __all__ = [
+    "CANDIDATES",
     "EXPERIMENTS",
+    "PREDICTABLE",
     "REFERENCE_ENGINE",
     "REFERENCE_ENGINE_VERSION",
     "Analyzer",
@@ -34,6 +48,7 @@ __all__ = [
     "HardwareExperiment",
     "Validator",
     "get_experiment",
+    "get_predictable",
     "reference_probabilities",
 ]
 
@@ -70,7 +85,11 @@ class BatchCircuit:
 @dataclass(frozen=True, slots=True)
 class HardwareExperiment:
     """Experimento permitido en QPU: lote fijo de circuitos, referencias ideales y criterios
-    de validación. El orden de ``batch`` es el orden de los PUB en el job y en el registro."""
+    de validación. El orden de ``batch`` es el orden de los PUB en el job y en el registro.
+
+    ``max_qubits`` es el tope de qubits del experimento (#102): ningún circuito del lote puede
+    superarlo, y solo se envía a la QPU si es una etapa aprobada.
+    """
 
     key: str
     experiment_id: str
@@ -78,12 +97,17 @@ class HardwareExperiment:
     description: str
     batch: tuple[BatchCircuit, ...]
     analyzer: Analyzer | None = None
+    max_qubits: int = MAX_QUBITS
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
         object.__setattr__(self, "batch", tuple(self.batch))
         if not 1 <= len(self.batch) <= MAX_CIRCUITS:
             raise ValueError(f"{self.key}: el lote necesita entre 1 y {MAX_CIRCUITS} circuitos")
+        if not 1 <= self.max_qubits <= PREDICT_MAX_QUBITS:
+            raise ValueError(
+                f"{self.key}: max_qubits={self.max_qubits} fuera de [1, {PREDICT_MAX_QUBITS}]"
+            )
 
     @property
     def max_shots(self) -> int:
@@ -91,12 +115,23 @@ class HardwareExperiment:
         mismos shots en todos sus PUB)."""
         return min(item.max_shots for item in self.batch)
 
+    @property
+    def approved(self) -> bool:
+        """Si su tope de qubits es una etapa aprobada: solo entonces se puede enviar."""
+        return self.max_qubits in QUBIT_STAGES
+
     def circuits(self) -> tuple[Circuit, ...]:
-        """Circuitos del lote, en orden. Nombres únicos y como mucho ``MAX_QUBITS`` qubits."""
+        """Circuitos del lote, en orden. Nombres únicos y como mucho ``max_qubits`` qubits.
+
+        Raises:
+            ValueError: un circuito supera el tope del experimento o hay nombres repetidos.
+        """
         circuits = tuple(item.build() for item in self.batch)
         for circuit in circuits:
-            if circuit.num_qubits > MAX_QUBITS:
-                raise ValueError(f"{self.key}: {circuit.num_qubits} qubits superan {MAX_QUBITS}")
+            if circuit.num_qubits > self.max_qubits:
+                raise ValueError(
+                    f"{self.key}: {circuit.num_qubits} qubits superan su tope de {self.max_qubits}"
+                )
         names = [circuit.name for circuit in circuits]
         if len(set(names)) != len(names):
             raise ValueError(f"{self.key}: nombres de circuito repetidos en el lote: {names}")
@@ -145,20 +180,31 @@ def _ghz_item(n: int) -> BatchCircuit:
     return BatchCircuit(build=lambda: ghz_circuit(n), validator=validate_ghz)
 
 
-def _ghz(key: str, n: int, description: str) -> HardwareExperiment:
+def _ghz(key: str, n: int, description: str, max_qubits: int = MAX_QUBITS) -> HardwareExperiment:
     return HardwareExperiment(
         key=key,
         experiment_id=GHZ_ID,
         params={"n": n},
         description=description,
         batch=(_ghz_item(n),),
+        max_qubits=max_qubits,
     )
+
+
+def _registry(
+    *, approved: bool, **experiments: HardwareExperiment
+) -> Mapping[str, HardwareExperiment]:
+    for key, experiment in experiments.items():
+        if experiment.key != key or experiment.approved != approved:
+            raise ValueError(f"{key}: clave o etapa de qubits incoherente con su lista")
+    return MappingProxyType(experiments)
 
 
 _GHZ_SIZES: Final = (2, 3, 5)
 
-EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
-    {
+EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=True,
+    **{
         "bell": _ghz("bell", 2, "Estado de Bell (GHZ de 2 qubits)"),
         "ghz3": _ghz("ghz3", 3, "GHZ de 3 qubits"),
         "ghz5": _ghz("ghz5", 5, "GHZ de 5 qubits"),
@@ -169,9 +215,20 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
             description="GHZ de 2, 3 y 5 qubits en un solo job (3 circuitos, layout compartido)",
             batch=tuple(_ghz_item(n) for n in _GHZ_SIZES),
         ),
-    }
+    },
 )
-"""Claves permitidas en ``qpu.yml`` (input ``experiment``)."""
+"""Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
+
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=False,
+    ghz8=_ghz("ghz8", 8, "GHZ de 8 qubits (etapa de 8 qubits, solo predict)", max_qubits=8),
+)
+"""Experimentos de etapas aún no aprobadas: solo admiten ``predict`` (#102)."""
+
+PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
+    {**EXPERIMENTS, **CANDIDATES}
+)
+"""Experimentos que admite ``umbral qpu predict``: los enviables y los candidatos."""
 
 REFERENCE_ENGINE_VERSION: Final = REFERENCE_VERSION
 
@@ -187,3 +244,18 @@ def get_experiment(key: str) -> HardwareExperiment:
     except KeyError:
         allowed = ", ".join(EXPERIMENTS)
         raise ValueError(f"experimento {key!r} no permitido; opciones: {allowed}") from None
+
+
+def get_predictable(key: str) -> HardwareExperiment:
+    """Experimento enviable o candidato, para ``predict``.
+
+    Raises:
+        ValueError: la clave no está en :data:`PREDICTABLE`.
+    """
+    try:
+        return PREDICTABLE[key]
+    except KeyError:
+        allowed = ", ".join(PREDICTABLE)
+        raise ValueError(
+            f"experimento {key!r} no admitido en predict; opciones: {allowed}"
+        ) from None
