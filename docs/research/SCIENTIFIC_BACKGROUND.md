@@ -29,7 +29,24 @@ Clasificación: **publicado**. Las cifras son de los autores y dependen de sus s
 | RSA-2048 | Gidney & Ekerå (2021), *Quantum* 5, 433 | — | — | 2·10⁷ qubits físicos, 8 h | Revisado |
 | RSA-2048 | Gidney (2025), arXiv:2505.15917 | — | — | < 10⁶ qubits físicos (título) | Preprint |
 
-Ningún ordenador cuántico criptográficamente relevante existe a la fecha de consulta. Los experimentos de UMBRAL (decenas de qubits simulados) **no** constituyen evidencia de capacidad para romper criptografía real.
+Ningún ordenador cuántico criptográficamente relevante existe a la fecha de consulta. Los experimentos de UMBRAL (decenas de qubits simulados y circuitos de pocos qubits en QPU físicas) **no** constituyen evidencia de capacidad para romper criptografía real.
+
+## 2.1 Hardware físico y progresión criptográfica de UMBRAL
+
+Desde [UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md) la evidencia principal procede de QPU físicas (primer proveedor: IBM Quantum Open Plan). Hechos que limitan lo que se puede medir (clase **publicado**, consultado el 2026-12-10): el Open Plan da hasta 10 minutos de QPU por ventana móvil de 28 días, solo en `us-east` y sin sesiones ([IBM Quantum, planes](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-platform/plans-overview)); cada procesador publica su calibración (T1, T2, errores de lectura y de puertas de dos qubits), y esos errores limitan la profundidad útil sin corrección de errores. UMBRAL toma esos valores de la calibración registrada en cada `hardware_run.v1`, nunca de cifras genéricas.
+
+Progresión prevista, cada paso con datos sintéticos verificables por un algoritmo clásico independiente ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)):
+
+| Paso | Qué se mide en hardware | Clase esperada | Issue |
+|---|---|---|---|
+| 1. Entrelazamiento (Bell, GHZ 3–5) | Distancia a la distribución ideal, P(estados ideales) con IC de Wilson | `hardware_measured` vs `simulated` | [#87](https://github.com/clevervi/Umbral/issues/87), [#88](https://github.com/clevervi/Umbral/issues/88) |
+| 2. Aritmética modular y campos finitos | Oráculos clásicos (sin QPU) | — | [#38](https://github.com/clevervi/Umbral/issues/38) |
+| 3. QFT y QPE de 2–4 qubits | Degradación frente al ideal según profundidad | `hardware_measured` | [#39](https://github.com/clevervi/Umbral/issues/39), [#89](https://github.com/clevervi/Umbral/issues/89) |
+| 4. Logaritmo discreto sintético en (ℤ/pℤ)* | Probabilidad de recuperar x frente a la teórica | `simulated`, `hardware_measured` si cabe | [#90](https://github.com/clevervi/Umbral/issues/90) |
+| 5. ECDLP en curvas de juguete | Circuitos mínimos; probablemente ruido: se mide cuánto | `simulated`, `hardware_measured` | [#41](https://github.com/clevervi/Umbral/issues/41), [#91](https://github.com/clevervi/Umbral/issues/91) |
+| 6. Comparación con estimaciones de secp256k1 (§2) | Brecha por dimensión (qubits lógicos y físicos, Toffoli, profundidad, tiempo) | `estimated` frente a `published` | [#47](https://github.com/clevervi/Umbral/issues/47), [#92](https://github.com/clevervi/Umbral/issues/92) |
+
+Resolver una instancia de juguete (p. ej. una curva sobre F_p con p de pocos bits) **no** es un paso medible hacia el problema de 256 bits: la distancia está en los recursos de §2, no en la existencia del algoritmo.
 
 ## 3. Criptografía post-cuántica (NIST)
 

@@ -1,13 +1,17 @@
 # Arquitectura de UMBRAL
 
 Estado: **propuesta aprobable** (planificación). Las secciones marcadas *pendiente de evidencia* dependen de Issues de M0.
+Objetivo principal: ejecución en QPU físicas, con los simuladores como herramientas auxiliares ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md)).
 Decisiones de soporte: [UMBRAL-0002](../decisions/UMBRAL-0002-monolito-modular.md) (monolito modular), [UMBRAL-0004](../decisions/UMBRAL-0004-motores-como-adaptadores-opcionales.md) (motores opcionales), [UMBRAL-0005](../decisions/UMBRAL-0005-github-actions-y-permisos.md) (Actions y permisos), [UMBRAL-0006](../decisions/UMBRAL-0006-contrato-de-resultados.md) (contrato de resultados), [UMBRAL-0007](../decisions/UMBRAL-0007-autoevolucion-controlada.md) (autoevolución).
 
 ## 1. Objetivos y restricciones
 
 | Restricción | Consecuencia arquitectónica |
 |---|---|
-| Coste cero, sin credenciales personales | Cómputo solo en runners estándar de GitHub; orquestación con `GITHUB_TOKEN` |
+| Evidencia principal de hardware físico | Contrato `QPUProvider` separado de los motores de simulación; registro `hardware_run.v1` con prueba de procedencia |
+| Coste cero | Runners estándar de GitHub; QPU solo con IBM Quantum Open Plan y una barrera que aborta antes de enviar ante cualquier instancia de pago |
+| Una sola credencial personal | La API key de IBM Quantum solo en el Environment protegido de `qpu.yml`; el resto se orquesta con `GITHUB_TOKEN` y el CI no la necesita |
+| Cuota de QPU mínima (≈ 10 min / 28 días) | Ejecución solo manual, lista cerrada de experimentos, shots y tiempo máximo acotados; sin reintentos ni ejecuciones programadas |
 | Sin GPU | Motores evaluados en CPU; capacidades detectadas en tiempo de ejecución |
 | Recursos del runner no garantizados | Nada asume 4 vCPU/16 GB: el Core mide el entorno y los motores comprueban memoria antes de ejecutar |
 | Reproducibilidad | Semillas jerárquicas, captura de entorno, esquema de resultados versionado |
@@ -38,6 +42,12 @@ flowchart TB
         cudaq[CUDA-Q CPU*]
         select[selection]
     end
+    subgraph Hardware["hardware — QPU físicas"]
+        prov[QPUProvider<br/>ibm]
+        barrier[barrera económica]
+        life[ciclo de vida del job]
+        hval[validación + informe]
+    end
     subgraph Research["research — experimentos"]
         arith[arithmetic] --> shor[shor / QPE]
         arith --> ecdlp[ecdlp_toy]
@@ -56,6 +66,10 @@ flowchart TB
     Research --> contracts
     Research --> ir
     Engines --> contracts
+    Hardware --> contracts
+    Hardware --> Research
+    Hardware -. referencia ideal .-> ref
+    CLI --> Hardware
     Bench --> Core
     Bench --> Engines
     Opt --> Bench
@@ -68,15 +82,16 @@ flowchart TB
 
 | Paquete | Responsabilidad | Puede importar |
 |---|---|---|
-| `umbral.core` | Contratos, registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema`, `psutil` |
+| `umbral.core` | Contratos (incluido `QPUProvider` y `hardware_run.v1`), registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema`, `psutil` |
 | `umbral.engines` | IR ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)), OpenQASM, adaptadores, detección de capacidades, selección de backend | `core`, NumPy; cada motor solo dentro de su adaptador y con import perezoso |
-| `umbral.research` | Definición de experimentos y su validación matemática | `core`, `engines.ir` (nunca un motor concreto) |
+| `umbral.research` | Definición de experimentos y su validación matemática | `core`, `engines.ir` (nunca un motor concreto ni un proveedor de QPU) |
+| `umbral.hardware` | Proveedores de QPU, barrera económica, ciclo de vida de jobs remotos, validación frente a la referencia, informes y CLI `umbral qpu` | `core`, `engines.ir`, `engines.reference`, `research`; cada SDK de proveedor solo dentro de su módulo y con import perezoso |
 | `umbral.benchmarking` | Medición, estadística, comparación, historial | `core`, `engines` (vía registro) |
 | `umbral.optimization` | Espacios de búsqueda, buscadores, base de conocimiento | `core`, `benchmarking` |
 | `umbral.automation` | Generar diffs allowlisted, cuerpos de PR/Issue | todos menos `reporting` interno |
 | `umbral.reporting` | Informes y gráficos a partir de resultados validados | `core` |
 
-Un test de arquitectura ([`tests/architecture`](../../tests/architecture/test_core_imports.py), [#23](https://github.com/clevervi/Umbral/issues/23)) falla si `umbral.core` importa algo fuera de la stdlib, `jsonschema` y `psutil`, también en imports perezosos.
+Un test de arquitectura ([`tests/architecture`](../../tests/architecture/test_core_imports.py), [#23](https://github.com/clevervi/Umbral/issues/23)) falla si `umbral.core` importa algo fuera de la stdlib, `jsonschema` y `psutil`, también en imports perezosos, si `umbral.engines` o `umbral.research` importan `umbral.hardware`, o si un SDK de proveedor se importa fuera de su adaptador.
 
 ## 3. Contratos
 
@@ -117,6 +132,51 @@ Adaptadores registrados en `default_registry()`:
 Los motores statevector comparten [`umbral.engines.statevector`](../../src/umbral/engines/statevector.py): solo calculan amplitudes, y ese módulo resuelve resets iniciales, medidas terminales, la proyección sobre bits clásicos y el muestreo con la semilla.
 
 El motor de referencia [`umbral.engines.reference`](../../src/umbral/engines/reference.py) es un statevector NumPy (complex64 o complex128) sin extras, pensado como oráculo de corrección hasta ~20 qubits (límite duro 24). Admite resets iniciales y medidas terminales; sin medidas devuelve cadenas sobre los qubits y con medidas sobre los bits clásicos.
+
+### Hardware cuántico físico ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md))
+
+Un QPU remoto no es un motor: es asíncrono, espera en cola, consume cuota y su resultado necesita prueba de procedencia. Por eso no implementa `EngineAdapter`, sino su propio contrato en [`umbral.core.hardware`](../../src/umbral/core/hardware.py) ([#83](https://github.com/clevervi/Umbral/issues/83)):
+
+| Contrato | Papel |
+|---|---|
+| `QPUProvider` (`Protocol`) | `name`, `status()` (`not_configured` / `configured` / `unavailable`), `verify_account()`, `list_backends(min_qubits)`, `compile(circuit, backend)`, `submit(compiled, limits, tags)`, `poll(job_id)`, `fetch(job_id, qubits)`, `cancel(job_id)`, `software_versions()` |
+| `AccountCheck` | Plan, tipo de precio, región, huella de la instancia y cuota restante verificados antes de enviar |
+| `BackendDescriptor` | Procesador físico (nombre, qubits, versión, tipo de procesador, cola); **no se puede construir con `simulator=True`** |
+| `ExecutionLimits`, `CompiledCircuit` | Shots, tiempo máximo y qubits; circuito original y transpilado en OpenQASM 3 con su layout físico |
+| `JobHandle`, `JobSnapshot`, `ProviderResult` | ID remoto, estado normalizado (`queued`, `running`, `done`, `error`, `cancelled`) y resultado con metadatos de procedencia |
+| `assess_evidence` | Calcula las 7 comprobaciones de procedencia y la clase `hardware_measured` o `unverified` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)) |
+
+Errores con código de salida propio: `NotConfiguredError` (3), `PlanNotAllowedError` y `QuotaError` (4, barrera económica), `AuthenticationError`, `BackendSelectionError` y `ProviderError` (5).
+
+El registro de cada ejecución es [`hardware_run.v1.schema.json`](../../src/umbral/core/schemas/hardware_run.v1.schema.json), validado por [`umbral.core.hardware_record`](../../src/umbral/core/hardware_record.py) con las mismas reglas que `result.v1` (JSON canónico, sin `NaN`) más invariantes propias: anchura de las cuentas igual a los bits clásicos, cuentas que suman los shots, y `hardware_measured` solo con estado `done`, proveedor, backend, job, resultado y las 7 comprobaciones verdaderas. La API key nunca forma parte del registro; la instancia se guarda como huella SHA-256 truncada.
+
+Proveedores registrados:
+
+| Proveedor | Módulo | Extra | Plan permitido | Región |
+|---|---|---|---|---|
+| `ibm_quantum` | [`umbral.hardware.ibm`](../../src/umbral/hardware/ibm.py) ([#84](https://github.com/clevervi/Umbral/issues/84)) | `ibm` (`qiskit-ibm-runtime`) | Open (`pricing_type` `free`) | `us-east` |
+
+Barrera económica del adaptador IBM ([`umbral.hardware.limits`](../../src/umbral/hardware/limits.py)), en este orden y sin fallback: credenciales del entorno → SDK instalado → sin `QISKIT_FUNCTIONS_EXPERIMENTAL` → CRN de `us-east` → servicio con canal `ibm_quantum_platform`, clave e instancia explícitas → instancia activa = configurada → `plan == open` y `pricing_type == free` → cuota no agotada y suficiente para el `max_execution_time` del job. Solo entonces se listan backends (`simulator=False`, operativos, sin mocks ni backends falsos del SDK) y se envía con el `Sampler` en modo job (sin sesiones), sin twirling ni desacoplamiento dinámico.
+
+Ciclo de vida ([`umbral.hardware.lifecycle`](../../src/umbral/hardware/lifecycle.py), [#85](https://github.com/clevervi/Umbral/issues/85)):
+
+```mermaid
+stateDiagram-v2
+    [*] --> prepared: referencia ideal + circuito
+    prepared --> submitted: barrera OK + envío (ID persistido antes de esperar)
+    submitted --> queued
+    queued --> running
+    running --> done
+    queued --> cancelled
+    running --> error
+    done --> validated: evidencia + validación + informe
+    queued --> queued: timeout de espera (recuperable con el ID)
+    running --> running: timeout de espera (recuperable con el ID)
+```
+
+Los jobs se etiquetan (`umbral-run-…`, `umbral-exp-…`, `umbral-shots-…`, `umbral-backend-…`, `umbral-layout-…`) para que `umbral qpu recover --job-id` reconstruya el registro aunque se haya perdido el artefacto del run (sin el circuito transpilado, que queda `null`).
+
+CLI ([`umbral.hardware.cli`](../../src/umbral/hardware/cli.py)): `umbral qpu check-request | status | check-account | prepare | submit | collect | recover | report`. Códigos de salida: 3 `not_configured`, 4 barrera económica, 5 proveedor, 6 job `error`/`cancelled`, 7 evidencia no verificada; un job pendiente tras la espera sale con 0. Procedimiento del propietario: [activación de la QPU](../operations/qpu-activation.md).
 
 ## 4. Flujo de datos de una ejecución
 
@@ -172,12 +232,12 @@ Solo se crean directorios cuando tienen contenido real (no se versionan carpetas
 ```
 umbral/
 ├── .github/            ISSUE_TEMPLATE/, workflows/, PULL_REQUEST_TEMPLATE.md, dependabot.yml, CODEOWNERS
-├── src/umbral/         core/ engines/ research/ benchmarking/ optimization/ automation/ reporting/   (M1+)
-├── tests/              unit/ integration/ property/ correctness/                                    (M1+)
+├── src/umbral/         core/ engines/ research/ hardware/ benchmarking/ optimization/ automation/ reporting/
+├── tests/              unit/ integration/ property/ correctness/ architecture/ hardware/ scripts/
 ├── experiments/        definiciones TOML de experimentos del catálogo                               (M2+)
 ├── benchmarks/         baselines/ (curados)                                                         (M5+, historial según #45)
 ├── scripts/            utilidades autónomas para workflows (sonda de runner, etc.)                  (M0+)
-├── docs/               architecture/ research/ methodology/ decisions/ roadmap/
+├── docs/               architecture/ research/ methodology/ decisions/ roadmap/ operations/
 ├── pyproject.toml · uv.lock                                                                         (M1, #18)
 └── README.md · CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · LICENSE
 ```
@@ -190,7 +250,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 
 | Workflow | Disparadores | Permisos (workflow → job) | Límites | Issue |
 |---|---|---|---|---|
-| `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
+| `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14), `hardware-sdk` (extra `ibm` con backends falsos del SDK, sin red ni secretos) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
 | `security.yml` | `pull_request`, semanal, manual | `{}` → `contents: read`; CodeQL `security-events: write` | 30 min | [#22](https://github.com/clevervi/Umbral/issues/22) |
 | `probe.yml` / `install-matrix` | manual | `contents: read` | 30 min | [#11](https://github.com/clevervi/Umbral/issues/11), [#12](https://github.com/clevervi/Umbral/issues/12) |
 | `research.yml` | manual (inputs validados) | `contents: read` | 60 min, artefactos ≤ 30 días | [#54](https://github.com/clevervi/Umbral/issues/54) |
@@ -199,6 +259,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | `autotune.yml` | manual + cron semanal | búsqueda: `contents: read`; publicación: `contents: write`, `pull-requests: write` | 180 min | [#57](https://github.com/clevervi/Umbral/issues/57) |
 | `report.yml` | semanal + manual | build: `contents: read`; deploy: `pages: write`, `id-token: write` | 30 min | [#61](https://github.com/clevervi/Umbral/issues/61) |
 | `release.yml` | tag `v*` | `contents: write` (solo job de release) | 30 min | [#65](https://github.com/clevervi/Umbral/issues/65) |
+| `qpu.yml` | solo manual (acción, experimento de una lista cerrada, shots 256/512/1024, confirmación literal) | `{}` → `contents: read`; secretos solo en el job `qpu` con Environment `ibm-quantum-open` | 10 min de preparación, 60 min de QPU; concurrency `qpu` sin cancelar; artefactos 30 días | [#86](https://github.com/clevervi/Umbral/issues/86) |
 
 ### Orquestación sin PAT
 
@@ -218,8 +279,11 @@ Los eventos generados con `GITHUB_TOKEN` **no** crean nuevas ejecuciones de work
 - Entradas no confiables solo vía `env:`; prohibidos `pull_request_target` y la ejecución de código de PRs desde `workflow_run`.
 - Artefactos con `retention-days` explícito y tamaño acotado.
 - Auditoría estática con zizmor y actionlint en `ci.yml`.
+- Secretos solo en `qpu.yml`, dentro de un Environment protegido y en el job y los pasos que los usan; ningún otro workflow recibe secretos ni ejecuta en QPU.
 
 ## 8. Cómo extender
 
 - **Nuevo motor:** adaptador en `umbral/engines/<motor>.py` que hereda de `BaseAdapter` y se añade a `default_registry()` con sus `requires`, extra en `pyproject.toml`, declarar capacidades, pasar la suite de conformidad ([#31](https://github.com/clevervi/Umbral/issues/31)), registro de decisión si introduce una dependencia pesada.
 - **Nuevo experimento:** clase en `umbral/research/`, TOML en `experiments/`, `validate()` con criterio matemático explícito y tests de corrección.
+- **Nuevo experimento en QPU:** además, una entrada en la lista cerrada de [`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py) y en las opciones de `qpu.yml`, con criterio de validación frente a la referencia ideal y límite de qubits.
+- **Nuevo proveedor de QPU:** módulo `umbral/hardware/<proveedor>.py` que implementa `QPUProvider`, con su barrera económica (aborta sin fallback si no puede verificar un plan gratuito), exclusión de simuladores, pruebas con dobles de su SDK y registro de decisión.

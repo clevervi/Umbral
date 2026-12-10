@@ -16,6 +16,7 @@ Fuente de verdad del estado: los [Issues](https://github.com/clevervi/Umbral/iss
 | [M7](https://github.com/clevervi/Umbral/milestone/8) Automatización | Primer PR de autotune con evidencia, revisado por una persona |
 | [M8](https://github.com/clevervi/Umbral/milestone/9) Reporting | Dashboard público en GitHub Pages |
 | [M9](https://github.com/clevervi/Umbral/milestone/10) Seguridad y releases | Modelo de amenazas, benchmarks PQC, nota Bitcoin, release v0.1.0 |
+| [M10](https://github.com/clevervi/Umbral/milestone/11) Hardware cuántico físico | Resultados `hardware_measured` en QPU de IBM (Open Plan) con procedencia demostrada; progresión hasta ECDLP de juguete en hardware y brecha medida hasta secp256k1 |
 
 ## 2. Dependencias entre Epics
 
@@ -43,19 +44,51 @@ flowchart LR
     E1 --> E9
     E5 --> E9
     E7 --> E9
+    E2 --> E10["#81 M10 Hardware físico"]
+    E1 --> E10
+    E4 --> E10
+    E10 --> E9
 ```
+
+Desde [UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md) el objetivo principal es M10; M5–M7 (benchmarks y optimización de simuladores) pasan a ser auxiliares.
 
 Las dependencias finas son relaciones nativas **"blocked by"** en cada Issue; el grafo es acíclico (comprobado al crearlo).
 
-**Camino crítico** (12 Issues): [#12](https://github.com/clevervi/Umbral/issues/12) → [#14](https://github.com/clevervi/Umbral/issues/14) → [#23](https://github.com/clevervi/Umbral/issues/23) → [#29](https://github.com/clevervi/Umbral/issues/29) → [#30](https://github.com/clevervi/Umbral/issues/30) → [#32](https://github.com/clevervi/Umbral/issues/32) → [#37](https://github.com/clevervi/Umbral/issues/37) → [#48](https://github.com/clevervi/Umbral/issues/48) → [#49](https://github.com/clevervi/Umbral/issues/49) → [#52](https://github.com/clevervi/Umbral/issues/52) → [#57](https://github.com/clevervi/Umbral/issues/57) → [#64](https://github.com/clevervi/Umbral/issues/64).
+**Camino crítico** (hardware-first, desde 2026-12-10): QPU Provider → ciclo de vida del job → primer experimento físico → circuitos cuánticos progresivos → ECDLP de juguete → investigación de secp256k1.
 
-## 3. Primera tarea ejecutable
+[#82](https://github.com/clevervi/Umbral/issues/82) → [#83](https://github.com/clevervi/Umbral/issues/83) → [#84](https://github.com/clevervi/Umbral/issues/84) / [#85](https://github.com/clevervi/Umbral/issues/85) → [#86](https://github.com/clevervi/Umbral/issues/86) → [#87](https://github.com/clevervi/Umbral/issues/87) → [#88](https://github.com/clevervi/Umbral/issues/88) → [#89](https://github.com/clevervi/Umbral/issues/89) / [#90](https://github.com/clevervi/Umbral/issues/90) → [#41](https://github.com/clevervi/Umbral/issues/41) → [#91](https://github.com/clevervi/Umbral/issues/91) → [#92](https://github.com/clevervi/Umbral/issues/92) → [#63](https://github.com/clevervi/Umbral/issues/63).
 
-**[#18 — Bootstrap del paquete](https://github.com/clevervi/Umbral/issues/18)** (`priority:p0`, `status:ready`, sin dependencias). Desbloquea CI completo (#19), seguridad (#22), contratos del Core (#23) y aritmética modular (#38).
+```mermaid
+flowchart LR
+    Q01["#82 UMBRAL-0012"] --> Q02["#83 QPUProvider + hardware_run.v1"]
+    Q02 --> Q03["#84 Adaptador IBM + barrera"]
+    Q02 --> Q04["#85 Ciclo de vida del job"]
+    Q03 --> Q05["#86 qpu.yml"]
+    Q04 --> Q05
+    Q05 --> Q06["#87 Bell/GHZ"]
+    Q06 --> Q07["#88 Primera ejecución física"]
+    I38["#38 Aritmética modular"] --> I39["#39 QPE y Shor pequeño"]
+    Q07 --> Q08["#89 QFT/QPE en QPU"]
+    I39 --> Q08
+    I38 --> Q09["#90 Log. discreto sintético"]
+    I39 --> Q09
+    Q07 --> Q09
+    Q09 --> I41["#41 ECDLP de juguete"]
+    I41 --> Q10["#91 ECDLP en QPU"]
+    Q07 --> Q10
+    I47["#47 Recursos lógicos"] --> Q11["#92 Brecha secp256k1"]
+    I15["#15 Estimaciones publicadas"] --> Q11
+    Q10 --> Q11
+    Q11 --> I63["#63 Nota Bitcoin"]
+```
 
-En paralelo, sin dependencias: [#11](https://github.com/clevervi/Umbral/issues/11) (sonda del runner), [#12](https://github.com/clevervi/Umbral/issues/12) (matriz de instalación, inicio del camino crítico), [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#16](https://github.com/clevervi/Umbral/issues/16) (bibliotecas PQC) y [#21](https://github.com/clevervi/Umbral/issues/21) (Project board, acción del propietario).
+[#88](https://github.com/clevervi/Umbral/issues/88) requiere una acción del propietario: crear el Environment `ibm-quantum-open` con sus secretos y lanzar `qpu.yml` ([activación](../operations/qpu-activation.md)).
 
-Requisito previo de todo lo anterior: fusionar el PR de planificación en `main`.
+El camino crítico anterior (optimización de simuladores: #37 → #48 → #49 → #52 → #57 → #64) sigue siendo válido pero con prioridad menor.
+
+## 3. Siguiente tarea ejecutable
+
+**[#88 — Primera ejecución física autorizada](https://github.com/clevervi/Umbral/issues/88)**, en cuanto el propietario configure la credencial. Mientras tanto, sin dependencias abiertas: [#38](https://github.com/clevervi/Umbral/issues/38) (aritmética modular, base de la progresión criptográfica), [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
 
 ## 4. Issues por milestone
 
@@ -71,7 +104,7 @@ Epic: [#1](https://github.com/clevervi/Umbral/issues/1)
 | [#14](https://github.com/clevervi/Umbral/issues/14) | Decisión UMBRAL: versión de Python soportada y estrategia de extras/conflictos de dependencias | architecture | p0 | [#12](https://github.com/clevervi/Umbral/issues/12) |
 | [#15](https://github.com/clevervi/Umbral/issues/15) | Revisión crítica del estado del arte en estimación de recursos (RSA/ECDLP 2017–2026) | research | p1 | — |
 | [#16](https://github.com/clevervi/Umbral/issues/16) | Evaluación de bibliotecas PQC para benchmarks de ML-DSA y SLH-DSA | research | p2 | — |
-| [#17](https://github.com/clevervi/Umbral/issues/17) | Caracterización del ruido de medición en runners compartidos | research | p0 | [#11](https://github.com/clevervi/Umbral/issues/11) |
+| [#17](https://github.com/clevervi/Umbral/issues/17) | Caracterización del ruido de medición en runners compartidos | research | p1 | [#11](https://github.com/clevervi/Umbral/issues/11) |
 
 ### M1 — Gobernanza, paquete base y CI seguro
 
@@ -112,7 +145,7 @@ Epic: [#4](https://github.com/clevervi/Umbral/issues/4)
 | [#34](https://github.com/clevervi/Umbral/issues/34) | Adaptador Stim (circuitos Clifford y QEC) | feature | p1 | [#30](https://github.com/clevervi/Umbral/issues/30), [#12](https://github.com/clevervi/Umbral/issues/12) |
 | [#35](https://github.com/clevervi/Umbral/issues/35) | Adaptador quimb + cotengra (MPS y contracción de redes tensoriales) | feature | p1 | [#30](https://github.com/clevervi/Umbral/issues/30), [#12](https://github.com/clevervi/Umbral/issues/12) |
 | [#36](https://github.com/clevervi/Umbral/issues/36) | Adaptador CUDA-Q en targets CPU (qpp-cpu) — evaluación de viabilidad | research | p2 | [#12](https://github.com/clevervi/Umbral/issues/12), [#13](https://github.com/clevervi/Umbral/issues/13), [#30](https://github.com/clevervi/Umbral/issues/30) |
-| [#37](https://github.com/clevervi/Umbral/issues/37) | Selección de backend basada en reglas y capacidades | feature | p1 | [#32](https://github.com/clevervi/Umbral/issues/32), [#33](https://github.com/clevervi/Umbral/issues/33), [#34](https://github.com/clevervi/Umbral/issues/34), [#35](https://github.com/clevervi/Umbral/issues/35), [#13](https://github.com/clevervi/Umbral/issues/13) |
+| [#37](https://github.com/clevervi/Umbral/issues/37) | Selección de backend basada en reglas y capacidades | feature | p2 | [#32](https://github.com/clevervi/Umbral/issues/32), [#33](https://github.com/clevervi/Umbral/issues/33), [#34](https://github.com/clevervi/Umbral/issues/34), [#35](https://github.com/clevervi/Umbral/issues/35), [#13](https://github.com/clevervi/Umbral/issues/13) |
 
 ### M4 — Experimentos científicos de pequeña escala
 
@@ -123,7 +156,7 @@ Epic: [#5](https://github.com/clevervi/Umbral/issues/5)
 | [#38](https://github.com/clevervi/Umbral/issues/38) | Aritmética modular y campos finitos clásicos (oráculos de verificación) | feature | p1 | [#18](https://github.com/clevervi/Umbral/issues/18) |
 | [#39](https://github.com/clevervi/Umbral/issues/39) | Estimación de fase y Shor de pequeña escala (N ∈ {15, 21, 35, …}) | feature | p1 | [#38](https://github.com/clevervi/Umbral/issues/38), [#31](https://github.com/clevervi/Umbral/issues/31) |
 | [#40](https://github.com/clevervi/Umbral/issues/40) | Grover con validación de probabilidad de éxito teórica | feature | p1 | [#31](https://github.com/clevervi/Umbral/issues/31) |
-| [#41](https://github.com/clevervi/Umbral/issues/41) | ECDLP de juguete: curvas sobre F_p pequeños, baselines clásicos y circuitos mínimos | feature | p2 | [#38](https://github.com/clevervi/Umbral/issues/38), [#31](https://github.com/clevervi/Umbral/issues/31) |
+| [#41](https://github.com/clevervi/Umbral/issues/41) | ECDLP de juguete: curvas sobre F_p pequeños, baselines clásicos y circuitos mínimos | feature | p1 | [#38](https://github.com/clevervi/Umbral/issues/38), [#31](https://github.com/clevervi/Umbral/issues/31), [#90](https://github.com/clevervi/Umbral/issues/90) |
 | [#42](https://github.com/clevervi/Umbral/issues/42) | Corrección de errores: código de repetición y surface code con Stim + PyMatching | feature | p1 | [#34](https://github.com/clevervi/Umbral/issues/34) |
 | [#43](https://github.com/clevervi/Umbral/issues/43) | Redes tensoriales: coste de contracción y compromisos fidelidad/bond dimension | feature | p2 | [#35](https://github.com/clevervi/Umbral/issues/35) |
 
@@ -133,9 +166,9 @@ Epic: [#6](https://github.com/clevervi/Umbral/issues/6)
 
 | Issue | Tarea | Tipo | Prioridad | Bloqueado por |
 |---|---|---|---|---|
-| [#44](https://github.com/clevervi/Umbral/issues/44) | Motor de benchmarks: tiempo, memoria pico, métricas de circuito y resumen estadístico | feature | p0 | [#24](https://github.com/clevervi/Umbral/issues/24), [#26](https://github.com/clevervi/Umbral/issues/26), [#17](https://github.com/clevervi/Umbral/issues/17) |
+| [#44](https://github.com/clevervi/Umbral/issues/44) | Motor de benchmarks: tiempo, memoria pico, métricas de circuito y resumen estadístico | feature | p1 | [#24](https://github.com/clevervi/Umbral/issues/24), [#26](https://github.com/clevervi/Umbral/issues/26), [#17](https://github.com/clevervi/Umbral/issues/17) |
 | [#45](https://github.com/clevervi/Umbral/issues/45) | Decisión UMBRAL: almacenamiento de baselines e historial de resultados sin coste | architecture | p1 | [#44](https://github.com/clevervi/Umbral/issues/44) |
-| [#46](https://github.com/clevervi/Umbral/issues/46) | Detección de regresiones con comparación A/B intercalada | feature | p0 | [#44](https://github.com/clevervi/Umbral/issues/44), [#17](https://github.com/clevervi/Umbral/issues/17) |
+| [#46](https://github.com/clevervi/Umbral/issues/46) | Detección de regresiones con comparación A/B intercalada | feature | p1 | [#44](https://github.com/clevervi/Umbral/issues/44), [#17](https://github.com/clevervi/Umbral/issues/17) |
 | [#47](https://github.com/clevervi/Umbral/issues/47) | Estimación de recursos lógicos (exponenciación modular, suma de puntos EC) | feature | p1 | [#39](https://github.com/clevervi/Umbral/issues/39), [#41](https://github.com/clevervi/Umbral/issues/41), [#15](https://github.com/clevervi/Umbral/issues/15) |
 
 ### M6 — Motor de optimización (autooptimización)
@@ -144,11 +177,11 @@ Epic: [#7](https://github.com/clevervi/Umbral/issues/7)
 
 | Issue | Tarea | Tipo | Prioridad | Bloqueado por |
 |---|---|---|---|---|
-| [#48](https://github.com/clevervi/Umbral/issues/48) | Espacio de búsqueda declarativo y objetivos con restricción de corrección | architecture | p0 | [#44](https://github.com/clevervi/Umbral/issues/44), [#37](https://github.com/clevervi/Umbral/issues/37) |
-| [#49](https://github.com/clevervi/Umbral/issues/49) | Harness de evaluación de candidatos + Random Search | feature | p1 | [#48](https://github.com/clevervi/Umbral/issues/48), [#46](https://github.com/clevervi/Umbral/issues/46) |
+| [#48](https://github.com/clevervi/Umbral/issues/48) | Espacio de búsqueda declarativo y objetivos con restricción de corrección | architecture | p2 | [#44](https://github.com/clevervi/Umbral/issues/44), [#37](https://github.com/clevervi/Umbral/issues/37) |
+| [#49](https://github.com/clevervi/Umbral/issues/49) | Harness de evaluación de candidatos + Random Search | feature | p2 | [#48](https://github.com/clevervi/Umbral/issues/48), [#46](https://github.com/clevervi/Umbral/issues/46) |
 | [#50](https://github.com/clevervi/Umbral/issues/50) | Bayesian Optimization: elección de implementación (Optuna TPE vs alternativas) | research | p2 | [#49](https://github.com/clevervi/Umbral/issues/49) |
 | [#51](https://github.com/clevervi/Umbral/issues/51) | Búsqueda evolutiva multiobjetivo | feature | p2 | [#50](https://github.com/clevervi/Umbral/issues/50) |
-| [#52](https://github.com/clevervi/Umbral/issues/52) | Base de conocimiento: conservación de configuraciones exitosas | feature | p1 | [#49](https://github.com/clevervi/Umbral/issues/49), [#45](https://github.com/clevervi/Umbral/issues/45) |
+| [#52](https://github.com/clevervi/Umbral/issues/52) | Base de conocimiento: conservación de configuraciones exitosas | feature | p2 | [#49](https://github.com/clevervi/Umbral/issues/49), [#45](https://github.com/clevervi/Umbral/issues/45) |
 | [#53](https://github.com/clevervi/Umbral/issues/53) | Selección adaptativa de backend basada en evidencia acumulada | feature | p2 | [#52](https://github.com/clevervi/Umbral/issues/52), [#37](https://github.com/clevervi/Umbral/issues/37) |
 
 ### M7 — Automatización: workflows de investigación, Issues y PRs
@@ -160,7 +193,7 @@ Epic: [#8](https://github.com/clevervi/Umbral/issues/8)
 | [#54](https://github.com/clevervi/Umbral/issues/54) | research.yml: experimentos manuales con entradas validadas | feature | p1 | [#28](https://github.com/clevervi/Umbral/issues/28), [#19](https://github.com/clevervi/Umbral/issues/19) |
 | [#55](https://github.com/clevervi/Umbral/issues/55) | nightly.yml: suite pequeña programada con recuperación manual | feature | p2 | [#54](https://github.com/clevervi/Umbral/issues/54), [#44](https://github.com/clevervi/Umbral/issues/44) |
 | [#56](https://github.com/clevervi/Umbral/issues/56) | benchmark.yml: medición controlada A/B entre commits | feature | p1 | [#46](https://github.com/clevervi/Umbral/issues/46), [#54](https://github.com/clevervi/Umbral/issues/54) |
-| [#57](https://github.com/clevervi/Umbral/issues/57) | autotune.yml: búsqueda de optimizaciones y PR de propuesta sin auto-merge | feature | p1 | [#49](https://github.com/clevervi/Umbral/issues/49), [#46](https://github.com/clevervi/Umbral/issues/46), [#20](https://github.com/clevervi/Umbral/issues/20), [#52](https://github.com/clevervi/Umbral/issues/52) |
+| [#57](https://github.com/clevervi/Umbral/issues/57) | autotune.yml: búsqueda de optimizaciones y PR de propuesta sin auto-merge | feature | p2 | [#49](https://github.com/clevervi/Umbral/issues/49), [#46](https://github.com/clevervi/Umbral/issues/46), [#20](https://github.com/clevervi/Umbral/issues/20), [#52](https://github.com/clevervi/Umbral/issues/52) |
 | [#58](https://github.com/clevervi/Umbral/issues/58) | Creación automática de Issues de regresión deduplicados | feature | p2 | [#46](https://github.com/clevervi/Umbral/issues/46), [#55](https://github.com/clevervi/Umbral/issues/55) |
 
 ### M8 — Reporting y dashboard público
@@ -180,9 +213,27 @@ Epic: [#10](https://github.com/clevervi/Umbral/issues/10)
 | Issue | Tarea | Tipo | Prioridad | Bloqueado por |
 |---|---|---|---|---|
 | [#62](https://github.com/clevervi/Umbral/issues/62) | Benchmarks PQC: ML-DSA y SLH-DSA (keygen, firma, verificación, tamaños) | feature | p2 | [#16](https://github.com/clevervi/Umbral/issues/16), [#44](https://github.com/clevervi/Umbral/issues/44) |
-| [#63](https://github.com/clevervi/Umbral/issues/63) | Nota de investigación: amenaza cuántica a Bitcoin (exposición, migración, estimaciones) | docs | p2 | [#15](https://github.com/clevervi/Umbral/issues/15), [#47](https://github.com/clevervi/Umbral/issues/47) |
+| [#63](https://github.com/clevervi/Umbral/issues/63) | Nota de investigación: amenaza cuántica a Bitcoin (exposición, migración, estimaciones) | docs | p1 | [#15](https://github.com/clevervi/Umbral/issues/15), [#47](https://github.com/clevervi/Umbral/issues/47), [#92](https://github.com/clevervi/Umbral/issues/92) |
 | [#64](https://github.com/clevervi/Umbral/issues/64) | Modelo de amenazas y revisión de seguridad de la automatización | security | p1 | [#57](https://github.com/clevervi/Umbral/issues/57), [#22](https://github.com/clevervi/Umbral/issues/22) |
 | [#65](https://github.com/clevervi/Umbral/issues/65) | Proceso de release: SemVer, CHANGELOG y release v0.1.0 | feature | p2 | [#19](https://github.com/clevervi/Umbral/issues/19), [#44](https://github.com/clevervi/Umbral/issues/44) |
+
+### M10 — Hardware cuántico físico (QPU)
+
+Epic: [#81](https://github.com/clevervi/Umbral/issues/81) · Decisión: [UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md)
+
+| Issue | Tarea | Tipo | Prioridad | Bloqueado por |
+|---|---|---|---|---|
+| [#82](https://github.com/clevervi/Umbral/issues/82) | UMBRAL-0012: hardware cuántico físico como objetivo principal | architecture | p0 | — |
+| [#83](https://github.com/clevervi/Umbral/issues/83) | Contrato QPUProvider y registro hardware_run.v1 con evidencia hardware_measured | architecture | p0 | [#82](https://github.com/clevervi/Umbral/issues/82) |
+| [#84](https://github.com/clevervi/Umbral/issues/84) | Adaptador IBM Quantum Runtime: Open Plan en us-east, solo backends físicos y barrera económica | security | p0 | [#83](https://github.com/clevervi/Umbral/issues/83) |
+| [#85](https://github.com/clevervi/Umbral/issues/85) | Ciclo de vida de jobs de hardware: ID guardado antes de esperar, estados y recuperación | feature | p0 | [#83](https://github.com/clevervi/Umbral/issues/83) |
+| [#86](https://github.com/clevervi/Umbral/issues/86) | Workflow manual qpu.yml con entorno protegido y procedimiento de activación del secreto | security | p0 | [#84](https://github.com/clevervi/Umbral/issues/84), [#85](https://github.com/clevervi/Umbral/issues/85) |
+| [#87](https://github.com/clevervi/Umbral/issues/87) | Primer experimento físico: Bell y GHZ con validación frente a la referencia ideal | feature | p0 | [#86](https://github.com/clevervi/Umbral/issues/86) |
+| [#88](https://github.com/clevervi/Umbral/issues/88) | Primera ejecución física autorizada y publicación de su evidencia | research | p0 | [#87](https://github.com/clevervi/Umbral/issues/87) |
+| [#89](https://github.com/clevervi/Umbral/issues/89) | QFT y estimación de fase de pocos qubits en QPU física | research | p1 | [#88](https://github.com/clevervi/Umbral/issues/88), [#39](https://github.com/clevervi/Umbral/issues/39) |
+| [#90](https://github.com/clevervi/Umbral/issues/90) | Logaritmo discreto sintético en (ℤ/pℤ)*: circuitos, simulación y QPU | feature | p1 | [#38](https://github.com/clevervi/Umbral/issues/38), [#39](https://github.com/clevervi/Umbral/issues/39), [#88](https://github.com/clevervi/Umbral/issues/88) |
+| [#91](https://github.com/clevervi/Umbral/issues/91) | ECDLP de juguete en QPU física: circuitos mínimos y degradación medida | research | p1 | [#41](https://github.com/clevervi/Umbral/issues/41), [#88](https://github.com/clevervi/Umbral/issues/88) |
+| [#92](https://github.com/clevervi/Umbral/issues/92) | Brecha hasta secp256k1: qubits lógicos y físicos, puertas, profundidad y QEC | research | p1 | [#47](https://github.com/clevervi/Umbral/issues/47), [#15](https://github.com/clevervi/Umbral/issues/15), [#91](https://github.com/clevervi/Umbral/issues/91) |
 
 ## 5. Riesgos, limitaciones y costes potenciales
 
@@ -198,9 +249,14 @@ Epic: [#10](https://github.com/clevervi/Umbral/issues/10)
 | Optimizador degenera en cambios arbitrarios | Baja | Alto | Allowlist de rutas, diff verificado, revisión humana, sin auto-merge | [UMBRAL-0007](../decisions/UMBRAL-0007-autoevolucion-controlada.md) |
 | Interpretación sensacionalista (p. ej. "UMBRAL rompe Bitcoin") | Media | Alto | Taxonomía de evidencia obligatoria, límites éticos, lenguaje revisado | [UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md) |
 | Crecimiento del repositorio por resultados | Media | Medio | Política de almacenamiento y compactación | [#45](https://github.com/clevervi/Umbral/issues/45) |
+| Gasto accidental en una instancia de pago de IBM Quantum | Baja | Crítico | Barrera económica sin fallback (plan `open`, `pricing_type` `free`, `us-east`, instancia explícita), pruebas que comprueban que no se envía nada si falla | [#84](https://github.com/clevervi/Umbral/issues/84) |
+| Cuota de QPU agotada (≈ 10 min / 28 días) o colas largas | Alta | Medio | Comprobación de cuota antes de enviar, shots y `max_execution_time` acotados, sin reintentos; ID persistido y `recover` | [#85](https://github.com/clevervi/Umbral/issues/85), [#86](https://github.com/clevervi/Umbral/issues/86) |
+| Filtración de la API key de IBM Quantum | Baja | Alto | Solo en Environment protegido; enmascarada en `repr`, errores y registros; procedimiento de revocación | [SECURITY](../../SECURITY.md), [#86](https://github.com/clevervi/Umbral/issues/86) |
+| IBM cambia el Open Plan o la API de `qiskit-ibm-runtime` | Media | Medio | La barrera falla cerrada; versión mínima fijada en el extra `ibm`; Dependabot | [UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md) |
+| El ruido del hardware borra la señal de circuitos profundos (QPE, ECDLP) | Alta | Medio | Medir y publicar la degradación como resultado; nunca extrapolar a tamaños criptográficos | [#89](https://github.com/clevervi/Umbral/issues/89), [#91](https://github.com/clevervi/Umbral/issues/91) |
 | Project board y ajustes de Actions requieren acción manual | Cierta | Bajo | Pasos documentados para el propietario | [#20](https://github.com/clevervi/Umbral/issues/20), [#21](https://github.com/clevervi/Umbral/issues/21) |
 
-**Costes potenciales ocultos (todos evitados por diseño):** larger runners y runners con GPU (de pago); almacenamiento de artefactos por encima de la cuota en repos privados (el repo debe seguir siendo público); publicación en PyPI con tokens (se usaría Trusted Publishing OIDC si se decide); cualquier API de modelos de IA (excluida: la autooptimización no usa LLMs).
+**Costes potenciales ocultos (todos evitados por diseño):** larger runners y runners con GPU (de pago); planes de pago de IBM Quantum (Pay-As-You-Go, Flex, Premium), bloqueados por la barrera económica; almacenamiento de artefactos por encima de la cuota en repos privados (el repo debe seguir siendo público); publicación en PyPI con tokens (se usaría Trusted Publishing OIDC si se decide); cualquier API de modelos de IA (excluida: la autooptimización no usa LLMs).
 
 ## 6. Investigación futura (fuera del alcance actual)
 

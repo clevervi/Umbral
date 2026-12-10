@@ -1,24 +1,26 @@
 # UMBRAL
 
-Laboratorio público y reproducible para investigar computación cuántica (simulación), criptografía y optimización computacional. Todo se ejecuta en infraestructura pública gratuita (GitHub Actions).
+Laboratorio público y reproducible para investigar computación cuántica **en procesadores cuánticos físicos (QPU)** y su relación con la criptografía. Los simuladores clásicos son herramientas auxiliares: validan circuitos, dan la distribución ideal y estiman recursos antes de gastar tiempo de QPU ([UMBRAL-0012](docs/decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md)). Todo se orquesta desde GitHub Actions y el acceso a QPU usa solo el plan gratuito IBM Quantum Open Plan.
 
-> **Estado: planificación completada; paquete base creado ([#18](https://github.com/clevervi/Umbral/issues/18)).** Aún no hay experimentos ejecutables. El trabajo se sigue en los [Issues](https://github.com/clevervi/Umbral/issues) y los [Milestones](https://github.com/clevervi/Umbral/milestones).
+> **Estado: núcleo, motores de simulación y flujo de hardware implementados; primera ejecución física pendiente de que el propietario active la credencial ([#88](https://github.com/clevervi/Umbral/issues/88)).** Aún no hay resultados `hardware_measured`. El trabajo se sigue en los [Issues](https://github.com/clevervi/Umbral/issues) y los [Milestones](https://github.com/clevervi/Umbral/milestones).
 
 ## Qué es y qué no es
 
 | Es | No es |
 |---|---|
-| Un laboratorio que ejecuta experimentos, compara motores de simulación y mide sus propios límites | Una colección de ejemplos sueltos |
+| Un laboratorio que ejecuta circuitos en QPU físicas y los contrasta con su referencia ideal simulada | Una colección de ejemplos sueltos |
+| Un registro de cada ejecución física con la prueba de dónde se ejecutó (`hardware_measured`) | Un simulador presentado como hardware |
 | Un sistema que busca configuraciones mejores y las propone mediante Pull Requests con evidencia | Un sistema que se modifica a sí mismo sin revisión humana |
 | Investigación criptográfica con **instancias de juguete y datos sintéticos** | Una herramienta de ataque a claves, monederos o fondos reales |
-| Coste cero: runners públicos de GitHub y `GITHUB_TOKEN` | Algo que dependa de GPU de pago, API keys o el ordenador de alguien |
+| Coste cero: runners públicos de GitHub y solo IBM Quantum Open Plan, con una barrera que aborta ante cualquier instancia de pago | Algo que dependa de GPU de pago, planes de pago de QPU o el ordenador de alguien |
 
 ## Principios
 
 1. **Un único repositorio.** Todo (código, docs, benchmarks, decisiones) vive aquí.
-2. **Evidencia antes que afirmaciones.** Cada resultado se clasifica como *publicado*, *reproducido*, *simulado*, *estimado* o *hipótesis* ([METHODOLOGY](docs/methodology/METHODOLOGY.md)).
-3. **Ejecución remota.** Experimentos y pruebas corren en GitHub Actions; nunca en equipos personales.
-4. **Evolución controlada.** El optimizador solo propone cambios en archivos de configuración permitidos y siempre mediante PR; nunca fusiona por sí mismo ([UMBRAL-0007](docs/decisions/UMBRAL-0007-autoevolucion-controlada.md)).
+2. **Evidencia antes que afirmaciones.** Cada resultado se clasifica como *medido en hardware* (`hardware_measured`), *publicado*, *reproducido*, *simulado*, *estimado* o *hipótesis* ([METHODOLOGY](docs/methodology/METHODOLOGY.md)); los datos de hardware nunca se mezclan con los simulados sin etiquetarlos.
+3. **Ejecución remota.** Experimentos y pruebas corren en GitHub Actions; las ejecuciones en QPU, solo con el workflow manual `qpu.yml` y autorización del propietario. Nunca en equipos personales.
+4. **Una sola credencial, protegida.** La API key de IBM Quantum vive solo en un GitHub Environment protegido; nunca en código, configuración, logs ni artefactos. Sin ella, el flujo de QPU indica `not_configured` y el CI ordinario sigue funcionando.
+5. **Evolución controlada.** El optimizador solo propone cambios en archivos de configuración permitidos y siempre mediante PR; nunca fusiona por sí mismo ([UMBRAL-0007](docs/decisions/UMBRAL-0007-autoevolucion-controlada.md)).
 
 ## Documentación (una fuente de verdad por tema)
 
@@ -30,6 +32,7 @@ Laboratorio público y reproducible para investigar computación cuántica (simu
 | [METHODOLOGY](docs/methodology/METHODOLOGY.md) | Protocolo experimental, benchmarks, pruebas y criterios de aceptación |
 | [RESEARCH_ROADMAP](docs/roadmap/RESEARCH_ROADMAP.md) | Milestones, grafo de dependencias, riesgos y primera tarea |
 | [Registros de decisión UMBRAL](docs/decisions/README.md) | Decisiones arquitectónicas `UMBRAL-NNNN` |
+| [Activación de la QPU](docs/operations/qpu-activation.md) | Cómo configurar la credencial de IBM Quantum y lanzar una ejecución física |
 | [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md) · [CHANGELOG](CHANGELOG.md) | Colaboración, seguridad y cambios publicados |
 
 ## Estado por milestone
@@ -37,8 +40,11 @@ Laboratorio público y reproducible para investigar computación cuántica (simu
 | Milestone | Estado |
 |---|---|
 | [M0 — Investigación y especificación](https://github.com/clevervi/Umbral/milestone/1) | Investigación documental hecha; verificación empírica pendiente |
-| [M1 — Gobernanza y estructura](https://github.com/clevervi/Umbral/milestone/2) | Plantillas, políticas, CI y paquete base listos; CI completo pendiente ([#19](https://github.com/clevervi/Umbral/issues/19)) |
-| M2–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
+| [M1 — Gobernanza y estructura](https://github.com/clevervi/Umbral/milestone/2) | CI completo y protección de `main` listos; seguridad automatizada pendiente ([#22](https://github.com/clevervi/Umbral/issues/22)) |
+| [M2 — Core y contratos](https://github.com/clevervi/Umbral/milestone/3) | Contratos, esquema `result.v1` y semillas listos; catálogo y CLI pendientes |
+| [M3 — Motores](https://github.com/clevervi/Umbral/milestone/4) | IR, motor de referencia, suite de conformidad, qsim y Qiskit Aer listos; Stim y quimb pendientes (auxiliares) |
+| [M10 — Hardware cuántico físico](https://github.com/clevervi/Umbral/milestone/11) | Contrato `QPUProvider`, adaptador IBM con barrera económica, ciclo de vida del job, `qpu.yml` y Bell/GHZ implementados; primera ejecución física pendiente ([#88](https://github.com/clevervi/Umbral/issues/88)) |
+| M4–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
 
 ## Licencia
 
