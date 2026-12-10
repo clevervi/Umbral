@@ -19,6 +19,8 @@ expresa, para cada circuito:
 - (v2) los nombres de circuito son únicos, no hay más circuitos que ``max_circuits``, el layout
   inicial compartido tiene tantos qubits como el circuito más ancho, y hay cuentas de todos los
   circuitos o de ninguno (una validación exige sus cuentas);
+- (v2) la estimación de coste, si existe, corresponde al lote: mismos circuitos y shots,
+  ejecuciones = circuitos · shots y segundos = sobrecoste + coste por ejecución · ejecuciones;
 - a partir de ``submitted`` hay un job con identificador remoto;
 - ``hardware_measured`` equivale a que todas las comprobaciones de procedencia sean verdaderas.
 
@@ -171,7 +173,24 @@ def _invariants_v2(data: Mapping[str, Any]) -> list[str]:
             errors.append(f"{prefix}validation exige {prefix}result")
     if data["analysis"] is not None and not all(with_result):
         errors.append("analysis exige el resultado de todos los circuitos")
+    errors += _cost_invariants(data)
     return errors + _common_invariants(data)
+
+
+def _cost_invariants(data: Mapping[str, Any]) -> list[str]:
+    cost = cast("Mapping[str, Any] | None", data.get("cost_estimate"))
+    if cost is None:
+        return []
+    errors: list[str] = []
+    circuits, shots = int(cost["circuits"]), int(cost["shots"])
+    if circuits != len(data["circuits"]) or shots != int(data["execution"]["shots"]):
+        errors.append("cost_estimate no corresponde a los circuitos y shots del registro")
+    if int(cost["executions"]) != circuits * shots:
+        errors.append("cost_estimate/executions debe ser circuits · shots")
+    total_us = int(cost["overhead_us"]) + int(cost["per_execution_us"]) * circuits * shots
+    if not math.isclose(float(cost["seconds"]), total_us / 1_000_000, abs_tol=1e-9):
+        errors.append("cost_estimate/seconds no corresponde a la fórmula")
+    return errors
 
 
 def _version(data: Mapping[str, Any]) -> str:

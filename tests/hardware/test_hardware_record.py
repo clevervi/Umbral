@@ -232,6 +232,52 @@ def test_batch_invariants(make_record: RecordFactory) -> None:
         assert any(message in error for error in info.value.errors), info.value.errors
 
 
+# --- Estimación de coste (#98) ----------------------------------------------------------------
+
+_COST: dict[str, Any] = {
+    "method": "ibm-estimate-job-run-time",
+    "circuits": 1,
+    "shots": 1024,
+    "executions": 1024,
+    "overhead_us": 2_000_000,
+    "per_execution_us": 350,
+    "seconds": 2.3584,
+}
+
+
+def test_cost_estimate_is_optional(make_record: RecordFactory) -> None:
+    assert "cost_estimate" not in make_record()  # forma de los registros anteriores a #98
+    validate_hardware_run_dict(make_record())
+    validate_hardware_run_dict(make_record(cost_estimate=None))
+    validate_hardware_run_dict(make_record(cost_estimate=_COST))
+
+
+def test_cost_estimate_of_a_batch(make_record: RecordFactory) -> None:
+    cost = _COST | {"circuits": 2, "executions": 2048, "seconds": 2.7168}
+    validate_hardware_run_dict(_two_circuits(make_record(cost_estimate=cost)))
+
+
+@pytest.mark.parametrize(
+    ("cost", "message"),
+    [
+        (_COST | {"extra": 1}, "cost_estimate"),
+        ({k: v for k, v in _COST.items() if k != "seconds"}, "cost_estimate"),
+        (_COST | {"overhead_us": -1}, "cost_estimate"),
+        (_COST | {"method": ""}, "cost_estimate"),
+        (_COST | {"circuits": 2, "executions": 2048, "seconds": 2.7168}, "no corresponde a los"),
+        (_COST | {"shots": 512, "executions": 512, "seconds": 2.1792}, "no corresponde a los"),
+        (_COST | {"executions": 1000}, "circuits · shots"),
+        (_COST | {"seconds": 2.0}, "seconds no corresponde a la fórmula"),
+    ],
+)
+def test_cost_estimate_rejects(
+    make_record: RecordFactory, cost: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(HardwareRunValidationError) as info:
+        validate_hardware_run_dict(make_record(cost_estimate=cost))
+    assert any(message in error for error in info.value.errors), info.value.errors
+
+
 # --- Registros v1 (los ya publicados) ---------------------------------------------------------
 
 

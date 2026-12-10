@@ -18,10 +18,11 @@ from typing import Any
 import pytest
 
 from umbral.__main__ import main as umbral_main
-from umbral.core.hardware import BackendSelectionError, ProviderError
+from umbral.core.hardware import BackendSelectionError, ProviderError, QuotaError
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.hardware import lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
+from umbral.hardware.cost import estimate_job
 from umbral.hardware.experiments import EXPERIMENTS, get_experiment
 from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider
 from umbral.hardware.lifecycle import (
@@ -113,6 +114,7 @@ def test_new_record_is_prepared_and_offline(
     assert loaded["execution"]["max_circuits"] == 24
     assert loaded["execution"]["initial_layout"] is None
     assert loaded["analysis"] is None
+    assert loaded["cost_estimate"] == estimate_job(1, 512).to_dict()
     assert loaded["software"]["adapter"] == ADAPTER_VERSION
     assert loaded["software"]["commit"] == "abc1234"
     assert loaded["execution"]["options"]["twirling"] is False
@@ -229,8 +231,26 @@ def test_full_flow_is_hardware_measured(
     assert record["analysis"] is None
     assert record["calibration"]["qubits"]["10"]["t1_s"] > 0
     assert record["job"]["qpu_seconds"] == 2.0
+    assert record["cost_estimate"]["seconds"] == 2.3584  # estimado antes; facturado: 2 s
     assert clock.sleeps == [10, 10]
     assert load_record(path) == record
+
+
+def test_submit_checks_the_estimate_before_listing_backends(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.service_obj.usage_data["usage_remaining_seconds"] = 62  # 2 s sobre la reserva
+    session = _session(factory, ibm_env)
+    with pytest.raises(QuotaError, match="no cabe en la cuota restante") as info:
+        submit(session, get_experiment("ghz_sizes"), shots=1024, out_dir=tmp_path)
+    assert info.value.exit_code == 4
+    assert fake_sdk.samplers == []
+    assert fake_sdk.service_obj.backends_calls == []
+    (path,) = tmp_path.glob("*.json")
+    record = load_record(path)
+    assert record["status"] == "prepared"
+    assert record["provider"]["usage_remaining_seconds"] == 62
+    assert record["cost_estimate"] == estimate_job(3, 1024).to_dict()
 
 
 def test_wait_timeout_leaves_job_pending(
@@ -560,6 +580,16 @@ def test_cli_economic_barrier_exits_4(
     assert fake_sdk.samplers == []
 
 
+def test_cli_estimate_over_the_quota_exits_4(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.service_obj.usage_data["usage_remaining_seconds"] = 62
+    code, out = _cli(_submit_args(tmp_path), ibm_env, factory)
+    assert code == 4
+    assert "no cabe en la cuota restante (62 s) menos la reserva de 60 s" in out
+    assert fake_sdk.samplers == []
+
+
 def test_cli_check_account(
     factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:
@@ -586,7 +616,10 @@ def test_cli_submit_collect_report(
     assert values["job_id"] == "job-001"
     record_file = Path(values["record"])
     assert record_file.parent == runs
-    assert "Job remoto enviado: `job-001`" in summary.read_text(encoding="utf-8")
+    text = summary.read_text(encoding="utf-8")
+    assert "Job remoto enviado: `job-001`" in text
+    assert "estimado 2.358 s antes del envío (1024 ejecuciones" in text
+    assert "facturado — (sin facturar todavía)" in text
 
     code, out = _cli(
         ["collect", "--record", str(record_file), "--wait-timeout", "300", "--poll-interval", "5"],
@@ -597,6 +630,9 @@ def test_cli_submit_collect_report(
     assert "estado: done · evidencia: hardware_measured" in out
     report = record_file.with_suffix(".md").read_text(encoding="utf-8")
     assert "**Evidencia: `hardware_measured`**" in report
+    assert "estimado 2.358 s antes del envío (1024 ejecuciones; `estimated`) · facturado 2 s" in (
+        report
+    )
 
     target = tmp_path / "otro.md"
     code, _ = _cli(["report", "--record", str(record_file), "--output", str(target)], env, factory)

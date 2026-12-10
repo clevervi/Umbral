@@ -102,6 +102,48 @@ def test_report_without_provider_has_no_quota(make_record: RecordFactory) -> Non
     assert "- Cuota de QPU: —" in text
 
 
+_COST = {
+    "method": "ibm-estimate-job-run-time",
+    "circuits": 1,
+    "shots": 1024,
+    "executions": 1024,
+    "overhead_us": 2_000_000,
+    "per_execution_us": 350,
+    "seconds": 2.3584,
+}
+
+
+def test_report_compares_estimated_and_billed_qpu_time(make_record: RecordFactory) -> None:
+    record = make_record(cost_estimate=_COST)
+    line = (
+        "- Tiempo de QPU: estimado 2.358 s antes del envío (1024 ejecuciones; `estimated`) · "
+        "facturado 2 s"
+    )
+    assert line in render_report(record)
+    assert line in render_summary(record)
+
+
+def test_records_before_the_estimate_show_only_the_billed_time(
+    make_record: RecordFactory,
+) -> None:
+    text = render_summary(make_record())  # sin cost_estimate, como los anteriores a #98
+    assert "- Tiempo de QPU: estimado — · facturado 2 s" in text
+
+
+def test_unsubmitted_record_has_nothing_billed(make_record: RecordFactory) -> None:
+    record = make_record(
+        status="prepared",
+        provider=None,
+        backend=None,
+        job=None,
+        **{"circuits.0.result": None, "circuits.0.validation": None},
+        calibration=None,
+        cost_estimate=_COST,
+        **{"evidence.class": "unverified", "evidence.checks": None},
+    )
+    assert "· facturado — (sin facturar todavía)" in render_summary(record)
+
+
 def test_summary_of_done_job(make_record: RecordFactory) -> None:
     summary = render_summary(make_record())
     assert "Veredicto: `pass`" in summary
