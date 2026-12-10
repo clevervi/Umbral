@@ -1,0 +1,46 @@
+# Suite de conformidad de motores con todos los extras (#31). Manual: el CI de PR ya la corre
+# con el motor de referencia; aquí entran además los motores opcionales registrados
+# (#32–#36) y los contrastes con Qiskit de tests/correctness.
+name: conformance
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    name: Conformidad / Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: ${{ matrix.python }}
+          enable-cache: false
+
+      - name: Instalación con todos los extras
+        run: uv sync --locked --all-extras
+
+      - name: Motores disponibles
+        run: >-
+          uv run --locked python -c
+          "from umbral.engines.base import default_registry; print(default_registry().status())"
+
+      - name: pytest (correctness)
+        run: uv run --locked pytest tests/correctness -ra
