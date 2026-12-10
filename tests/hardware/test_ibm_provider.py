@@ -1,0 +1,496 @@
+"""Adaptador IBM Quantum con un doble del SDK (#84): barrera económica, backends, jobs.
+
+Ninguna prueba contacta con IBM. Cada caso de la barrera comprueba además que no se creó ningún
+Sampler ni se listaron backends: abortar significa no gastar nada.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import Any
+
+import pytest
+
+from umbral.core.hardware import (
+    AuthenticationError,
+    BackendSelectionError,
+    NotConfiguredError,
+    PlanNotAllowedError,
+    ProviderError,
+    QPUProvider,
+    QuotaError,
+    assess_evidence,
+)
+from umbral.engines.conformance import bell
+from umbral.engines.ir import Circuit, CircuitBuilder
+from umbral.hardware.credentials import fingerprint
+from umbral.hardware.ibm import NOT_CONFIGURED_MESSAGE, IBMQuantumProvider
+from umbral.hardware.limits import execution_limits
+
+API_KEY = "fake-api-key-0123456789abcdef"
+CRN = "crn:v1:bluemix:public:quantum-computing:us-east:a/acc0123:inst-4567-89ab::"
+
+
+def _bell_measured() -> Circuit:
+    return CircuitBuilder(2, 2, name="bell").h(0).cx(0, 1).measure(0, 0).measure(1, 1).build()
+
+
+def _provider(env: dict[str, str], sdk: Any) -> IBMQuantumProvider:
+    return IBMQuantumProvider(environ=env, sdk=sdk, clock=lambda: "2026-12-10T12:00:02Z")
+
+
+def _assert_nothing_spent(sdk: Any) -> None:
+    assert sdk.samplers == []
+    assert sdk.service_obj.backends_calls == []
+
+
+def _verified(env: dict[str, str], sdk: Any) -> IBMQuantumProvider:
+    provider = _provider(env, sdk)
+    provider.verify_account()
+    return provider
+
+
+# --- Estado y credenciales --------------------------------------------------------------------
+
+
+def test_satisfies_protocol(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    assert isinstance(_provider(ibm_env, fake_sdk), QPUProvider)
+
+
+@pytest.mark.parametrize("missing", ["IBM_QUANTUM_API_KEY", "IBM_QUANTUM_INSTANCE"])
+def test_without_credentials_is_not_configured(
+    ibm_env: dict[str, str], fake_sdk: Any, missing: str
+) -> None:
+    del ibm_env[missing]
+    provider = _provider(ibm_env, fake_sdk)
+    assert provider.status() == "not_configured"
+    with pytest.raises(NotConfiguredError) as info:
+        provider.verify_account()
+    assert info.value.exit_code == 3
+    assert "not_configured" in str(info.value)
+    assert str(info.value).endswith(NOT_CONFIGURED_MESSAGE)
+    assert fake_sdk.service_calls == []
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_blank_credentials_count_as_missing(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    ibm_env["IBM_QUANTUM_API_KEY"] = "   "
+    assert _provider(ibm_env, fake_sdk).status() == "not_configured"
+
+
+def test_without_sdk_is_unavailable(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.is_available = False
+    provider = _provider(ibm_env, fake_sdk)
+    assert provider.status() == "unavailable"
+    with pytest.raises(ProviderError, match="extra 'ibm'"):
+        provider.verify_account()
+    assert fake_sdk.service_calls == []
+
+
+def test_configured(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    assert _provider(ibm_env, fake_sdk).status() == "configured"
+
+
+def test_ignores_qiskit_ibm_variables(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    """Las credenciales solo salen de IBM_QUANTUM_*; QISKIT_IBM_* del SDK no cuentan."""
+    env = {"QISKIT_IBM_TOKEN": API_KEY, "QISKIT_IBM_INSTANCE": CRN}
+    assert _provider(env, fake_sdk).status() == "not_configured"
+
+
+def test_service_receives_explicit_credentials(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    _verified(ibm_env, fake_sdk)
+    (credentials,) = fake_sdk.service_calls
+    assert credentials.api_key == API_KEY
+    assert credentials.instance_crn == CRN
+
+
+# --- Barrera económica -----------------------------------------------------------------------
+
+
+def test_verified_open_plan(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    account = _provider(ibm_env, fake_sdk).verify_account()
+    assert account.plan == "open"
+    assert account.pricing_type == "free"
+    assert account.region == "us-east"
+    assert account.instance_fingerprint == fingerprint(CRN)
+    assert account.usage_remaining_seconds == 540
+    assert account.usage_limit_seconds == 600
+    assert CRN not in repr(account)
+
+
+def test_functions_experimental_aborts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    ibm_env["QISKIT_FUNCTIONS_EXPERIMENTAL"] = "1"
+    with pytest.raises(PlanNotAllowedError, match="QISKIT_FUNCTIONS_EXPERIMENTAL"):
+        _provider(ibm_env, fake_sdk).verify_account()
+    assert fake_sdk.service_calls == []
+    _assert_nothing_spent(fake_sdk)
+
+
+@pytest.mark.parametrize("bad", ["not-a-crn", "crn:v1:bluemix", "crn:v2:a:b:c:d:e:f::", "auto"])
+def test_malformed_instance_aborts_without_leaking(
+    ibm_env: dict[str, str], fake_sdk: Any, bad: str
+) -> None:
+    ibm_env["IBM_QUANTUM_INSTANCE"] = bad
+    with pytest.raises(PlanNotAllowedError) as info:
+        _provider(ibm_env, fake_sdk).verify_account()
+    assert info.value.exit_code == 4
+    assert bad not in str(info.value)
+    assert fake_sdk.service_calls == []
+
+
+def test_region_other_than_us_east_aborts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    ibm_env["IBM_QUANTUM_INSTANCE"] = CRN.replace(":us-east:", ":eu-de:")
+    with pytest.raises(PlanNotAllowedError, match="eu-de"):
+        _provider(ibm_env, fake_sdk).verify_account()
+    assert fake_sdk.service_calls == []
+
+
+def test_rejected_credential_is_redacted(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_error = RuntimeError(f"401 Unauthorized for token {API_KEY} on {CRN}")
+    with pytest.raises(AuthenticationError) as info:
+        _provider(ibm_env, fake_sdk).verify_account()
+    message = str(info.value)
+    assert API_KEY not in message
+    assert CRN not in message
+    assert "***" in message
+    assert info.value.__cause__ is None
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_account_read_failure_is_provider_error(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.account_error = ConnectionError(f"timeout {API_KEY}")
+    with pytest.raises(ProviderError) as info:
+        _provider(ibm_env, fake_sdk).verify_account()
+    assert API_KEY not in str(info.value)
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_active_instance_must_be_the_configured_one(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.active = fake_sdk.service_obj.instance_list[1]["crn"]
+    with pytest.raises(PlanNotAllowedError, match="instancia activa"):
+        _provider(ibm_env, fake_sdk).verify_account()
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_unknown_instance_aborts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.instance_list = fake_sdk.service_obj.instance_list[1:]
+    with pytest.raises(PlanNotAllowedError, match="no aparece"):
+        _provider(ibm_env, fake_sdk).verify_account()
+    _assert_nothing_spent(fake_sdk)
+
+
+@pytest.mark.parametrize(
+    ("plan", "pricing"),
+    [
+        ("pay-as-you-go", "paygo"),
+        ("flex", "paid"),
+        ("premium", "subscription"),
+        ("trial", "trial"),
+        ("open", "paygo"),
+        ("open", "unknown"),
+        ("open", ""),
+        ("pay-as-you-go", "free"),
+        ("plan", "unknown"),
+        ("", ""),
+    ],
+)
+def test_only_free_open_plan_passes(
+    ibm_env: dict[str, str], fake_sdk: Any, plan: str, pricing: str
+) -> None:
+    fake_sdk.service_obj.instance_list[0].update(plan=plan, pricing_type=pricing)
+    with pytest.raises(PlanNotAllowedError, match="solo Open Plan gratuito") as info:
+        _provider(ibm_env, fake_sdk).verify_account()
+    assert info.value.exit_code == 4
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_plan_names_are_case_insensitive(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.instance_list[0].update(plan=" Open ", pricing_type="FREE")
+    assert _provider(ibm_env, fake_sdk).verify_account().plan == "open"
+
+
+def test_usage_limit_reached_aborts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.usage_data["usage_limit_reached"] = True
+    with pytest.raises(QuotaError, match="límite"):
+        _provider(ibm_env, fake_sdk).verify_account()
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_unknown_remaining_quota_aborts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    del fake_sdk.service_obj.usage_data["usage_remaining_seconds"]
+    with pytest.raises(QuotaError, match="cuota restante"):
+        _provider(ibm_env, fake_sdk).verify_account()
+    _assert_nothing_spent(fake_sdk)
+
+
+# --- Backends ---------------------------------------------------------------------------------
+
+
+def test_backends_require_verified_account(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    with pytest.raises(PlanNotAllowedError, match="verify_account"):
+        _provider(ibm_env, fake_sdk).list_backends()
+    _assert_nothing_spent(fake_sdk)
+
+
+def test_backends_are_physical_operational_and_sorted_by_queue(
+    ibm_env: dict[str, str], fake_sdk: Any, fakes: Any
+) -> None:
+    FakeBackend, FakeSdkBackend = fakes.FakeBackend, fakes.FakeSdkBackend  # noqa: N806
+    fake_sdk.service_obj.backend_list += [
+        FakeBackend("ibmq_qasm_simulator", simulator=True),
+        FakeBackend("ibm_mock", is_mock=True),
+        FakeBackend("ibm_no_config", broken_config=True),
+        FakeSdkBackend("fake_manila", num_qubits=5),
+    ]
+    backends = _verified(ibm_env, fake_sdk).list_backends(min_qubits=2)
+    assert [b.name for b in backends] == ["ibm_small", "ibm_free", "ibm_busy"]
+    assert all(not b.simulator for b in backends)
+    assert fake_sdk.service_obj.backends_calls == [
+        {"simulator": False, "operational": True, "min_num_qubits": 2}
+    ]
+    small = backends[0]
+    assert small.provider == "ibm_quantum"
+    assert small.version == "1.2.3"
+    assert small.processor_type == "Eagle r3"
+
+
+def test_backend_without_queue_info_goes_last(
+    ibm_env: dict[str, str], fake_sdk: Any, fakes: Any
+) -> None:
+    FakeBackend = fakes.FakeBackend  # noqa: N806
+    fake_sdk.service_obj.backend_list = [
+        FakeBackend("ibm_unknown", pending=None, processor="Heron"),
+        FakeBackend("ibm_known", pending=7),
+    ]
+    backends = _verified(ibm_env, fake_sdk).list_backends()
+    assert [b.name for b in backends] == ["ibm_known", "ibm_unknown"]
+    assert backends[1].pending_jobs is None
+    assert backends[1].processor_type == "Heron"
+
+
+def test_no_physical_backend_returns_empty(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.backend_list = []
+    assert _verified(ibm_env, fake_sdk).list_backends() == ()
+
+
+# --- Compilación y envío ----------------------------------------------------------------------
+
+
+def test_compile_requires_ir_circuit_and_listed_backend(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    with pytest.raises(ProviderError, match=r"umbral\.engines\.ir"):
+        provider.compile(object(), backend)  # type: ignore[arg-type]
+    other = dataclasses.replace(backend, name="ibm_never_listed")
+    with pytest.raises(BackendSelectionError, match="list_backends"):
+        provider.compile(_bell_measured(), other)
+
+
+def test_compile_records_original_and_transpiled(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    assert compiled.backend == backend.name
+    assert compiled.layout == (10, 11)
+    assert compiled.num_clbits == 2
+    assert compiled.original_qasm3.startswith("OPENQASM 3.0;")
+
+
+def test_submit_sets_limits_and_disables_extras(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    handle = provider.submit(compiled, execution_limits(512), ["umbral-exp-bell"])
+    assert handle.job_id == "job-001"
+    assert handle.backend == backend.name
+    assert handle.submitted_at == "2026-12-10T12:00:02Z"
+    (sampler,) = fake_sdk.samplers
+    options = sampler.options
+    assert options.default_shots == 512
+    assert options.max_execution_time == 30
+    assert options.environment.job_tags == ["umbral-exp-bell"]
+    assert options.twirling.enable_gates is False
+    assert options.twirling.enable_measure is False
+    assert options.dynamical_decoupling.enable is False
+    assert sampler.runs == [{"pubs": [compiled.payload], "shots": 512}]
+
+
+def test_submit_requires_verified_account(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    verified = _verified(ibm_env, fake_sdk)
+    (backend, *_) = verified.list_backends()
+    compiled = verified.compile(_bell_measured(), backend)
+    fresh = _provider(ibm_env, fake_sdk)
+    with pytest.raises(PlanNotAllowedError):
+        fresh.submit(compiled, execution_limits(), [])
+    assert fake_sdk.samplers == []
+
+
+def test_submit_aborts_without_enough_quota(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.service_obj.usage_data["usage_remaining_seconds"] = 59
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    with pytest.raises(QuotaError, match="59"):
+        provider.submit(compiled, execution_limits(), [])
+    assert fake_sdk.samplers == []
+
+
+def test_submit_rejects_circuits_over_the_qubit_limit(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    builder = CircuitBuilder(6, 6, name="big").h(0)
+    for q in range(6):
+        builder.measure(q, q)
+    compiled = provider.compile(builder.build(), backend)
+    with pytest.raises(PlanNotAllowedError, match="6 qubits"):
+        provider.submit(compiled, execution_limits(), [])
+    assert fake_sdk.samplers == []
+
+
+def test_submit_failure_is_redacted(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.run_error = RuntimeError(f"rejected {API_KEY}")
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    with pytest.raises(ProviderError) as info:
+        provider.submit(provider.compile(_bell_measured(), backend), execution_limits(), [])
+    assert API_KEY not in str(info.value)
+
+
+# --- Estados y resultados ---------------------------------------------------------------------
+
+
+def _submitted(env: dict[str, str], sdk: Any) -> tuple[IBMQuantumProvider, str, str]:
+    provider = _verified(env, sdk)
+    (backend, *_) = provider.list_backends()
+    handle = provider.submit(provider.compile(_bell_measured(), backend), execution_limits(), [])
+    return provider, handle.job_id, backend.name
+
+
+def test_poll_normalizes_states(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["INITIALIZING", "QUEUED", "RUNNING", "DONE"]}
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    states = [provider.poll(job_id) for _ in range(4)]
+    assert [s.state for s in states] == ["queued", "queued", "running", "done"]
+    assert [s.provider_status for s in states] == ["INITIALIZING", "QUEUED", "RUNNING", "DONE"]
+
+
+def test_poll_accepts_enum_statuses(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    class _Status:
+        name = "running"
+
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    fake_sdk.service_obj.jobs[job_id].status = _Status
+    assert provider.poll(job_id).state == "running"
+
+
+def test_poll_unknown_state_is_explicit_error(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["TELEPORTED"]}
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    with pytest.raises(ProviderError, match="TELEPORTED"):
+        provider.poll(job_id)
+
+
+def test_poll_error_message_is_redacted(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["ERROR"], "error": f"bad instance {CRN}"}
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    snapshot = provider.poll(job_id)
+    assert snapshot.state == "error"
+    assert snapshot.error is not None
+    assert CRN not in snapshot.error
+
+
+def test_fetch_done_result_is_big_endian_with_provenance(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["DONE"]}
+    fake_sdk.counts_le = {"01": 600, "10": 424}  # Qiskit: bit clásico 0 a la derecha
+    provider, job_id, backend = _submitted(ibm_env, fake_sdk)
+    result = provider.fetch(job_id, qubits=(10, 11))
+    assert dict(result.counts or {}) == {"10": 600, "01": 424}
+    assert result.backend == backend
+    assert not result.backend_is_simulator
+    assert not result.backend_is_local
+    assert result.instance_fingerprint == fingerprint(CRN)
+    assert result.qpu_seconds == 2.0
+    assert result.timestamps["running"] == "2026-12-10T12:04:50Z"
+    calibration: Any = result.calibration
+    assert calibration["qubits"]["10"]["readout_error"] == 0.01
+    assert "t2_s" not in calibration["qubits"]["11"]
+    assert calibration["two_qubit_gate_errors"] == {"cz_10_11": 0.004}
+    assessment = assess_evidence(result, account=provider.account, expected_backend=backend)
+    assert assessment.evidence_class == "hardware_measured"
+
+
+def test_fetch_prefers_qpu_charge_time(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {
+        "statuses": ["DONE"],
+        "usage": {"qpu_charge_time_seconds": 3.5, "quantum_seconds": 2},
+    }
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    assert provider.fetch(job_id).qpu_seconds == 3.5
+
+
+def test_fetch_pending_job_has_no_counts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["QUEUED"], "usage": {}, "timestamps": {"created": "t"}}
+    provider, job_id, backend = _submitted(ibm_env, fake_sdk)
+    result = provider.fetch(job_id)
+    assert result.state == "queued"
+    assert result.counts is None
+    assert dict(result.calibration) == {}
+    assessment = assess_evidence(result, account=provider.account, expected_backend=backend)
+    assert set(assessment.failed) == {"job_done", "executed_timestamp", "qpu_usage_positive"}
+
+
+def test_fetch_from_other_instance_is_unverified(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["DONE"], "instance": CRN.replace("inst", "other")}
+    provider, job_id, backend = _submitted(ibm_env, fake_sdk)
+    result = provider.fetch(job_id)
+    assessment = assess_evidence(result, account=provider.account, expected_backend=backend)
+    assert assessment.failed == ("instance_matches",)
+
+
+def test_recover_job_by_id_requires_verification(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["DONE"]}
+    _, job_id, _ = _submitted(ibm_env, fake_sdk)
+    fresh = _provider(ibm_env, fake_sdk)
+    with pytest.raises(PlanNotAllowedError):
+        fresh.fetch(job_id)
+    fresh.verify_account()
+    assert fresh.fetch(job_id).counts is not None
+
+
+def test_recover_unknown_job_is_provider_error(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    with pytest.raises(ProviderError, match="no se encontró"):
+        provider.poll("job-999")
+
+
+def test_cancel(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    provider.cancel(job_id)
+    assert fake_sdk.service_obj.jobs[job_id].cancelled
+    assert provider.poll(job_id).state == "cancelled"
+
+
+def test_software_versions(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    assert _provider(ibm_env, fake_sdk).software_versions()["qiskit-ibm-runtime"] == "0.52.1"
+
+
+def test_execution_options_document_what_submit_sets(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    options = _provider(ibm_env, fake_sdk).execution_options()
+    assert options["mode"] == "job"
+    assert options["twirling"] is False
+    assert options["dynamical_decoupling"] is False
+
+
+def test_unmeasured_circuit_cannot_be_compiled(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    with pytest.raises(ValueError, match="medida"):
+        provider.compile(bell(), backend)

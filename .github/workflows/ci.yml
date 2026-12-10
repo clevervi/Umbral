@@ -1,7 +1,10 @@
 # CI completo (#19): lint, tipos, tests en matriz y auditoría de workflows.
 # UMBRAL-0005: permisos de solo lectura por job, concurrencia con cancelación, timeouts y
 # Actions fijadas por SHA. UMBRAL-0010: Python en los extremos del rango soportado (3.12, 3.14).
-# Sin motores pesados: los extras se prueban en install-matrix.yml (manual).
+# Sin motores pesados: los extras se prueban en install-matrix.yml (manual). Excepción: el job
+# hardware-sdk instala el extra ibm (UMBRAL-0012) para probar el adaptador con el SDK real y
+# sus backends falsos, sin red ni credenciales: nunca contacta con IBM ni cuenta como ejecución
+# física.
 #
 # Caché de uv: se restaura en todos los eventos pero solo se guarda en push a main, para que
 # un PR no pueda envenenar la caché que usan los demás.
@@ -104,6 +107,31 @@ jobs:
 
       - name: CLI
         run: uv run --locked umbral --version
+
+  hardware-sdk:
+    name: Hardware / SDK de IBM sin red
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.event_name == 'push' }}
+
+      - name: Instalación con el extra ibm
+        run: uv sync --locked --extra ibm
+
+      - name: pytest (hardware, sin credenciales)
+        run: uv run --locked pytest tests/hardware tests/architecture -ra
 
   workflow-audit:
     name: Auditoría de workflows y enlaces
