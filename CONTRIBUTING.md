@@ -23,7 +23,7 @@ Versiones de Python soportadas: 3.12 a 3.14 ([UMBRAL-0010](docs/decisions/UMBRAL
 uv lock --check && uv run ruff check && uv run ruff format --check && uv run pyright && uv run pytest
 ```
 
-En cada PR, `ci.yml` ejecuta los jobs `lint`, `types`, `test` (Python 3.12 y 3.14) y `workflow-audit` (actionlint, zizmor y enlaces), todos con permisos de solo lectura.
+En cada PR, `ci.yml` ejecuta los jobs `lint`, `types`, `test` (Python 3.12 y 3.14, con cobertura de ramas), `hardware-sdk` y `workflow-audit` (actionlint, zizmor y enlaces), todos con permisos de solo lectura. Para ver la cobertura en local: `uv run coverage run -m pytest && uv run coverage report`.
 
 Los experimentos costosos se lanzan con `workflow_dispatch` (ver [ARCHITECTURE §Automatización](docs/architecture/ARCHITECTURE.md#7-automatización-github-actions-y-permisos)).
 

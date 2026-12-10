@@ -102,8 +102,14 @@ jobs:
       - name: Instalación reproducible
         run: uv sync --locked
 
-      - name: pytest
-        run: uv run --locked pytest
+      - name: pytest (con cobertura de ramas)
+        run: uv run --locked coverage run -m pytest
+
+      # Informe orientativo de todo el paquete y umbral exigido a los módulos que lo piden.
+      - name: Cobertura de ramas
+        run: |
+          uv run --locked coverage report
+          uv run --locked coverage report --include='*/umbral/research/arithmetic.py' --fail-under=95
 
       - name: CLI
         run: uv run --locked umbral --version

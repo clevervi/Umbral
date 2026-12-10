@@ -84,7 +84,7 @@ flowchart TB
 |---|---|---|
 | `umbral.core` | Contratos (incluido `QPUProvider` y `hardware_run.v1`), registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema`, `psutil` |
 | `umbral.engines` | IR ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)), OpenQASM, adaptadores, detección de capacidades, selección de backend | `core`, NumPy; cada motor solo dentro de su adaptador y con import perezoso |
-| `umbral.research` | Definición de experimentos y su validación matemática | `core`, `engines.ir` (nunca un motor concreto ni un proveedor de QPU) |
+| `umbral.research` | Definición de experimentos, su validación matemática y oráculos clásicos exactos (`research.arithmetic`: aritmética modular, fracciones continuas y F_p) | `core`, `engines.ir` (nunca un motor concreto ni un proveedor de QPU) |
 | `umbral.hardware` | Proveedores de QPU, barrera económica, ciclo de vida de jobs remotos, validación frente a la referencia, informes y CLI `umbral qpu` | `core`, `engines.ir`, `engines.reference`, `research`; cada SDK de proveedor solo dentro de su módulo y con import perezoso |
 | `umbral.benchmarking` | Medición, estadística, comparación, historial | `core`, `engines` (vía registro) |
 | `umbral.optimization` | Espacios de búsqueda, buscadores, base de conocimiento | `core`, `benchmarking` |
@@ -250,7 +250,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 
 | Workflow | Disparadores | Permisos (workflow → job) | Límites | Issue |
 |---|---|---|---|---|
-| `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14), `hardware-sdk` (extra `ibm` con backends falsos del SDK, sin red ni secretos) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
+| `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14, con cobertura de ramas), `hardware-sdk` (extra `ibm` con backends falsos del SDK, sin red ni secretos) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
 | `security.yml` | `pull_request`, semanal, manual | `{}` → `contents: read`; CodeQL `security-events: write` | 30 min | [#22](https://github.com/clevervi/Umbral/issues/22) |
 | `probe.yml` / `install-matrix` | manual | `contents: read` | 30 min | [#11](https://github.com/clevervi/Umbral/issues/11), [#12](https://github.com/clevervi/Umbral/issues/12) |
 | `research.yml` | manual (inputs validados) | `contents: read` | 60 min, artefactos ≤ 30 días | [#54](https://github.com/clevervi/Umbral/issues/54) |

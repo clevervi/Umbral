@@ -44,7 +44,18 @@ dev = [
     "pytest>=9.2",
     "types-jsonschema>=4.26.0.20261006",
     "ruff>=0.17.6",
+    "coverage>=7.18",
 ]
+
+[tool.coverage.run]
+# Cobertura de ramas sobre el paquete. El informe general es orientativo; los módulos con
+# umbral propio lo comprueban en CI con --include (umbral.research.arithmetic ≥ 95 %, #38).
+branch = true
+source = ["umbral"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
 
 [build-system]
 # uv_build: backend del mismo proyecto que uv (UMBRAL-0003), sin dependencias,
