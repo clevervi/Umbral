@@ -12,7 +12,7 @@ Closes #
 <!-- Veredicto A/B en el mismo job (docs/methodology/METHODOLOGY.md §3). Una sola ejecución favorable no es evidencia. -->
 
 ## Clase de evidencia de las afirmaciones nuevas
-<!-- published / reproduced / simulated / estimated / hypothesis -->
+<!-- hardware_measured / published / reproduced / simulated / estimated / hypothesis -->
 
 ## Riesgos y compatibilidad
 
@@ -22,5 +22,5 @@ Closes #
 ## Checklist
 - [ ] Un cambio coherente; rama `feat/`, `fix/`, `research/`, `perf/`, `docs/`, `ci/` o `sec/`
 - [ ] Conventional Commits
-- [ ] Sin credenciales, sin `pull_request_target`, permisos mínimos en workflows tocados
+- [ ] Sin credenciales en el código (la de IBM Quantum solo en el Environment `ibm-quantum-open`), sin `pull_request_target`, permisos mínimos en workflows tocados
 - [ ] Respeta los límites éticos (UMBRAL-0008)

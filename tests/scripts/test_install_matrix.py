@@ -130,8 +130,11 @@ def test_pyproject_extras_match_verified_versions() -> None:
         for name, _, version in (spec.partition("==") for spec in specs)
         if version
     }
-    assert set(extras) == {"qsim", "aer", "stim", "tn"}
-    for reqs in extras.values():
-        for req in reqs:
+    engines = {"qsim", "aer", "stim", "tn"}
+    # UMBRAL-0012: ``ibm`` es el SDK de un proveedor de QPU, no un motor; su versión se comprueba
+    # en tests/hardware/test_ibm_sdk.py y en el job de CI con el extra instalado.
+    assert set(extras) == engines | {"ibm"}
+    for extra in engines:
+        for req in extras[extra]:
             name, _, lower = req.partition(">=")
             assert verified.get(name) == lower, req

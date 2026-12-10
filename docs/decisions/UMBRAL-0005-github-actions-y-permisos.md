@@ -1,6 +1,6 @@
 # UMBRAL-0005 — GitHub Actions como única infraestructura y modelo de permisos
 
-- Estado: Aceptada
+- Estado: Aceptada (enmendada parcialmente por [UMBRAL-0012](UMBRAL-0012-hardware-fisico-como-objetivo.md): una credencial de IBM Quantum en un Environment protegido, solo para `qpu.yml`)
 - Fecha: 2026-12-10
 
 ## Contexto

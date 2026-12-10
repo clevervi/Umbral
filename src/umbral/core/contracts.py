@@ -313,7 +313,9 @@ class Result:
     """Resultado de una ejecución; se serializa al esquema ``result.v1`` (#24, UMBRAL-0006).
 
     Invariantes: ``repetitions`` >= 1 y coincide con las semillas y las métricas por repetición;
-    ``engine`` es obligatorio salvo en resultados teóricos.
+    ``engine`` es obligatorio salvo en resultados teóricos. ``result_kind="hardware"`` se rechaza:
+    las ejecuciones en QPU física usan ``hardware_run.v1`` (UMBRAL-0012,
+    :mod:`umbral.core.hardware_record`), porque un QPU no tiene método ni precisión de simulación.
     """
 
     run_id: str
@@ -341,6 +343,10 @@ class Result:
             raise ValueError("Result necesita al menos una repetición")
         if len(self.seeds.repetitions) != len(self.metrics):
             raise ValueError("una semilla por repetición: seeds y metrics no coinciden")
+        if self.result_kind == "hardware":
+            raise ValueError(
+                "los resultados de hardware físico usan hardware_run.v1, no Result (UMBRAL-0012)"
+            )
         if self.engine is None and self.result_kind != "theoretical":
             raise ValueError("solo un resultado theoretical puede omitir el motor")
         object.__setattr__(self, "params", _freeze(self.params))

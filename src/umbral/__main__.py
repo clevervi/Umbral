@@ -1,6 +1,7 @@
 """Punto de entrada de la CLI ``umbral``.
 
-Por ahora solo expone ``--version``; los subcomandos (list, validate, run) llegan en #28.
+Subcomandos: ``qpu`` (ejecución manual en QPU física, UMBRAL-0012). Los de simulación (list,
+validate, run) llegan en #28.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ import argparse
 from collections.abc import Sequence
 
 from umbral import __version__
+from umbral.hardware import cli as qpu_cli
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -17,12 +19,16 @@ def build_parser() -> argparse.ArgumentParser:
         description="Laboratorio reproducible de investigación cuántica y criptográfica.",
     )
     parser.add_argument("--version", action="version", version=f"umbral {__version__}")
+    subcommands = parser.add_subparsers(dest="command")
+    qpu_cli.add_parser(subcommands)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "qpu":
+        return qpu_cli.run(args)
     parser.print_help()
     return 0
 

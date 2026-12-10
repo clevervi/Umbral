@@ -1,0 +1,74 @@
+"""Barrera económica y límites de ejecución física (UMBRAL-0012).
+
+Valores únicos para todo el proyecto: el workflow ``qpu.yml``, la CLI y los adaptadores los leen
+de aquí. Cambiarlos exige un PR revisado; ningún input de un workflow puede ampliarlos.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from umbral.core.hardware import AccountCheck, ExecutionLimits, QuotaError
+
+__all__ = [
+    "ALLOWED_PLANS",
+    "ALLOWED_PRICING_TYPES",
+    "ALLOWED_SHOTS",
+    "DEFAULT_SHOTS",
+    "MAX_EXECUTION_TIME_S",
+    "MAX_QUBITS",
+    "MIN_REMAINING_SECONDS",
+    "REQUIRED_REGION",
+    "check_quota",
+    "execution_limits",
+]
+
+ALLOWED_PLANS: Final[frozenset[str]] = frozenset({"open"})
+"""Planes admitidos, tal como los nombra ``QiskitRuntimeService.instances()`` (en minúsculas).
+Pay-As-You-Go, Flex, Premium, trial o un plan desconocido abortan el envío."""
+
+ALLOWED_PRICING_TYPES: Final[frozenset[str]] = frozenset({"free"})
+"""Tipos de precio admitidos (``pricing_type`` de ``instances()``): solo gratuito."""
+
+REQUIRED_REGION: Final = "us-east"
+"""Las instancias Open Plan solo existen en ``us-east``."""
+
+ALLOWED_SHOTS: Final[tuple[int, ...]] = (256, 512, 1024)
+DEFAULT_SHOTS: Final = 1024
+
+MAX_EXECUTION_TIME_S: Final = 30
+"""Tope de tiempo de QPU por job (``max_execution_time`` del Sampler); el proveedor cancela el
+job si lo supera."""
+
+MAX_QUBITS: Final = 5
+"""Tamaño máximo de circuito que el workflow puede enviar mientras dure la fase inicial."""
+
+MIN_REMAINING_SECONDS: Final = 60
+"""Cuota mínima restante para enviar un job: nunca se gasta el último minuto de la ventana."""
+
+
+def execution_limits(shots: int = DEFAULT_SHOTS) -> ExecutionLimits:
+    """Límites de un job con ``shots`` de la lista permitida.
+
+    Raises:
+        ValueError: ``shots`` no está en :data:`ALLOWED_SHOTS`.
+    """
+    if shots not in ALLOWED_SHOTS:
+        raise ValueError(f"shots={shots} no permitido; valores admitidos: {ALLOWED_SHOTS}")
+    return ExecutionLimits(
+        shots=shots, max_execution_time_s=MAX_EXECUTION_TIME_S, max_qubits=MAX_QUBITS
+    )
+
+
+def check_quota(account: AccountCheck, limits: ExecutionLimits) -> None:
+    """Aborta si la cuota restante no cubre el peor caso del job más el margen mínimo.
+
+    Raises:
+        QuotaError: queda menos de ``max(MIN_REMAINING_SECONDS, limits.max_execution_time_s)``.
+    """
+    needed = max(MIN_REMAINING_SECONDS, limits.max_execution_time_s)
+    if account.usage_remaining_seconds < needed:
+        raise QuotaError(
+            account.provider,
+            f"cuota restante {account.usage_remaining_seconds:.0f} s < {needed} s necesarios",
+        )

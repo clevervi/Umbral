@@ -27,6 +27,8 @@ qsim = ["cirq-core>=1.7.0", "qsimcirq>=0.22.1"]
 aer = ["qiskit>=2.6.3", "qiskit-aer>=0.18.4"]
 stim = ["stim>=1.16.0"]
 tn = ["quimb>=1.16.0", "cotengra>=0.8.4"]
+# Hardware físico (UMBRAL-0012): solo el workflow manual qpu.yml lo usa con credenciales.
+ibm = ["qiskit>=2.6.3", "qiskit-ibm-runtime>=0.52.1"]
 
 [project.urls]
 Repository = "https://github.com/clevervi/Umbral"

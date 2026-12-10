@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/clevervi/Umbral/schemas/hardware_run.v1.schema.json",
+  "title": "Ejecución en hardware cuántico físico de UMBRAL (v1)",
+  "description": "Registro de una ejecución en una QPU remota (UMBRAL-0012). Se escribe en cada transición del ciclo de vida, empezando por 'prepared'. evidence.class = hardware_measured exige todas las comprobaciones de procedencia; las invariantes entre campos que JSON Schema no expresa (ancho de las cuentas, suma igual a shots) las comprueba umbral.core.hardware_record. Nunca contiene credenciales ni el identificador de la instancia.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "record_type",
+    "run_id",
+    "experiment_id",
+    "params",
+    "status",
+    "timestamps",
+    "software",
+    "provider",
+    "backend",
+    "execution",
+    "circuit",
+    "job",
+    "calibration",
+    "result",
+    "reference",
+    "validation",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "record_type": {"const": "hardware_run"},
+    "run_id": {"$ref": "#/$defs/nonEmptyString"},
+    "experiment_id": {"$ref": "#/$defs/nonEmptyString"},
+    "params": {"type": "object"},
+    "status": {"enum": ["prepared", "submitted", "queued", "running", "done", "error", "cancelled"]},
+    "timestamps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prepared"],
+      "properties": {
+        "prepared": {"$ref": "#/$defs/timestamp"},
+        "account_checked": {"$ref": "#/$defs/timestamp"},
+        "submitted": {"$ref": "#/$defs/timestamp"},
+        "finished": {"$ref": "#/$defs/timestamp"},
+        "validated": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "software": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["umbral", "adapter", "python", "commit", "sdk"],
+      "properties": {
+        "umbral": {"$ref": "#/$defs/nonEmptyString"},
+        "adapter": {"$ref": "#/$defs/nonEmptyString"},
+        "python": {"$ref": "#/$defs/nonEmptyString"},
+        "commit": {"type": ["string", "null"]},
+        "sdk": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "provider": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "name",
+            "plan",
+            "pricing_type",
+            "region",
+            "instance_fingerprint",
+            "usage_remaining_seconds",
+            "usage_limit_seconds"
+          ],
+          "properties": {
+            "name": {"$ref": "#/$defs/nonEmptyString"},
+            "plan": {"$ref": "#/$defs/nonEmptyString"},
+            "pricing_type": {"$ref": "#/$defs/nonEmptyString"},
+            "region": {"$ref": "#/$defs/nonEmptyString"},
+            "instance_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+            "usage_remaining_seconds": {"type": "number", "minimum": 0},
+            "usage_limit_seconds": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]}
+          }
+        }
+      ]
+    },
+    "backend": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "num_qubits", "version", "processor_type", "simulator"],
+          "properties": {
+            "name": {"$ref": "#/$defs/nonEmptyString"},
+            "num_qubits": {"type": "integer", "minimum": 1},
+            "version": {"type": ["string", "null"]},
+            "processor_type": {"type": ["string", "null"]},
+            "simulator": {"const": false}
+          }
+        }
+      ]
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shots", "max_execution_time_s", "max_qubits", "options"],
+      "properties": {
+        "shots": {"type": "integer", "minimum": 1},
+        "max_execution_time_s": {"type": "integer", "minimum": 1},
+        "max_qubits": {"type": "integer", "minimum": 1},
+        "options": {"type": "object"}
+      }
+    },
+    "circuit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "num_qubits",
+        "num_clbits",
+        "original_qasm3",
+        "transpiled_qasm3",
+        "layout",
+        "depth",
+        "ops"
+      ],
+      "properties": {
+        "name": {"$ref": "#/$defs/nonEmptyString"},
+        "num_qubits": {"type": "integer", "minimum": 1},
+        "num_clbits": {"type": "integer", "minimum": 1},
+        "original_qasm3": {"$ref": "#/$defs/nonEmptyString"},
+        "transpiled_qasm3": {"type": ["string", "null"]},
+        "layout": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"type": "integer", "minimum": 0}}]},
+        "depth": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0}]},
+        "ops": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}]}
+      }
+    },
+    "job": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "provider_status", "error", "timestamps", "qpu_seconds", "tags"],
+          "properties": {
+            "id": {"$ref": "#/$defs/nonEmptyString"},
+            "provider_status": {"$ref": "#/$defs/nonEmptyString"},
+            "error": {"type": ["string", "null"]},
+            "timestamps": {"type": "object", "additionalProperties": {"type": "string"}},
+            "qpu_seconds": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]},
+            "tags": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      ]
+    },
+    "calibration": {"type": ["object", "null"]},
+    "result": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["counts"],
+          "properties": {"counts": {"$ref": "#/$defs/counts"}}
+        }
+      ]
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_class", "engine", "engine_version", "probabilities"],
+      "properties": {
+        "evidence_class": {"const": "simulated"},
+        "engine": {"$ref": "#/$defs/nonEmptyString"},
+        "engine_version": {"$ref": "#/$defs/nonEmptyString"},
+        "probabilities": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/bitstring"},
+          "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}
+        }
+      }
+    },
+    "validation": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["criterion", "metrics", "verdict"],
+          "properties": {
+            "criterion": {"$ref": "#/$defs/nonEmptyString"},
+            "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
+            "verdict": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "detail", "max_error"],
+              "properties": {
+                "status": {"enum": ["pass", "fail", "inconclusive"]},
+                "detail": {"$ref": "#/$defs/nonEmptyString"},
+                "max_error": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class", "checks"],
+      "properties": {
+        "class": {"enum": ["hardware_measured", "unverified"]},
+        "checks": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "plan_verified",
+                "instance_matches",
+                "job_done",
+                "backend_matches",
+                "backend_physical",
+                "executed_timestamp",
+                "qpu_usage_positive"
+              ],
+              "properties": {
+                "plan_verified": {"type": "boolean"},
+                "instance_matches": {"type": "boolean"},
+                "job_done": {"type": "boolean"},
+                "backend_matches": {"type": "boolean"},
+                "backend_physical": {"type": "boolean"},
+                "executed_timestamp": {"type": "boolean"},
+                "qpu_usage_positive": {"type": "boolean"}
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {"evidence": {"properties": {"class": {"const": "hardware_measured"}}}}
+  },
+  "then": {
+    "properties": {
+      "status": {"const": "done"},
+      "provider": {"type": "object"},
+      "backend": {"type": "object"},
+      "job": {"type": "object"},
+      "result": {"type": "object"},
+      "evidence": {
+        "properties": {
+          "checks": {
+            "type": "object",
+            "properties": {
+              "plan_verified": {"const": true},
+              "instance_matches": {"const": true},
+              "job_done": {"const": true},
+              "backend_matches": {"const": true},
+              "backend_physical": {"const": true},
+              "executed_timestamp": {"const": true},
+              "qpu_usage_positive": {"const": true}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyString": {"type": "string", "minLength": 1},
+    "timestamp": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"},
+    "bitstring": {"type": "string", "pattern": "^[01]+$"},
+    "counts": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/bitstring"},
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    }
+  }
+}

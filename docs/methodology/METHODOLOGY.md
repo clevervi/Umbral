@@ -26,17 +26,25 @@ Todo experimento registrado y todo resultado publicado contienen:
 
 ## 2. Clasificación de la evidencia
 
-Cada afirmación en docs, informes y PRs lleva una de estas etiquetas (campo `evidence_class` del esquema):
+Cada afirmación en docs, informes y PRs lleva una de estas etiquetas (campo `evidence_class` de `result.v1`, o `evidence.class` de `hardware_run.v1`):
 
 | Clase | Significado |
 |---|---|
+| `hardware_measured` | Medido por UMBRAL en una QPU física, con la procedencia demostrada por el proveedor (ver abajo) |
 | `published` | Afirmado en literatura revisada o preprint; UMBRAL no lo ha comprobado |
 | `reproduced` | UMBRAL obtuvo el mismo resultado que una fuente publicada, con el protocolo aquí descrito |
 | `simulated` | Resultado propio de una simulación clásica de circuitos cuánticos |
 | `estimated` | Extrapolación o recuento teórico propio; debe declarar supuestos |
 | `hypothesis` | Conjetura aún no comprobada |
 
-Además, `result_kind` separa **simulated** / **theoretical** / **hardware**. Los resultados de hardware cuántico real (si alguna vez se usan fuentes públicas gratuitas) nunca se mezclan en la misma tabla que los simulados.
+### Resultados de hardware físico ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md))
+
+- Una ejecución en QPU se registra en [`hardware_run.v1`](../../src/umbral/core/schemas/hardware_run.v1.schema.json) (no en `result.v1`, que rechaza `result_kind="hardware"`). Guarda proveedor, plan y región verificados, backend físico, ID remoto del job, fechas, circuito original y transpilado (OpenQASM 3), layout, qubits, shots, opciones de ejecución, cuentas, calibración por qubit usado, versiones de UMBRAL, adaptador y SDK, estado final, referencia ideal y validación.
+- `hardware_measured` exige las 7 comprobaciones de `umbral.core.hardware.EVIDENCE_CHECKS`, todas verdaderas: `plan_verified` (la barrera económica pasó), `instance_matches` (el job pertenece a la instancia verificada), `job_done`, `backend_matches` (el backend del job es el pedido), `backend_physical` (ni simulador, ni mock, ni backend falso del SDK), `executed_timestamp` (el proveedor registró el inicio de ejecución) y `qpu_usage_positive` (el proveedor cobró tiempo de QPU, aunque sea dentro del plan gratuito). Si falta una, el registro es `unverified` y no puede citarse como medida de hardware. El esquema lo comprueba.
+- Cada registro incluye su **referencia ideal** (clase `simulated`, motor de referencia de UMBRAL) y la **validación**: distancia de variación total, fidelidad de Hellinger y P(estados ideales) con intervalo de Wilson al 95 %. El veredicto de cada experimento y su criterio están en su módulo (`umbral.hardware.validation`).
+- Las ejecuciones físicas no son reproducibles por semilla: cambian con la calibración y la cola. Se compara siempre con la calibración registrada en el momento de la ejecución.
+
+`result_kind` separa **simulated** / **theoretical** en `result.v1`. Hardware y simulación nunca comparten columna: un informe que los compare los muestra en columnas etiquetadas con su clase.
 
 ## 3. Benchmarks
 
@@ -65,7 +73,9 @@ Además, `result_kind` separa **simulated** / **theoretical** / **hardware**. Lo
 | Corrección | `tests/correctness` | Resultados analíticos conocidos y conformidad de motores | Cada PR con motor de referencia; todos los motores en workflow manual/nightly |
 | Integración | `tests/integration` | CLI, ciclo de vida, workflows de extremo a extremo con experimentos triviales | Cada PR |
 | Regresión de rendimiento | `benchmark.yml` | Veredicto A/B | Manual / autotune |
-| Arquitectura | `tests/unit` | El Core no importa motores; el optimizador solo escribe en allowlist | Cada PR |
+| Arquitectura | `tests/architecture` | El Core no importa motores ni SDK de QPU; el optimizador solo escribe en allowlist | Cada PR |
+| Hardware (sin red) | `tests/unit`, `tests/hardware` | Barrera económica, selección de backends, ciclo de vida del job, evidencia y registro con dobles del SDK; nunca contactan con IBM | Cada PR |
+| Hardware físico | `qpu.yml` | Ejecución real en QPU, solo manual y autorizada por el propietario | Nunca en CI |
 
 **Definición de terminado** (aplica a todo Issue de implementación):
 
@@ -84,4 +94,6 @@ Además, `result_kind` separa **simulated** / **theoretical** / **hardware**. Lo
 - No comparar resultados de máquinas distintas sin controlar el entorno.
 - No declarar mejoras por una sola ejecución favorable.
 - No mezclar simulación, cálculo teórico y hardware real en una misma tabla o gráfico sin distinguirlos.
+- No etiquetar como `hardware_measured` nada sin las 7 comprobaciones de procedencia; una ejecución en simulador o en un backend falso del SDK nunca es hardware.
+- No ejecutar en QPU desde el CI ordinario, de forma programada ni desde el optimizador.
 - No presentar experimentos de pequeña escala como evidencia sobre criptografía de tamaño real.

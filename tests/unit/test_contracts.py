@@ -254,6 +254,7 @@ def test_theoretical_result_may_omit_engine() -> None:
         ({"metrics": ()}, "al menos una repetición"),
         ({"seeds": SeedTree(root=1, repetitions=(1,))}, "una semilla por repetición"),
         ({"engine": None}, "theoretical"),
+        ({"result_kind": "hardware"}, "hardware_run.v1"),
     ],
 )
 def test_result_rejects_invalid(overrides: dict[str, Any], match: str) -> None:

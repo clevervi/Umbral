@@ -1,0 +1,441 @@
+"""Fixtures compartidas por las pruebas de hardware (sin red ni credenciales reales)."""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from umbral.engines.qasm import to_qasm3
+from umbral.hardware.ibm import Transpiled
+
+type RecordFactory = Callable[..., dict[str, Any]]
+
+BELL_QASM3 = (
+    'OPENQASM 3.0;\ninclude "stdgates.inc";\nqubit[2] q;\nbit[2] c;\n'
+    "h q[0];\ncx q[0], q[1];\nc[0] = measure q[0];\nc[1] = measure q[1];\n"
+)
+FINGERPRINT = "0123456789abcdef"
+
+
+def _measured_record() -> dict[str, Any]:
+    return {
+        "schema_version": "1",
+        "record_type": "hardware_run",
+        "run_id": "01938a2b-0000-7000-8000-000000000001",
+        "experiment_id": "ghz.v1",
+        "params": {"n": 2},
+        "status": "done",
+        "timestamps": {
+            "prepared": "2026-12-10T12:00:00Z",
+            "account_checked": "2026-12-10T12:00:01Z",
+            "submitted": "2026-12-10T12:00:02Z",
+            "finished": "2026-12-10T12:05:00.250Z",
+            "validated": "2026-12-10T12:05:01Z",
+        },
+        "software": {
+            "umbral": "0.0.0",
+            "adapter": "ibm.v1",
+            "python": "3.12.0",
+            "commit": "abc1234",
+            "sdk": {"qiskit": "2.3.0", "qiskit-ibm-runtime": "0.52.1"},
+        },
+        "provider": {
+            "name": "ibm_quantum",
+            "plan": "open",
+            "pricing_type": "free",
+            "region": "us-east",
+            "instance_fingerprint": FINGERPRINT,
+            "usage_remaining_seconds": 540.0,
+            "usage_limit_seconds": 600.0,
+        },
+        "backend": {
+            "name": "ibm_fake_heron",
+            "num_qubits": 133,
+            "version": "1.2.3",
+            "processor_type": "Heron r2",
+            "simulator": False,
+        },
+        "execution": {
+            "shots": 1024,
+            "max_execution_time_s": 30,
+            "max_qubits": 5,
+            "options": {"optimization_level": 1},
+        },
+        "circuit": {
+            "name": "ghz2",
+            "num_qubits": 2,
+            "num_clbits": 2,
+            "original_qasm3": BELL_QASM3,
+            "transpiled_qasm3": BELL_QASM3,
+            "layout": [5, 6],
+            "depth": 4,
+            "ops": {"cz": 1, "measure": 2, "rz": 2, "sx": 1},
+        },
+        "job": {
+            "id": "d1abcdef0123456789",
+            "provider_status": "DONE",
+            "error": None,
+            "timestamps": {
+                "created": "2026-12-10T12:00:02Z",
+                "running": "2026-12-10T12:04:50Z",
+                "finished": "2026-12-10T12:05:00Z",
+            },
+            "qpu_seconds": 2.0,
+            "tags": ["umbral-exp-bell"],
+        },
+        "calibration": {"qubits": {"5": {"t1_s": 1e-4}}},
+        "result": {"counts": {"00": 500, "11": 480, "01": 20, "10": 24}},
+        "reference": {
+            "evidence_class": "simulated",
+            "engine": "reference",
+            "engine_version": "1",
+            "probabilities": {"00": 0.5, "11": 0.5},
+        },
+        "validation": {
+            "criterion": "P(0...0 o 1...1) con IC de Wilson 95 % por encima de 0.5",
+            "metrics": {"tvd": 0.043, "hellinger_fidelity": 0.957},
+            "verdict": {"status": "pass", "detail": "ok", "max_error": 0.043},
+        },
+        "evidence": {
+            "class": "hardware_measured",
+            "checks": {
+                "plan_verified": True,
+                "instance_matches": True,
+                "job_done": True,
+                "backend_matches": True,
+                "backend_physical": True,
+                "executed_timestamp": True,
+                "qpu_usage_positive": True,
+            },
+        },
+    }
+
+
+def _set(record: dict[str, Any], path: str, value: Any) -> None:
+    node = record
+    keys = path.split(".")
+    for key in keys[:-1]:
+        node = node[key]
+    if value is _DELETE:
+        del node[keys[-1]]
+    else:
+        node[keys[-1]] = value
+
+
+_DELETE = object()
+
+
+@pytest.fixture
+def make_record() -> RecordFactory:
+    """Devuelve un registro ``hardware_measured`` válido con cambios por ruta punteada.
+
+    ``make_record(**{"backend.simulator": True})`` cambia un campo; el valor ``DELETE`` lo borra.
+    """
+
+    def factory(**changes: Any) -> dict[str, Any]:
+        record = copy.deepcopy(_measured_record())
+        for path, value in changes.items():
+            _set(record, path, value)
+        return record
+
+    return factory
+
+
+@pytest.fixture
+def delete() -> object:
+    return _DELETE
+
+
+# --------------------------------------------------------------------------------------------
+# Doble del SDK de IBM con las formas de qiskit-ibm-runtime 0.52.1 (sin red).
+# --------------------------------------------------------------------------------------------
+
+API_KEY = "fake-api-key-0123456789abcdef"
+CRN = "crn:v1:bluemix:public:quantum-computing:us-east:a/acc0123:inst-4567-89ab::"
+IBM_ENV = {"IBM_QUANTUM_API_KEY": API_KEY, "IBM_QUANTUM_INSTANCE": CRN}
+
+
+class FakeBackend:
+    """Backend remoto. ``configuration().simulator`` y ``is_mock`` como en ``IBMBackend``."""
+
+    def __init__(
+        self,
+        name: str,
+        num_qubits: int = 127,
+        *,
+        simulator: bool = False,
+        pending: int | None = 0,
+        is_mock: bool = False,
+        broken_config: bool = False,
+        processor: Any = None,
+    ) -> None:
+        self.name = name
+        self.num_qubits = num_qubits
+        self.backend_version = "1.2.3"
+        self.is_mock = is_mock
+        self._simulator = simulator
+        self._pending = pending
+        self._broken = broken_config
+        self._processor = {"family": "Eagle", "revision": "3"} if processor is None else processor
+
+    def configuration(self) -> Any:
+        if self._broken:
+            raise RuntimeError("sin configuración")
+        return SimpleNamespace(simulator=self._simulator, processor_type=self._processor)
+
+    def status(self) -> Any:
+        if self._pending is None:
+            raise RuntimeError("sin estado")
+        return SimpleNamespace(pending_jobs=self._pending)
+
+
+class FakeSdkBackend(FakeBackend):
+    """Simula un backend falso del SDK (``qiskit_ibm_runtime.fake_provider``)."""
+
+
+FakeSdkBackend.__module__ = "qiskit_ibm_runtime.fake_provider.backends.fake_x"
+
+
+class FakeProps:
+    last_update_date = "2026-12-10T11:00:00Z"
+
+    def __init__(self) -> None:
+        self.gates = [
+            SimpleNamespace(
+                gate="cz",
+                qubits=[10, 11],
+                parameters=[SimpleNamespace(name="gate_error", value=0.004)],
+            ),
+            SimpleNamespace(
+                gate="cz",
+                qubits=[11, 12],
+                parameters=[SimpleNamespace(name="gate_error", value=0.006)],
+            ),
+            SimpleNamespace(
+                gate="sx", qubits=[10], parameters=[SimpleNamespace(name="gate_error", value=1e-4)]
+            ),
+        ]
+
+    def t1(self, q: int) -> float:
+        return 1e-4 + q * 1e-6
+
+    def t2(self, q: int) -> float:
+        if q == 11:
+            raise KeyError("t2")
+        return 5e-5
+
+    def readout_error(self, q: int) -> float:
+        return 0.01
+
+
+class FakeJob:
+    """``RuntimeJobV2``: estados en texto, resultado ``PrimitiveResult`` y ``metrics()``."""
+
+    def __init__(
+        self,
+        job_id: str,
+        backend: FakeBackend | None,
+        *,
+        tags: list[str],
+        statuses: list[str] | None = None,
+        counts_le: dict[str, int] | None = None,
+        instance: str | None = CRN,
+        usage: dict[str, Any] | None = None,
+        timestamps: dict[str, Any] | None = None,
+        error: str | None = None,
+    ) -> None:
+        self._id = job_id
+        self._backend = backend
+        self.tags = tags
+        self.instance = instance
+        self._statuses = list(statuses or ["QUEUED", "RUNNING", "DONE"])
+        self._counts = counts_le
+        self._usage = {"quantum_seconds": 2} if usage is None else usage
+        self._timestamps = (
+            {
+                "created": "2026-12-10T12:00:02.1Z",
+                "running": "2026-12-10T12:04:50Z",
+                "finished": "2026-12-10T12:05:00Z",
+            }
+            if timestamps is None
+            else timestamps
+        )
+        self._error = error
+        self.cancelled = False
+        self.status_calls = 0
+
+    def job_id(self) -> str:
+        return self._id
+
+    def status(self) -> str:
+        self.status_calls += 1
+        if len(self._statuses) > 1:
+            return self._statuses.pop(0)
+        return self._statuses[0]
+
+    def error_message(self) -> str | None:
+        return self._error
+
+    def result(self) -> list[Any]:
+        counts = self._counts or {}
+        data = SimpleNamespace(get_counts=lambda: dict(counts))
+        return [SimpleNamespace(join_data=lambda: data)]
+
+    def metrics(self) -> dict[str, Any]:
+        return {"timestamps": self._timestamps, "usage": self._usage}
+
+    def backend(self) -> FakeBackend | None:
+        return self._backend
+
+    def properties(self) -> FakeProps:
+        return FakeProps()
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        self._statuses = ["CANCELLED"]
+
+
+class FakeSampler:
+    def __init__(self, sdk: FakeSdk, backend: FakeBackend) -> None:
+        self._sdk = sdk
+        self._backend = backend
+        self.options = SimpleNamespace(
+            default_shots=4096,
+            max_execution_time=None,
+            environment=SimpleNamespace(job_tags=None),
+            twirling=SimpleNamespace(enable_gates=None, enable_measure=None),
+            dynamical_decoupling=SimpleNamespace(enable=None),
+        )
+        self.runs: list[dict[str, Any]] = []
+
+    def run(self, pubs: list[Any], shots: int | None = None) -> FakeJob:
+        if self._sdk.run_error is not None:
+            raise self._sdk.run_error
+        self.runs.append({"pubs": pubs, "shots": shots})
+        job_id = f"job-{len(self._sdk.service_obj.jobs) + 1:03d}"
+        job = FakeJob(
+            job_id,
+            self._backend,
+            tags=list(self.options.environment.job_tags or []),
+            counts_le=self._sdk.counts_le,
+            **self._sdk.job_kwargs,
+        )
+        self._sdk.service_obj.jobs[job_id] = job
+        return job
+
+
+class FakeService:
+    """``QiskitRuntimeService`` con canal ``ibm_quantum_platform``."""
+
+    def __init__(self) -> None:
+        self.active = CRN
+        self.instance_list: list[dict[str, Any]] = [
+            {
+                "crn": CRN,
+                "plan": "open",
+                "name": "open-instance",
+                "tags": [],
+                "pricing_type": "free",
+            },
+            {
+                "crn": CRN.replace("inst-4567", "paid-0000"),
+                "plan": "pay-as-you-go",
+                "name": "paid",
+                "tags": [],
+                "pricing_type": "paygo",
+            },
+        ]
+        self.usage_data: dict[str, Any] = {
+            "usage_consumed_seconds": 60,
+            "usage_limit_seconds": 600,
+            "usage_remaining_seconds": 540,
+            "usage_limit_reached": False,
+        }
+        self.backend_list: list[FakeBackend] = [
+            FakeBackend("ibm_busy", pending=40),
+            FakeBackend("ibm_free", pending=2),
+            FakeBackend("ibm_small", num_qubits=5, pending=0),
+        ]
+        self.jobs: dict[str, FakeJob] = {}
+        self.backends_calls: list[dict[str, Any]] = []
+        self.account_error: Exception | None = None
+
+    def active_instance(self) -> str:
+        return self.active
+
+    def instances(self) -> list[dict[str, Any]]:
+        if self.account_error is not None:
+            raise self.account_error
+        return self.instance_list
+
+    def usage(self) -> dict[str, Any]:
+        return self.usage_data
+
+    def backends(self, **filters: Any) -> list[FakeBackend]:
+        self.backends_calls.append(filters)
+        return [b for b in self.backend_list if b.num_qubits >= filters.get("min_num_qubits", 1)]
+
+    def job(self, job_id: str) -> FakeJob:
+        if job_id not in self.jobs:
+            raise RuntimeError(f"job {job_id} no existe")
+        return self.jobs[job_id]
+
+
+class FakeSdk:
+    """Pasarela ``IBMSdk`` sin red. Registra cada llamada para comprobar la barrera."""
+
+    def __init__(self) -> None:
+        self.is_available = True
+        self.service_obj = FakeService()
+        self.service_error: Exception | None = None
+        self.run_error: Exception | None = None
+        self.service_calls: list[Any] = []
+        self.samplers: list[FakeSampler] = []
+        self.counts_le: dict[str, int] | None = {"00": 500, "11": 480, "10": 30, "01": 14}
+        self.job_kwargs: dict[str, Any] = {}
+
+    def available(self) -> bool:
+        return self.is_available
+
+    def versions(self) -> dict[str, str]:
+        return {"qiskit-ibm-runtime": "0.52.1", "qiskit": "2.6.3"}
+
+    def service(self, credentials: Any) -> FakeService:
+        self.service_calls.append(credentials)
+        if self.service_error is not None:
+            raise self.service_error
+        return self.service_obj
+
+    def sampler(self, backend: FakeBackend) -> FakeSampler:
+        sampler = FakeSampler(self, backend)
+        self.samplers.append(sampler)
+        return sampler
+
+    def transpile(self, circuit: Any, backend: Any) -> Any:
+        return Transpiled(
+            payload=circuit,
+            qasm3=to_qasm3(circuit),
+            layout=tuple(10 + q for q in range(circuit.num_qubits)),
+            depth=circuit.depth(),
+            ops={"cz": 1, "measure": circuit.num_clbits},
+        )
+
+
+@pytest.fixture
+def fake_sdk() -> FakeSdk:
+    return FakeSdk()
+
+
+@pytest.fixture
+def ibm_env() -> dict[str, str]:
+    return dict(IBM_ENV)
+
+
+@pytest.fixture
+def fakes() -> SimpleNamespace:
+    """Clases de los dobles, para pruebas que construyen backends o jobs propios."""
+    return SimpleNamespace(FakeBackend=FakeBackend, FakeSdkBackend=FakeSdkBackend, FakeJob=FakeJob)

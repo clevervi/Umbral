@@ -1,0 +1,70 @@
+# Activación de la QPU física (IBM Quantum Open Plan)
+
+Procedimiento para el propietario del repositorio ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md), [#86](https://github.com/clevervi/Umbral/issues/86), [#88](https://github.com/clevervi/Umbral/issues/88)). Solo la persona propietaria crea la credencial y la guarda en GitHub: **nunca se comparte en un chat, un Issue, un PR ni un commit**, y nadie (tampoco Claude) la pide.
+
+Sin este procedimiento todo sigue funcionando: el CI no necesita la credencial y `umbral qpu status` indica `not_configured`.
+
+## 1. En IBM Quantum Platform
+
+Pasos según la documentación de IBM consultada el 2026-12-10 ([configurar la cuenta](https://quantum.cloud.ibm.com/docs/guides/cloud-setup), [instancias](https://quantum.cloud.ibm.com/docs/guides/instances), [guardar credenciales](https://quantum.cloud.ibm.com/docs/guides/save-credentials), [planes](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-platform/plans-overview)):
+
+1. Crea una cuenta de IBM Cloud si no tienes una y entra en IBM Quantum Platform.
+2. En el selector de cuenta de la cabecera, elige tu cuenta y la región **us-east** (las instancias Open solo existen ahí).
+3. En **Instances**, pulsa **Create instance**, dale un nombre y elige el plan **Open**. No elijas Pay-As-You-Go, Flex ni Premium: UMBRAL abortará antes de enviar nada si la instancia no es Open y gratuita.
+4. En la página **Instances**, pasa el cursor sobre el CRN de la instancia y cópialo con el icono de copiar. Tiene la forma `crn:v1:bluemix:public:quantum-computing:us-east:a/…::`.
+5. En el panel principal (Home), crea una API key y cópiala a un lugar seguro.
+
+## 2. En GitHub: Environment protegido
+
+Referencias: [gestionar entornos](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), [referencia de despliegues y entornos](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
+
+1. **Settings → Environments → New environment**, con el nombre exacto `ibm-quantum-open`.
+2. **Required reviewers**: añádete. Si eres la única persona revisora, deja desactivado *Prevent self-review*; si no, nadie podría aprobar la ejecución.
+3. **Deployment branches and tags**: *Selected branches and tags* con la regla `main`.
+4. **Environment secrets** (no secretos del repositorio):
+   - `IBM_QUANTUM_API_KEY`: la API key del paso 1.5.
+   - `IBM_QUANTUM_INSTANCE`: el CRN del paso 1.4.
+
+Solo el job `qpu` de [`qpu.yml`](../../.github/workflows/qpu.yml) usa ese Environment, y solo los pasos que hablan con IBM reciben los secretos.
+
+## 3. Primera ejecución
+
+Todo desde **Actions → qpu → Run workflow**, rama `main`. Cada ejecución pide tu aprobación en el Environment antes de tocar los secretos.
+
+1. **Comprobar la cuenta** (no envía nada): `action = check-account`. El resumen del run debe mostrar plan `open` (`free`), región `us-east`, la cuota restante y los backends físicos con su cola.
+2. **Enviar el primer experimento**: `action = submit`, `experiment = bell`, `shots = 1024`, `confirm = EJECUTAR EN QPU`. El resumen muestra el ID del job en cuanto IBM lo acepta, y el artefacto `qpu-submitted-<run>` guarda el registro antes de esperar. Después el workflow espera hasta 40 minutos.
+3. **Si la cola tarda más**: el run termina en verde con el job `queued` o `running`. Lanza `action = recover` con ese `job_id` cuando quieras recogerlo.
+4. **Resultado**: el artefacto `qpu-run-<run>` contiene el registro `hardware-run-<run_id>.json` (`hardware_run.v1`) y su informe `.md`. La evidencia es `hardware_measured` solo si se cumplen las 7 comprobaciones de procedencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). Con eso se cierra [#88](https://github.com/clevervi/Umbral/issues/88).
+
+Los artefactos se conservan 30 días. El registro nunca contiene la API key ni el CRN: la instancia aparece como huella SHA-256 de 16 caracteres.
+
+## 4. Límites y barrera económica
+
+Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); cambiarlos exige un PR revisado.
+
+| Control | Valor |
+|---|---|
+| Plan e instancia | `plan == open`, `pricing_type == free`, CRN de `us-east`, instancia activa = configurada; nunca selección automática de instancia |
+| Experimentos | Lista cerrada: `bell`, `ghz3`, `ghz5` (≤ 5 qubits) |
+| Shots | 256, 512 o 1024 |
+| Tiempo de QPU por job | ≤ 30 s (`max_execution_time`; IBM cancela el job si lo supera) |
+| Cuota mínima restante para enviar | 60 s |
+| Modo | Job suelto, sin sesiones; sin twirling ni desacoplamiento dinámico |
+| Reintentos de envío | Ninguno |
+| Ejecuciones programadas o automáticas | Ninguna |
+
+## 5. Códigos de salida de `umbral qpu`
+
+| Código | Significado | Qué hacer |
+|---|---|---|
+| 0 | Bien (también: job pendiente tras la espera) | Revisar el resumen; si está pendiente, `recover` más tarde |
+| 2 | Petición inválida (inputs o confirmación) | Corregir los inputs |
+| 3 | `not_configured`: faltan los secretos | Completar la sección 2 |
+| 4 | Barrera económica: plan, región, instancia o cuota no permitidos | Revisar la instancia en IBM; no se envió nada |
+| 5 | Fallo del proveedor (credencial rechazada, red, backend no disponible) | Reintentar más tarde o revisar la API key |
+| 6 | El job terminó en `error` o `cancelled` | Ver el error en el registro |
+| 7 | Resultado sin evidencia verificada (`unverified`) | No citarlo como hardware; revisar las comprobaciones que fallaron |
+
+## 6. Rotar o revocar la credencial
+
+Si la API key se expone o ya no se usa: revócala en IBM Cloud (gestión de API keys de la cuenta), crea una nueva y actualiza el secreto `IBM_QUANTUM_API_KEY` del Environment. Para desactivar la QPU por completo basta con borrar los dos secretos: el flujo vuelve a `not_configured`.

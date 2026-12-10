@@ -1,6 +1,6 @@
 # UMBRAL-0006 — Contrato de resultados con JSON Schema versionado
 
-- Estado: Aceptada
+- Estado: Aceptada (enmendada parcialmente por [UMBRAL-0012](UMBRAL-0012-hardware-fisico-como-objetivo.md): los resultados de hardware físico usan `hardware_run.v1`, no `Result`)
 - Fecha: 2026-12-10
 
 ## Contexto
