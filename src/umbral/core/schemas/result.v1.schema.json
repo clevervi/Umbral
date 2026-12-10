@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/clevervi/Umbral/schemas/result.v1.schema.json",
+  "title": "Resultado de una ejecución de UMBRAL (v1)",
+  "description": "Contrato de resultados (UMBRAL-0006). Corresponde a umbral.core.contracts.Result. Las invariantes entre campos que JSON Schema no expresa (una semilla por repetición) las comprueba umbral.core.validation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "experiment_id",
+    "result_kind",
+    "evidence_class",
+    "params",
+    "seeds",
+    "environment",
+    "engine",
+    "selection_reason",
+    "metrics",
+    "summary",
+    "verdict"
+  ],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "run_id": {"$ref": "#/$defs/nonEmptyString"},
+    "experiment_id": {"$ref": "#/$defs/nonEmptyString"},
+    "result_kind": {"enum": ["simulated", "theoretical", "hardware"]},
+    "evidence_class": {"enum": ["published", "reproduced", "simulated", "estimated", "hypothesis"]},
+    "params": {"type": "object"},
+    "seeds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root", "repetitions"],
+      "properties": {
+        "root": {"$ref": "#/$defs/seed"},
+        "repetitions": {"type": "array", "items": {"$ref": "#/$defs/seed"}}
+      }
+    },
+    "environment": {"type": "object"},
+    "engine": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "version", "method", "precision"],
+          "properties": {
+            "name": {"$ref": "#/$defs/nonEmptyString"},
+            "version": {"$ref": "#/$defs/nonEmptyString"},
+            "method": {"$ref": "#/$defs/method"},
+            "precision": {"$ref": "#/$defs/precision"}
+          }
+        }
+      ]
+    },
+    "selection_reason": {"type": ["string", "null"]},
+    "metrics": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/metrics"}},
+    "summary": {"$ref": "#/$defs/metrics"},
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "detail", "max_error"],
+      "properties": {
+        "status": {"enum": ["pass", "fail", "inconclusive"]},
+        "detail": {"$ref": "#/$defs/nonEmptyString"},
+        "max_error": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]}
+      }
+    }
+  },
+  "if": {"properties": {"result_kind": {"not": {"const": "theoretical"}}}},
+  "then": {"properties": {"engine": {"type": "object"}}},
+  "$defs": {
+    "nonEmptyString": {"type": "string", "minLength": 1},
+    "seed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "method": {"enum": ["statevector", "density-matrix", "mps", "stabilizer", "tn-contract"]},
+    "precision": {"enum": ["complex64", "complex128"]},
+    "metrics": {"type": "object", "additionalProperties": {"type": "number"}}
+  }
+}

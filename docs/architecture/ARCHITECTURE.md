@@ -89,7 +89,7 @@ La fuente de verdad es [`src/umbral/core/contracts.py`](../../src/umbral/core/co
 | `Capability` | dataclass congelada | métodos, precisiones, `clifford_only`, `supports_noise`, `max_qubits_hint` |
 | `EngineOptions`, `ResourceEstimate`, `EngineOutput`, `EngineInfo` | dataclasses congeladas | entrada y salida de un motor |
 | `Verdict` | dataclass congelada | corrección matemática: `pass` / `fail` / `inconclusive` |
-| `SeedTree`, `Result` | dataclasses congeladas | resultado serializable (UMBRAL-0006, esquema en [#24](https://github.com/clevervi/Umbral/issues/24)) |
+| `SeedTree`, `Result` | dataclasses congeladas | resultado serializable (UMBRAL-0006) |
 
 Invariantes que todo adaptador y experimento debe respetar:
 
@@ -97,6 +97,7 @@ Invariantes que todo adaptador y experimento debe respetar:
 - **Orden de bits big-endian:** en `EngineOutput` el carácter 0 de cada cadena es el qubit 0. Cada adaptador convierte desde el orden de su motor (Qiskit y CUDA-Q son little-endian).
 - **Probabilidades normalizadas** con tolerancia 1e-6 (float32, la menor precisión admitida); cuentas no negativas.
 - **Validación en el constructor:** un valor inválido lanza `ValueError`, nunca llega a un `Result`.
+- `Result` se serializa a [`result.v1.schema.json`](../../src/umbral/core/schemas/result.v1.schema.json) (JSON Schema 2020-12) con `umbral.core.validation` ([#24](https://github.com/clevervi/Umbral/issues/24)): todo resultado persistido se valida antes de escribirse, el JSON es canónico (claves ordenadas) y rechaza `NaN` e infinitos. Las invariantes entre campos que el esquema no expresa se comprueban al construir `Result`.
 - `Result` guarda métricas **por repetición** y un resumen; hay una semilla por repetición; solo un resultado `theoretical` puede omitir el motor.
 
 Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en lugar de `TypedDict`; `Result` separa métricas por repetición (`metrics`) y `summary`, y `repetitions` se deriva de ellas. La IR (`Circuit`, [#29](https://github.com/clevervi/Umbral/issues/29)), el árbol de semillas ([#25](https://github.com/clevervi/Umbral/issues/25)) y el entorno ([#26](https://github.com/clevervi/Umbral/issues/26)) se refinan sin cambiar estas firmas.
@@ -158,14 +159,14 @@ umbral/
 ├── src/umbral/         core/ engines/ research/ benchmarking/ optimization/ automation/ reporting/   (M1+)
 ├── tests/              unit/ integration/ property/ correctness/                                    (M1+)
 ├── experiments/        definiciones TOML de experimentos del catálogo                               (M2+)
-├── benchmarks/         schemas/ (JSON Schema) · baselines/ (curados)                                (M2+, historial según #45)
+├── benchmarks/         baselines/ (curados)                                                         (M5+, historial según #45)
 ├── scripts/            utilidades autónomas para workflows (sonda de runner, etc.)                  (M0+)
 ├── docs/               architecture/ research/ methodology/ decisions/ roadmap/
 ├── pyproject.toml · uv.lock                                                                         (M1, #18)
 └── README.md · CONTRIBUTING.md · SECURITY.md · CHANGELOG.md · LICENSE
 ```
 
-Cambios respecto a la propuesta inicial: `benchmarks/results/` se sustituye por la decisión de almacenamiento de [#45](https://github.com/clevervi/Umbral/issues/45) (evitar que el historial crezca sin control en `main`); se añade `CODEOWNERS`; `scripts/` solo para utilidades que deban ejecutarse sin instalar el paquete.
+Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/core/schemas/` y no en `benchmarks/schemas/`, para que viajen dentro del paquete instalado y el validador los cargue con `importlib.resources` ([#24](https://github.com/clevervi/Umbral/issues/24)); `benchmarks/results/` se sustituye por la decisión de almacenamiento de [#45](https://github.com/clevervi/Umbral/issues/45) (evitar que el historial crezca sin control en `main`); se añade `CODEOWNERS`; `scripts/` solo para utilidades que deban ejecutarse sin instalar el paquete.
 
 ## 7. Automatización: GitHub Actions y permisos
 

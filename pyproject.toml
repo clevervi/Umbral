@@ -7,7 +7,8 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 # UMBRAL-0010: Python 3.12 a 3.14, verificado con la matriz de instalación (#12).
 requires-python = ">=3.12"
-dependencies = []
+# Core: solo stdlib, jsonschema y psutil (ARCHITECTURE §2).
+dependencies = ["jsonschema>=4.26.0"]
 classifiers = [
     "Development Status :: 1 - Planning",
     "Intended Audience :: Science/Research",
@@ -38,6 +39,7 @@ dev = [
     "hypothesis>=6.170",
     "pyright>=1.1.414",
     "pytest>=9.2",
+    "types-jsonschema>=4.26.0.20261006",
     "ruff>=0.17.6",
 ]
 

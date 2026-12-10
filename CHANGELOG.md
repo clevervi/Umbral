@@ -15,4 +15,5 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - CI completo: jobs `lint`, `types`, `test` (Python 3.12 y 3.14) y `workflow-audit`, `uv lock --check` y caché de uv que solo se guarda en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)).
 - Documentada la configuración del repositorio: protección de `main` con los 5 checks requeridos, sin excepciones para administradores, permisos de Actions en lectura y ajustes de seguridad ([#20](https://github.com/clevervi/Umbral/issues/20)).
 - Contratos del Core en `umbral.core.contracts` (`EngineAdapter`, `Experiment`, `Capability`, `EngineOutput`, `Result`…) con invariantes validadas y test de arquitectura que impide imports de motores en `umbral.core` ([#23](https://github.com/clevervi/Umbral/issues/23)).
+- Esquema `result.v1` (JSON Schema 2020-12) empaquetado en `umbral/core/schemas/` y validador `umbral.core.validation` con serialización canónica, fixtures válidos/inválidos y round-trip con Hypothesis; `jsonschema` pasa a ser dependencia del Core ([#24](https://github.com/clevervi/Umbral/issues/24)).
 - Labels, Milestones M0–M9 y 65 Issues (10 Epics + 55 tareas) en GitHub.
