@@ -8,18 +8,21 @@ from __future__ import annotations
 
 from typing import Final
 
-from umbral.core.hardware import AccountCheck, ExecutionLimits, QuotaError
+from umbral.core.hardware import AccountCheck, ExecutionLimits, PlanNotAllowedError, QuotaError
 
 __all__ = [
     "ALLOWED_PLANS",
     "ALLOWED_PRICING_TYPES",
     "ALLOWED_SHOTS",
     "DEFAULT_SHOTS",
+    "EXTENDED_SHOTS",
     "MAX_CIRCUITS",
+    "MAX_EXECUTIONS_PER_JOB",
     "MAX_EXECUTION_TIME_S",
     "MAX_QUBITS",
     "MIN_REMAINING_SECONDS",
     "REQUIRED_REGION",
+    "SHOT_CHOICES",
     "check_quota",
     "execution_limits",
 ]
@@ -34,7 +37,16 @@ ALLOWED_PRICING_TYPES: Final[frozenset[str]] = frozenset({"free"})
 REQUIRED_REGION: Final = "us-east"
 """Las instancias Open Plan solo existen en ``us-east``."""
 
-ALLOWED_SHOTS: Final[tuple[int, ...]] = (256, 512, 1024)
+ALLOWED_SHOTS: Final[tuple[int, ...]] = (256, 512, 1024, 2048, 4096)
+"""Shots por circuito que admite cualquier experimento (#97)."""
+
+EXTENDED_SHOTS: Final[tuple[int, ...]] = (8192, 16384)
+"""Shots que solo admite un experimento cuyos circuitos lo permiten todos
+(``BatchCircuit.max_shots`` en :mod:`umbral.hardware.experiments`)."""
+
+SHOT_CHOICES: Final[tuple[int, ...]] = ALLOWED_SHOTS + EXTENDED_SHOTS
+"""Valores de ``--shots`` en la CLI; cada experimento admite los que no superan su máximo."""
+
 DEFAULT_SHOTS: Final = 1024
 
 MAX_EXECUTION_TIME_S: Final = 30
@@ -44,6 +56,12 @@ Sampler); el proveedor cancela el job si lo supera."""
 MAX_CIRCUITS: Final = 24
 """Circuitos (PUB) por job (#96). Todos se envían en un solo ``Sampler.run`` para pagar una
 vez el coste fijo por job; el tope de tiempo y la cuota se aplican al job completo."""
+
+MAX_EXECUTIONS_PER_JOB: Final = 65_536
+"""Ejecuciones (PUB · shots) por job (#97), p. ej. 16 circuitos de 4096 shots. Con la fórmula de
+IBM son 2 s + 65 536 · 350 µs ≈ 24,9 s: deja unos 5 s de margen bajo el tope de 30 s por si los
+circuitos duran más que los 100 µs que supone la fórmula. Si IBM cancela un job al llegar al
+tope, se pierde el tiempo consumido hasta entonces."""
 
 MAX_JOB_TAGS: Final = 8
 """Etiquetas por job que admite IBM Quantum. Con más, la API rechaza el job al crearlo (error
@@ -57,19 +75,32 @@ MIN_REMAINING_SECONDS: Final = 60
 """Cuota mínima restante para enviar un job: nunca se gasta el último minuto de la ventana."""
 
 
-def execution_limits(shots: int = DEFAULT_SHOTS) -> ExecutionLimits:
-    """Límites de un job con ``shots`` de la lista permitida.
+def execution_limits(
+    shots: int = DEFAULT_SHOTS, *, max_shots: int = ALLOWED_SHOTS[-1]
+) -> ExecutionLimits:
+    """Límites de un job con ``shots`` por circuito, para un experimento que admite como mucho
+    ``max_shots`` (4096 salvo que todos sus circuitos estén marcados para más).
 
     Raises:
-        ValueError: ``shots`` no está en :data:`ALLOWED_SHOTS`.
+        ValueError: ``shots`` o ``max_shots`` no están en :data:`SHOT_CHOICES`.
+        PlanNotAllowedError: ``shots`` supera el máximo del experimento (código de salida 4).
     """
-    if shots not in ALLOWED_SHOTS:
-        raise ValueError(f"shots={shots} no permitido; valores admitidos: {ALLOWED_SHOTS}")
+    if shots not in SHOT_CHOICES:
+        raise ValueError(f"shots={shots} no permitido; valores admitidos: {SHOT_CHOICES}")
+    if max_shots not in SHOT_CHOICES or max_shots < ALLOWED_SHOTS[-1]:
+        raise ValueError(f"max_shots={max_shots} no es un máximo válido")
+    if shots > max_shots:
+        raise PlanNotAllowedError(
+            "umbral",
+            f"{shots} shots superan el máximo de este experimento ({max_shots}); "
+            f"{' y '.join(map(str, EXTENDED_SHOTS))} solo para circuitos marcados",
+        )
     return ExecutionLimits(
         shots=shots,
         max_execution_time_s=MAX_EXECUTION_TIME_S,
         max_qubits=MAX_QUBITS,
         max_circuits=MAX_CIRCUITS,
+        max_executions=MAX_EXECUTIONS_PER_JOB,
     )
 
 

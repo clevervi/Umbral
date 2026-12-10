@@ -20,9 +20,14 @@ from umbral.hardware.cost import (
     check_estimate,
     estimate_job,
 )
-from umbral.hardware.limits import MAX_EXECUTION_TIME_S, MIN_REMAINING_SECONDS, execution_limits
+from umbral.hardware.limits import (
+    MAX_EXECUTION_TIME_S,
+    MAX_EXECUTIONS_PER_JOB,
+    MIN_REMAINING_SECONDS,
+    execution_limits,
+)
 
-LIMITS = execution_limits()
+LIMITS = dataclasses.replace(execution_limits(), max_executions=None)  # solo tiempo y cuota
 
 
 def _account(remaining: float) -> AccountCheck:
@@ -104,6 +109,31 @@ def test_one_execution_over_30_seconds_aborts_with_code_4() -> None:
         with pytest.raises(PlanNotAllowedError, match="supera el tope de 30 s") as info:
             check_estimate(account, LIMITS, estimate)
         assert info.value.exit_code == 4
+
+
+# --- Borde del tope de ejecuciones por job (#97) ----------------------------------------------
+
+
+def test_exactly_the_execution_cap_is_allowed() -> None:
+    estimate = estimate_job(16, 4096)
+    assert estimate.executions == MAX_EXECUTIONS_PER_JOB
+    check_estimate(None, execution_limits(4096), estimate)
+    check_estimate(_account(600), execution_limits(4096), estimate)
+
+
+def test_one_execution_over_the_cap_aborts_with_code_4() -> None:
+    estimate = estimate_job(1, MAX_EXECUTIONS_PER_JOB + 1)
+    assert estimate.fits(MAX_EXECUTION_TIME_S)  # cabe en 30 s: lo frena el tope de ejecuciones
+    for account in (None, _account(600)):
+        with pytest.raises(PlanNotAllowedError, match="supera el tope de 65536 por job") as info:
+            check_estimate(account, execution_limits(), estimate)
+        assert info.value.exit_code == 4
+
+
+def test_the_execution_cap_leaves_a_margin_under_the_time_cap() -> None:
+    seconds = estimate_job(1, MAX_EXECUTIONS_PER_JOB).seconds
+    assert seconds == pytest.approx(24.9376)
+    assert seconds <= MAX_EXECUTION_TIME_S - 5
 
 
 # --- Borde de la cuota (restante menos la reserva) --------------------------------------------

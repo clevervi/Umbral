@@ -278,6 +278,18 @@ def test_cost_estimate_rejects(
     assert any(message in error for error in info.value.errors), info.value.errors
 
 
+def test_max_executions_is_optional_and_bounds_the_estimate(make_record: RecordFactory) -> None:
+    record = make_record(cost_estimate=_COST)
+    record["execution"]["max_executions"] = 1024
+    validate_hardware_run_dict(record)
+    record["execution"]["max_executions"] = None
+    validate_hardware_run_dict(record)
+    record["execution"]["max_executions"] = 1023
+    with pytest.raises(HardwareRunValidationError) as info:
+        validate_hardware_run_dict(record)
+    assert "cost_estimate/executions supera execution/max_executions" in info.value.errors
+
+
 # --- Mitigación de lectura (#101) -------------------------------------------------------------
 
 _PREPARED = ("00", "10", "01", "11")

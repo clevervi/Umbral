@@ -177,12 +177,14 @@ class BackendDescriptor:
 @dataclass(frozen=True, slots=True)
 class ExecutionLimits:
     """Límites de un job completo: shots por circuito, tiempo máximo de QPU del job, tamaño de
-    cada circuito y número de circuitos (PUB) del job."""
+    cada circuito, número de circuitos (PUB) del job y, si se fija, ejecuciones (PUB · shots)
+    del job."""
 
     shots: int
     max_execution_time_s: int
     max_qubits: int
     max_circuits: int = 1
+    max_executions: int | None = None
 
     def __post_init__(self) -> None:
         if self.shots < 1:
@@ -193,6 +195,8 @@ class ExecutionLimits:
             raise ValueError("ExecutionLimits.max_qubits debe ser >= 1")
         if self.max_circuits < 1:
             raise ValueError("ExecutionLimits.max_circuits debe ser >= 1")
+        if self.max_executions is not None and self.max_executions < 1:
+            raise ValueError("ExecutionLimits.max_executions debe ser >= 1")
 
 
 @dataclass(frozen=True, slots=True)

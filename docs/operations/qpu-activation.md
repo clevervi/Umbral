@@ -50,7 +50,8 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | Plan e instancia | `plan == open`, `pricing_type == free`, CRN de `us-east`, instancia activa = configurada; nunca selección automática de instancia |
 | Experimentos | Lista cerrada: `bell`, `ghz3`, `ghz5` y `ghz_sizes` (GHZ de 2, 3 y 5 qubits en un job); ≤ 5 qubits por circuito |
 | Circuitos por job | ≤ 24, un PUB cada uno; el tope de tiempo y la cuota son del job completo |
-| Shots | 256, 512 o 1024 por circuito |
+| Shots | 256, 512, 1024, 2048 o 4096 por circuito (los que ofrece `qpu.yml`). 8192 y 16 384 solo si todos los circuitos del experimento están marcados para ello en [`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py) (`BatchCircuit.max_shots`), en un PR revisado; hoy ninguno lo está ([#97](https://github.com/clevervi/Umbral/issues/97)) |
+| Ejecuciones por job | ≤ 65 536 (PUB · shots, con los de calibración M3), p. ej. 16 circuitos de 4096 shots. Con la fórmula de IBM son ≈ 24,9 s: deja unos 5 s de margen bajo el tope de 30 s por si los circuitos duran más de lo que supone la fórmula ([#97](https://github.com/clevervi/Umbral/issues/97)) |
 | Tiempo de QPU por job | ≤ 30 s (`max_execution_time`; IBM cancela el job si lo supera) |
 | Cuota mínima restante para enviar | 60 s |
 | Coste estimado del job | Fórmula de IBM: 2 s + 350 µs × circuitos × shots ([`umbral.hardware.cost`](../../src/umbral/hardware/cost.py)). Debe caber en 30 s y en la cuota restante menos 60 s; si no, `submit` aborta antes de listar backends y el adaptador lo comprueba otra vez antes de crear el `Sampler` |
@@ -59,7 +60,7 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | Reintentos de envío | Ninguno |
 | Ejecuciones programadas o automáticas | Ninguna |
 
-`check-request` muestra la estimación sin red y rechaza un `submit` que supere el tope por job; la cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s y 3,08 s y IBM facturó 2 s y 3 s ([ejecuciones en QPU](../research/hardware-runs.md)). Con `m3`, `ghz_sizes` a 1024 shots pasa de 3 a 11 PUB y la estimación sube de 3,08 s a 5,94 s.
+`check-request` muestra la estimación sin red y rechaza con código 4 un `submit` que supere los shots del experimento, el tope de ejecuciones o el tope de tiempo por job; `prepare` y `submit` vuelven a comprobarlo antes de guardar el registro. La cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s, 3,08 s y 5,94 s y IBM facturó 2 s, 3 s y 5 s ([ejecuciones en QPU](../research/hardware-runs.md)). Con 4096 shots, `ghz_sizes` se estima en 6,30 s, y con `m3`, en 17,77 s. Con `m3`, `ghz_sizes` a 1024 shots pasa de 3 a 11 PUB y la estimación sube de 3,08 s a 5,94 s.
 
 Con `mitigation = m3`, el informe pone cada cifra mitigada (clase `hardware_mitigated`) en su propia columna, junto a la cifra en bruto y nunca en su lugar. También muestra la tabla de calibración de lectura por qubit. El veredicto y la clase del registro siguen saliendo de las cuentas en bruto ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)).
 

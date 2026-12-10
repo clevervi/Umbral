@@ -17,7 +17,7 @@ from umbral.core.hardware import ExecutionLimits
 from umbral.hardware import cli
 from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
 from umbral.hardware.experiments import EXPERIMENTS
-from umbral.hardware.limits import ALLOWED_SHOTS, execution_limits
+from umbral.hardware.limits import ALLOWED_SHOTS, SHOT_CHOICES, execution_limits
 from umbral.hardware.readout import MITIGATION_CHOICES
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "qpu.yml"
@@ -47,7 +47,10 @@ def test_only_manual_trigger() -> None:
 def test_inputs_are_closed_lists_from_the_code() -> None:
     assert _options("action") == list(ACTIONS)
     assert _options("experiment") == list(EXPERIMENTS)
-    assert _options("shots") == [str(s) for s in ALLOWED_SHOTS]
+    # Solo los shots que admite algún experimento: 8192 y 16 384 exigen circuitos marcados.
+    usable = [s for s in SHOT_CHOICES if any(e.max_shots >= s for e in EXPERIMENTS.values())]
+    assert _options("shots") == [str(s) for s in usable]
+    assert usable == list(ALLOWED_SHOTS)  # hoy ningún experimento está marcado
     assert CONFIRMATION in TEXT
 
 
@@ -152,9 +155,41 @@ def test_check_request_shows_the_estimate() -> None:
     assert "Tiempo de QPU estimado: 3.08 s para 3072 ejecuciones" in out
 
 
+def test_check_request_with_4096_shots() -> None:
+    code, out = _request(
+        "--action", "submit", "--experiment", "ghz_sizes", "--shots", "4096",
+        "--mitigation", "m3", "--confirm", CONFIRMATION,
+    )  # fmt: skip
+    assert code == 0
+    assert "Tiempo de QPU estimado: 17.77 s para 45056 ejecuciones" in out
+    assert "≤ 4096 shots por circuito en este experimento" in out
+    assert "≤ 65536 ejecuciones y ≤ 30 s de QPU por job" in out
+
+
+@pytest.mark.parametrize("shots", ["8192", "16384"])
+def test_check_request_rejects_extended_shots_on_unmarked_experiments(shots: str) -> None:
+    code, out = _request(
+        "--action", "submit", "--experiment", "bell", "--shots", shots, "--confirm", CONFIRMATION
+    )
+    assert code == 4
+    assert f"rechazada: [umbral] {shots} shots superan el máximo de este experimento" in out
+
+
+def test_check_request_rejects_a_submit_over_the_execution_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def tight(shots: int, **kwargs: int) -> ExecutionLimits:
+        return dataclasses.replace(execution_limits(shots, **kwargs), max_executions=3071)
+
+    monkeypatch.setattr(cli, "execution_limits", tight)
+    code, out = _request("--action", "submit", *SIZES, "--confirm", CONFIRMATION)
+    assert code == 4
+    assert "3072 ejecuciones (3 circuitos · 1024 shots) y supera el tope de 3071" in out
+
+
 def test_check_request_rejects_a_submit_over_the_job_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    def tight(shots: int) -> ExecutionLimits:
-        return dataclasses.replace(execution_limits(shots), max_execution_time_s=2)
+    def tight(shots: int, **kwargs: int) -> ExecutionLimits:
+        return dataclasses.replace(execution_limits(shots, **kwargs), max_execution_time_s=2)
 
     monkeypatch.setattr(cli, "execution_limits", tight)
     code, out = _request("--action", "submit", *BASE, "--confirm", CONFIRMATION)

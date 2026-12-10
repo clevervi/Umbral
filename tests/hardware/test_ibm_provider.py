@@ -385,6 +385,18 @@ def test_submit_refuses_more_tags_than_ibm_accepts(ibm_env: dict[str, str], fake
     assert len(fake_sdk.samplers) == 1  # el segundo job no llegó a crearse
 
 
+def test_submit_refuses_more_executions_than_the_cap(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    limits = dataclasses.replace(execution_limits(1024), max_executions=2047)
+    with pytest.raises(PlanNotAllowedError, match=r"2048 ejecuciones .* supera el tope de 2047"):
+        provider.submit([compiled, compiled], limits, [])
+    assert fake_sdk.samplers == []
+
+
 def test_submit_rejects_batches_across_backends(ibm_env: dict[str, str], fake_sdk: Any) -> None:
     provider = _verified(ibm_env, fake_sdk)
     first, second, *_ = provider.list_backends()

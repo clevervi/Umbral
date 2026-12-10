@@ -176,17 +176,24 @@ def new_record(
 
     Con ``mitigation="m3"`` incluye la calibración de lectura prevista para el circuito más ancho;
     tras compilar se rehace sobre los qubits físicos medidos de verdad.
+
+    Raises:
+        ValueError: mitigación o shots no admitidos.
+        PlanNotAllowedError: los shots superan el máximo del experimento o el job supera el tope
+            de ejecuciones o de tiempo (código 4), antes de guardar nada.
     """
     if mitigation not in MITIGATION_CHOICES:
         raise ValueError(f"mitigación {mitigation!r} no admitida; valores: {MITIGATION_CHOICES}")
     circuits = experiment.circuits()
-    limits = execution_limits(shots)
+    limits = execution_limits(shots, max_shots=experiment.max_shots)
     readout = (
         _readout_entry(max(c.num_qubits for c in circuits))
         if mitigation == MITIGATION_METHOD
         else None
     )
     pubs = len(circuits) + (len(readout["circuits"]) if readout else 0)
+    estimate = estimate_job(pubs, limits.shots)
+    check_estimate(None, limits, estimate)  # topes del job (#97, #98) antes de guardar nada
     return {
         "schema_version": HARDWARE_RUN_SCHEMA_VERSION,
         "record_type": "hardware_run",
@@ -209,13 +216,14 @@ def new_record(
             "max_execution_time_s": limits.max_execution_time_s,
             "max_qubits": limits.max_qubits,
             "max_circuits": limits.max_circuits,
+            "max_executions": limits.max_executions,
             "initial_layout": None,
             "options": dict(session.execution_options),
         },
         "circuits": [_circuit_entry(circuit) for circuit in circuits],
         "job": None,
         "calibration": None,
-        "cost_estimate": estimate_job(pubs, limits.shots).to_dict(),
+        "cost_estimate": estimate.to_dict(),
         "readout_mitigation": readout,
         "analysis": None,
         "evidence": {"class": "unverified", "checks": None},
@@ -529,7 +537,7 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     account = provider.verify_account()
     _apply_account(record, account, session.clock())
     save_record(record, path)
-    limits = execution_limits(shots)
+    limits = execution_limits(shots, max_shots=experiment.max_shots)
     check_estimate(account, limits, estimate_job(_pub_count(record), limits.shots))
 
     circuits = experiment.circuits()

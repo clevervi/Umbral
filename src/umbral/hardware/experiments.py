@@ -20,7 +20,7 @@ from typing import Final
 from umbral.core.contracts import EngineOptions, JSONValue
 from umbral.engines.ir import Circuit
 from umbral.engines.reference import REFERENCE_VERSION, ReferenceEngine
-from umbral.hardware.limits import MAX_CIRCUITS, MAX_QUBITS
+from umbral.hardware.limits import ALLOWED_SHOTS, EXTENDED_SHOTS, MAX_CIRCUITS, MAX_QUBITS
 from umbral.hardware.validation import HardwareValidation, validate_ghz
 from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
 from umbral.research.entanglement import ghz_circuit
@@ -52,10 +52,19 @@ type Analyzer = Callable[
 
 @dataclass(frozen=True, slots=True)
 class BatchCircuit:
-    """Un circuito del lote (un PUB del job) con su criterio de validación."""
+    """Un circuito del lote (un PUB del job) con su criterio de validación.
+
+    ``max_shots`` es el máximo de shots que admite el circuito: 4096 por defecto, y 8192 o
+    16 384 solo si se marca aquí, en un PR revisado (#97).
+    """
 
     build: Callable[[], Circuit]
     validator: Validator
+    max_shots: int = ALLOWED_SHOTS[-1]
+
+    def __post_init__(self) -> None:
+        if self.max_shots not in (ALLOWED_SHOTS[-1], *EXTENDED_SHOTS):
+            raise ValueError(f"max_shots={self.max_shots} no admitido")
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +84,12 @@ class HardwareExperiment:
         object.__setattr__(self, "batch", tuple(self.batch))
         if not 1 <= len(self.batch) <= MAX_CIRCUITS:
             raise ValueError(f"{self.key}: el lote necesita entre 1 y {MAX_CIRCUITS} circuitos")
+
+    @property
+    def max_shots(self) -> int:
+        """Shots por circuito que admite el lote: el mínimo de sus circuitos (un job usa los
+        mismos shots en todos sus PUB)."""
+        return min(item.max_shots for item in self.batch)
 
     def circuits(self) -> tuple[Circuit, ...]:
         """Circuitos del lote, en orden. Nombres únicos y como mucho ``MAX_QUBITS`` qubits."""
