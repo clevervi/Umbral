@@ -184,7 +184,7 @@ Cambios respecto a la propuesta inicial: `benchmarks/results/` se sustituye por 
 
 | Workflow | Disparadores | Permisos (workflow → job) | Límites | Issue |
 |---|---|---|---|---|
-| `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | 15 min, concurrency cancela obsoletos | hoy: higiene; completo en [#19](https://github.com/clevervi/Umbral/issues/19) |
+| `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
 | `security.yml` | `pull_request`, semanal, manual | `{}` → `contents: read`; CodeQL `security-events: write` | 30 min | [#22](https://github.com/clevervi/Umbral/issues/22) |
 | `probe.yml` / `install-matrix` | manual | `contents: read` | 30 min | [#11](https://github.com/clevervi/Umbral/issues/11), [#12](https://github.com/clevervi/Umbral/issues/12) |
 | `research.yml` | manual (inputs validados) | `contents: read` | 60 min, artefactos ≤ 30 días | [#54](https://github.com/clevervi/Umbral/issues/54) |

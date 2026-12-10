@@ -1,6 +1,10 @@
-# Higiene del repositorio y validación del paquete (#18).
-# Matriz de Python en los extremos del rango soportado (UMBRAL-0010); el resto del CI completo
-# llega en #19. Los extras de motores se prueban en install-matrix.yml, no en cada PR.
+# CI completo (#19): lint, tipos, tests en matriz y auditoría de workflows.
+# UMBRAL-0005: permisos de solo lectura por job, concurrencia con cancelación, timeouts y
+# Actions fijadas por SHA. UMBRAL-0010: Python en los extremos del rango soportado (3.12, 3.14).
+# Sin motores pesados: los extras se prueban en install-matrix.yml (manual).
+#
+# Caché de uv: se restaura en todos los eventos pero solo se guarda en push a main, para que
+# un PR no pueda envenenar la caché que usan los demás.
 name: ci
 
 on:
@@ -15,9 +19,12 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  UV_VERSION: "0.13.13"
+
 jobs:
-  hygiene:
-    name: Auditoría de workflows y enlaces
+  lint:
+    name: Lint (Ruff)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -29,19 +36,45 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          enable-cache: false
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.event_name == 'push' }}
 
-      - name: actionlint
-        run: uvx --from actionlint-py==1.7.12.25 actionlint -color
+      - name: Lock al día
+        run: uv lock --check
 
-      - name: zizmor
-        run: uvx zizmor==1.33.1 --offline --min-severity=low .github
+      - name: Ruff (lint)
+        run: uv run --locked ruff check --output-format=github
 
-      - name: Enlaces relativos en Markdown
-        run: python3 scripts/check_links.py
+      - name: Ruff (formato)
+        run: uv run --locked ruff format --check
 
-  package:
-    name: Paquete (lock, lint, tipos, tests) / Python ${{ matrix.python }}
+  types:
+    name: Tipos (Pyright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.event_name == 'push' }}
+
+      - name: Pyright
+        run: uv run --locked pyright
+
+  test:
+    name: Tests / Python ${{ matrix.python }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -57,24 +90,43 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.13"
+          version: ${{ env.UV_VERSION }}
           python-version: ${{ matrix.python }}
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          save-cache: ${{ github.event_name == 'push' }}
 
       - name: Instalación reproducible
         run: uv sync --locked
-
-      - name: Ruff (lint)
-        run: uv run --locked ruff check
-
-      - name: Ruff (formato)
-        run: uv run --locked ruff format --check
-
-      - name: Pyright
-        run: uv run --locked pyright
 
       - name: pytest
         run: uv run --locked pytest
 
       - name: CLI
         run: uv run --locked umbral --version
+
+  workflow-audit:
+    name: Auditoría de workflows y enlaces
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sin caché: herramientas de auditoría con versión fijada, ejecutadas con uvx.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: actionlint
+        run: uvx --from actionlint-py==1.7.12.25 actionlint -color
+
+      - name: zizmor
+        run: uvx zizmor==1.33.1 --offline --min-severity=low .github
+
+      - name: Enlaces relativos en Markdown
+        run: python3 scripts/check_links.py

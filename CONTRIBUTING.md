@@ -20,8 +20,10 @@ uv sync --locked            # añade --extra qsim|aer|stim|tn para instalar moto
 Versiones de Python soportadas: 3.12 a 3.14 ([UMBRAL-0010](docs/decisions/UMBRAL-0010-version-de-python-y-extras.md)).
 
 ```bash
-uv run ruff check && uv run ruff format --check && uv run pyright && uv run pytest
+uv lock --check && uv run ruff check && uv run ruff format --check && uv run pyright && uv run pytest
 ```
+
+En cada PR, `ci.yml` ejecuta los jobs `lint`, `types`, `test` (Python 3.12 y 3.14) y `workflow-audit` (actionlint, zizmor y enlaces), todos con permisos de solo lectura.
 
 Los experimentos costosos se lanzan con `workflow_dispatch` (ver [ARCHITECTURE §Automatización](docs/architecture/ARCHITECTURE.md#7-automatización-github-actions-y-permisos)).
 
