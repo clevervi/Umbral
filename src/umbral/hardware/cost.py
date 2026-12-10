@@ -131,15 +131,23 @@ def check_estimate(
 ) -> None:
     """Barrera de coste estimado, antes de crear ningún Sampler.
 
+    - Las ejecuciones del job no pueden superar ``limits.max_executions`` si está fijado (#97).
     - La estimación no puede superar el tope de tiempo del job (``max_execution_time_s``).
     - Con cuenta verificada, debe caber en la cuota restante menos la reserva
       (:data:`~umbral.hardware.limits.MIN_REMAINING_SECONDS`).
 
     Raises:
-        PlanNotAllowedError: la estimación supera el tope por job (código de salida 4).
+        PlanNotAllowedError: el job supera el tope de ejecuciones o la estimación supera el tope
+            de tiempo por job (código de salida 4).
         QuotaError: la estimación no cabe en la cuota restante menos la reserva (código 4).
     """
     provider = "umbral" if account is None else account.provider
+    if limits.max_executions is not None and estimate.executions > limits.max_executions:
+        raise PlanNotAllowedError(
+            provider,
+            f"el job tiene {estimate.executions} ejecuciones ({estimate.circuits} circuitos · "
+            f"{estimate.shots} shots) y supera el tope de {limits.max_executions} por job",
+        )
     if not estimate.fits(limits.max_execution_time_s):
         raise PlanNotAllowedError(
             provider,

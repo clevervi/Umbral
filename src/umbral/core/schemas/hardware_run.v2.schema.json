@@ -111,6 +111,7 @@
         "max_execution_time_s": {"type": "integer", "minimum": 1, "description": "Tope de tiempo de QPU del job completo."},
         "max_qubits": {"type": "integer", "minimum": 1},
         "max_circuits": {"type": "integer", "minimum": 1, "description": "Tope de circuitos (PUB) por job."},
+        "max_executions": {"type": ["integer", "null"], "minimum": 1, "description": "Tope de ejecuciones (PUB · shots) por job, si se fijó (#97). Opcional: los registros anteriores no lo llevan."},
         "initial_layout": {
           "$ref": "#/$defs/layout",
           "description": "Layout inicial compartido: el del circuito más ancho, cuyo prefijo se impone a los demás al compilar. null antes de compilar."

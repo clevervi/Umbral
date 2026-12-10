@@ -21,13 +21,24 @@ from typing import Any
 import pytest
 
 from umbral.__main__ import main as umbral_main
-from umbral.core.hardware import BackendSelectionError, ProviderError, QuotaError
+from umbral.core.hardware import (
+    BackendSelectionError,
+    PlanNotAllowedError,
+    ProviderError,
+    QuotaError,
+)
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.engines.ir import CircuitBuilder
 from umbral.hardware import lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.cost import estimate_job
-from umbral.hardware.experiments import EXPERIMENTS, get_experiment, reference_probabilities
+from umbral.hardware.experiments import (
+    EXPERIMENTS,
+    BatchCircuit,
+    HardwareExperiment,
+    get_experiment,
+    reference_probabilities,
+)
 from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider
 from umbral.hardware.lifecycle import (
     Session,
@@ -41,13 +52,14 @@ from umbral.hardware.lifecycle import (
     save_record,
     submit,
 )
-from umbral.hardware.limits import MAX_JOB_TAGS
+from umbral.hardware.limits import MAX_EXECUTIONS_PER_JOB, MAX_JOB_TAGS
 from umbral.hardware.readout import (
     MITIGATION_CHOICES,
     AssignmentMatrix,
     balanced_preparations,
 )
-from umbral.research.entanglement import ideal_distribution
+from umbral.hardware.validation import validate_ghz
+from umbral.research.entanglement import ghz_circuit, ideal_distribution
 
 API_KEY = "fake-api-key-0123456789abcdef"
 CRN = "crn:v1:bluemix:public:quantum-computing:us-east:a/acc0123:inst-4567-89ab::"
@@ -732,6 +744,46 @@ def test_job_tags_fit_the_ibm_maximum(key: str, mitigation: str) -> None:
     assert options == (["prefix", "m3"] if mitigation == "m3" else ["prefix"])
 
 
+def _marked_experiment() -> HardwareExperiment:
+    """Lote de prueba con 4 circuitos marcados para 16 384 shots: 65 536 ejecuciones, el tope."""
+    return HardwareExperiment(
+        key="ghz_marked",
+        experiment_id="ghz.v1",
+        params={"n": [2, 3, 4, 5]},
+        description="GHZ de 2 a 5 qubits marcados para 16 384 shots",
+        batch=tuple(
+            BatchCircuit(lambda n=n: ghz_circuit(n), validate_ghz, max_shots=16384)
+            for n in (2, 3, 4, 5)
+        ),
+    )
+
+
+def test_submit_allows_exactly_the_execution_cap(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    experiment = _marked_experiment()
+    session = _session(factory, ibm_env)
+    record, _ = submit(session, experiment, shots=16384, out_dir=tmp_path, backend_name="ibm_free")
+    assert record["cost_estimate"]["executions"] == MAX_EXECUTIONS_PER_JOB
+    assert record["execution"]["max_executions"] == MAX_EXECUTIONS_PER_JOB
+    (sampler,) = fake_sdk.samplers
+    assert sampler.runs[0]["shots"] == 16384
+
+
+def test_submit_over_the_execution_cap_aborts_before_listing_backends(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    session = _session(factory, ibm_env)
+    with pytest.raises(PlanNotAllowedError, match="supera el tope de 65536 por job") as info:
+        submit(session, _marked_experiment(), shots=16384, out_dir=tmp_path, mitigation="m3")
+    assert info.value.exit_code == 4
+    assert fake_sdk.samplers == []
+    assert fake_sdk.transpile_calls == []  # ni siquiera se compiló
+    assert list(tmp_path.iterdir()) == []  # ni se guardó un registro
+    with pytest.raises(PlanNotAllowedError, match="solo para circuitos marcados"):
+        submit(session, get_experiment("ghz_sizes"), shots=8192, out_dir=tmp_path)
+
+
 def test_cli_submit_with_m3(
     factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:
@@ -1022,7 +1074,7 @@ def test_cli_recover(
     "argv",
     [
         ["submit", "--experiment", "grover", "--confirm", CONFIRMATION],
-        ["submit", "--experiment", "bell", "--shots", "2048", "--confirm", CONFIRMATION],
+        ["submit", "--experiment", "bell", "--shots", "3000", "--confirm", CONFIRMATION],
         ["submit", "--experiment", "bell", "--backend", "IBM; rm", "--confirm", CONFIRMATION],
         ["submit", "--experiment", "bell"],
         ["recover", "--job-id", "$(whoami)"],

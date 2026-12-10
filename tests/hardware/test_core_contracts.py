@@ -86,6 +86,7 @@ def test_values_are_frozen() -> None:
         {"shots": 1, "max_execution_time_s": 0, "max_qubits": 1},
         {"shots": 1, "max_execution_time_s": 1, "max_qubits": 0},
         {"shots": 1, "max_execution_time_s": 1, "max_qubits": 1, "max_circuits": 0},
+        {"shots": 1, "max_execution_time_s": 1, "max_qubits": 1, "max_executions": 0},
     ],
 )
 def test_execution_limits_reject_non_positive(kwargs: dict[str, int]) -> None:
@@ -101,7 +102,9 @@ def test_account_check_requires_fingerprint_and_non_negative_quota() -> None:
 
 
 def test_execution_limits_default_to_one_circuit() -> None:
-    assert ExecutionLimits(shots=1, max_execution_time_s=1, max_qubits=1).max_circuits == 1
+    limits = ExecutionLimits(shots=1, max_execution_time_s=1, max_qubits=1)
+    assert limits.max_circuits == 1
+    assert limits.max_executions is None  # sin tope propio de ejecuciones
 
 
 def test_compiled_circuit_layout_and_measurements() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from umbral.core.hardware import AccountCheck, QuotaError
+from umbral.core.hardware import AccountCheck, PlanNotAllowedError, QuotaError
 from umbral.hardware.credentials import (
     IBMCredentials,
     fingerprint,
@@ -15,9 +15,12 @@ from umbral.hardware.limits import (
     ALLOWED_PLANS,
     ALLOWED_PRICING_TYPES,
     ALLOWED_SHOTS,
+    EXTENDED_SHOTS,
     MAX_EXECUTION_TIME_S,
+    MAX_EXECUTIONS_PER_JOB,
     MIN_REMAINING_SECONDS,
     REQUIRED_REGION,
+    SHOT_CHOICES,
     check_quota,
     execution_limits,
 )
@@ -92,7 +95,10 @@ def test_policy_constants() -> None:
     assert frozenset({"open"}) == ALLOWED_PLANS
     assert frozenset({"free"}) == ALLOWED_PRICING_TYPES
     assert REQUIRED_REGION == "us-east"
-    assert ALLOWED_SHOTS == (256, 512, 1024)
+    assert ALLOWED_SHOTS == (256, 512, 1024, 2048, 4096)
+    assert EXTENDED_SHOTS == (8192, 16384)
+    assert SHOT_CHOICES == ALLOWED_SHOTS + EXTENDED_SHOTS
+    assert MAX_EXECUTIONS_PER_JOB == 65_536
     # Diez minutos por 28 días: un job no puede consumir más de la mitad de un minuto.
     assert MAX_EXECUTION_TIME_S <= 30
 
@@ -102,12 +108,29 @@ def test_execution_limits_allowed(shots: int) -> None:
     limits = execution_limits(shots)
     assert limits.shots == shots
     assert limits.max_execution_time_s == MAX_EXECUTION_TIME_S
+    assert limits.max_executions == MAX_EXECUTIONS_PER_JOB
 
 
-@pytest.mark.parametrize("shots", [0, 1, 100, 2048, 4096, 100_000])
+@pytest.mark.parametrize("shots", [0, 1, 100, 3000, 32_768, 100_000])
 def test_execution_limits_reject_other_shots(shots: int) -> None:
     with pytest.raises(ValueError, match="no permitido"):
         execution_limits(shots)
+
+
+@pytest.mark.parametrize("shots", EXTENDED_SHOTS)
+def test_extended_shots_need_a_marked_experiment(shots: int) -> None:
+    with pytest.raises(PlanNotAllowedError, match="solo para circuitos marcados") as info:
+        execution_limits(shots)
+    assert info.value.exit_code == 4
+    assert execution_limits(shots, max_shots=16384).shots == shots
+    with pytest.raises(PlanNotAllowedError, match="superan el máximo de este experimento"):
+        execution_limits(16384, max_shots=8192)
+
+
+@pytest.mark.parametrize("max_shots", [1024, 2048, 5000])
+def test_execution_limits_reject_invalid_maximum(max_shots: int) -> None:
+    with pytest.raises(ValueError, match="no es un máximo válido"):
+        execution_limits(1024, max_shots=max_shots)
 
 
 def _account(remaining: float) -> AccountCheck:

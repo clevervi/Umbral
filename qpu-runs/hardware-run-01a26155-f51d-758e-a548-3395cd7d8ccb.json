@@ -1,0 +1,81 @@
+{
+  "analysis": null,
+  "backend": null,
+  "calibration": null,
+  "circuits": [
+    {
+      "depth": null,
+      "layout": null,
+      "mitigated": null,
+      "name": "bell",
+      "num_clbits": 2,
+      "num_qubits": 2,
+      "ops": null,
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nc[0] = measure q[0];\nc[1] = measure q[1];\n",
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00": 0.5,
+          "11": 0.5
+        }
+      },
+      "result": null,
+      "transpiled_qasm3": null,
+      "validation": null
+    }
+  ],
+  "cost_estimate": {
+    "circuits": 1,
+    "executions": 2048,
+    "method": "ibm-estimate-job-run-time",
+    "overhead_us": 2000000,
+    "per_execution_us": 350,
+    "seconds": 2.7168,
+    "shots": 2048
+  },
+  "evidence": {
+    "checks": null,
+    "class": "unverified"
+  },
+  "execution": {
+    "initial_layout": null,
+    "max_circuits": 24,
+    "max_execution_time_s": 30,
+    "max_executions": 65536,
+    "max_qubits": 5,
+    "options": {
+      "dynamical_decoupling": false,
+      "mode": "job",
+      "optimization_level": 1,
+      "primitive": "Sampler",
+      "twirling": false
+    },
+    "shots": 2048
+  },
+  "experiment_id": "ghz.v1",
+  "job": null,
+  "params": {
+    "n": 2
+  },
+  "provider": null,
+  "readout_mitigation": null,
+  "record_type": "hardware_run",
+  "run_id": "01a26155-f51d-758e-a548-3395cd7d8ccb",
+  "schema_version": "2",
+  "software": {
+    "adapter": "ibm.v2",
+    "commit": "abc1234",
+    "python": "3.13.18",
+    "sdk": {
+      "qiskit": "2.6.3",
+      "qiskit-ibm-runtime": "0.52.1"
+    },
+    "umbral": "0.1.0.dev0"
+  },
+  "status": "prepared",
+  "timestamps": {
+    "prepared": "2026-12-10T12:00:00Z"
+  }
+}

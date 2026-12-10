@@ -193,6 +193,22 @@ def test_batch_rejects_circuits_over_the_qubit_limit() -> None:
         big.circuits()
 
 
+def test_shots_marks_default_to_4096_and_the_batch_takes_the_minimum() -> None:
+    assert {e.max_shots for e in EXPERIMENTS.values()} == {4096}  # ninguno marcado todavía
+    marked = BatchCircuit(lambda: ghz_circuit(3), validate_ghz, max_shots=16384)
+    mixed = HardwareExperiment(
+        key="mixed",
+        experiment_id="ghz.v1",
+        params={},
+        description="un circuito marcado y otro no",
+        batch=(marked, BatchCircuit(lambda: ghz_circuit(2), validate_ghz, max_shots=8192)),
+    )
+    assert mixed.max_shots == 8192
+    for bad in (1024, 5000, 32768):
+        with pytest.raises(ValueError, match="max_shots"):
+            BatchCircuit(lambda: ghz_circuit(2), validate_ghz, max_shots=bad)
+
+
 @pytest.mark.parametrize("key", ["", "BELL", "ghz12", "grover", "../bell", "bell; rm -rf /"])
 def test_unknown_experiment_is_rejected(key: str) -> None:
     with pytest.raises(ValueError, match="no permitido"):

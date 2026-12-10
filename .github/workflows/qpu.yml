@@ -28,9 +28,9 @@ on:
         options: [bell, ghz3, ghz5, ghz_sizes]
         default: bell
       shots:
-        description: "Disparos"
+        description: "Disparos por circuito (más disparos, más tiempo de QPU; tope de 65 536 ejecuciones por job)"
         type: choice
-        options: ["256", "512", "1024"]
+        options: ["256", "512", "1024", "2048", "4096"]
         default: "1024"
       mitigation:
         description: "Mitigación de lectura: none · m3 (calibración en el mismo job, más PUB y más tiempo de QPU)"

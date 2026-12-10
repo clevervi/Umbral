@@ -254,6 +254,9 @@ def _cost_invariants(data: Mapping[str, Any]) -> list[str]:
         errors.append("cost_estimate no corresponde a los circuitos y shots del registro")
     if int(cost["executions"]) != circuits * shots:
         errors.append("cost_estimate/executions debe ser circuits · shots")
+    limit = data["execution"].get("max_executions")
+    if limit is not None and int(cost["executions"]) > int(limit):
+        errors.append("cost_estimate/executions supera execution/max_executions")
     total_us = int(cost["overhead_us"]) + int(cost["per_execution_us"]) * circuits * shots
     if not math.isclose(float(cost["seconds"]), total_us / 1_000_000, abs_tol=1e-9):
         errors.append("cost_estimate/seconds no corresponde a la fórmula")
