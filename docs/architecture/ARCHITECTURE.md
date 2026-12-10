@@ -76,41 +76,30 @@ flowchart TB
 | `umbral.automation` | Generar diffs allowlisted, cuerpos de PR/Issue | todos menos `reporting` interno |
 | `umbral.reporting` | Informes y gráficos a partir de resultados validados | `core` |
 
-Un test de arquitectura ([#23](https://github.com/clevervi/Umbral/issues/23)) falla si `umbral.core` importa un motor.
+Un test de arquitectura ([`tests/architecture`](../../tests/architecture/test_core_imports.py), [#23](https://github.com/clevervi/Umbral/issues/23)) falla si `umbral.core` importa algo fuera de la stdlib, `jsonschema` y `psutil`, también en imports perezosos.
 
-## 3. Contratos (borrador, se formalizan en [#23](https://github.com/clevervi/Umbral/issues/23))
+## 3. Contratos
 
-```python
-class Capability(TypedDict):          # declarado por cada adaptador
-    methods: list[str]                 # "statevector", "mps", "stabilizer", "tn-contract"
-    precision: list[str]               # "complex64", "complex128"
-    clifford_only: bool
-    supports_noise: bool
-    max_qubits_hint: int | None        # estimado a partir de la memoria detectada
+La fuente de verdad es [`src/umbral/core/contracts.py`](../../src/umbral/core/contracts.py) ([#23](https://github.com/clevervi/Umbral/issues/23)); aquí solo se resume.
 
-class EngineAdapter(Protocol):
-    name: str
-    def available(self) -> bool: ...                       # extra instalado e importable
-    def capabilities(self, env: Environment) -> Capability: ...
-    def estimate(self, circuit: Circuit, opts: EngineOptions) -> ResourceEstimate: ...
-    def run(self, circuit: Circuit, opts: EngineOptions, seed: int) -> EngineOutput: ...
+| Contrato | Tipo | Papel |
+|---|---|---|
+| `EngineAdapter` | `Protocol` | `name`, `available()`, `capabilities(env)`, `estimate(circuit, opts)`, `run(circuit, opts, seed)` |
+| `Experiment` | `Protocol` | `id` versionado, `question`, `parameters_schema()`, `build(params)`, `validate(params, output)` |
+| `Capability` | dataclass congelada | métodos, precisiones, `clifford_only`, `supports_noise`, `max_qubits_hint` |
+| `EngineOptions`, `ResourceEstimate`, `EngineOutput`, `EngineInfo` | dataclasses congeladas | entrada y salida de un motor |
+| `Verdict` | dataclass congelada | corrección matemática: `pass` / `fail` / `inconclusive` |
+| `SeedTree`, `Result` | dataclasses congeladas | resultado serializable (UMBRAL-0006, esquema en [#24](https://github.com/clevervi/Umbral/issues/24)) |
 
-class Experiment(Protocol):
-    id: str                                                # estable, p. ej. "grover.v1"
-    question: str                                          # pregunta de investigación
-    def parameters_schema(self) -> dict: ...               # JSON Schema de parámetros
-    def build(self, params: Params) -> Circuit | ClassicalTask: ...
-    def validate(self, params: Params, output: EngineOutput) -> Verdict: ...   # corrección matemática
+Invariantes que todo adaptador y experimento debe respetar:
 
-@dataclass(frozen=True)
-class Result:                                              # serializa a result.v1.schema.json
-    schema_version: str; run_id: str; experiment_id: str
-    result_kind: Literal["simulated", "theoretical", "hardware"]
-    evidence_class: Literal["published", "reproduced", "simulated", "estimated", "hypothesis"]
-    params: Params; seeds: SeedTree; environment: Environment
-    engine: EngineInfo; selection_reason: str | None
-    metrics: Metrics; verdict: Verdict; repetitions: int
-```
+- **Inmutabilidad:** los valores son dataclasses congeladas y sus mapas se copian a `MappingProxyType`.
+- **Orden de bits big-endian:** en `EngineOutput` el carácter 0 de cada cadena es el qubit 0. Cada adaptador convierte desde el orden de su motor (Qiskit y CUDA-Q son little-endian).
+- **Probabilidades normalizadas** con tolerancia 1e-6 (float32, la menor precisión admitida); cuentas no negativas.
+- **Validación en el constructor:** un valor inválido lanza `ValueError`, nunca llega a un `Result`.
+- `Result` guarda métricas **por repetición** y un resumen; hay una semilla por repetición; solo un resultado `theoretical` puede omitir el motor.
+
+Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en lugar de `TypedDict`; `Result` separa métricas por repetición (`metrics`) y `summary`, y `repetitions` se deriva de ellas. La IR (`Circuit`, [#29](https://github.com/clevervi/Umbral/issues/29)), el árbol de semillas ([#25](https://github.com/clevervi/Umbral/issues/25)) y el entorno ([#26](https://github.com/clevervi/Umbral/issues/26)) se refinan sin cambiar estas firmas.
 
 ## 4. Flujo de datos de una ejecución
 
