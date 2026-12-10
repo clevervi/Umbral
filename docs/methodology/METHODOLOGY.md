@@ -49,7 +49,10 @@ Además, `result_kind` separa **simulated** / **theoretical** / **hardware**. Lo
 
 ## 4. Semillas y reproducibilidad
 
-- Semilla raíz → `SeedSequence` → semillas por experimento, repetición y componente (motor, generador de datos).
+- Jerarquía ([`umbral.core.seeding`](../../src/umbral/core/seeding.py), [#25](https://github.com/clevervi/Umbral/issues/25)): semilla raíz → experimento (id + huella SHA-256 de los parámetros en JSON canónico) → repetición *i* → componente (`"engine"`, `"data"`, …). Cada paso es BLAKE2b de la semilla padre y una etiqueta codificada sin ambigüedad, con prefijo de dominio `umbral.seed.v1`. Solo stdlib, porque el Core no depende de NumPy.
+- Semillas de 64 bits en [0, 2⁶⁴). Un motor con NumPy usa `numpy.random.SeedSequence(semilla_de_componente)`; uno que solo acepta 32 bits recibe `to_uint32`.
+- Garantías, cubiertas por property tests en `tests/property/test_seeding.py`: misma raíz + mismo experimento + mismos parámetros ⇒ mismo árbol (el orden de las claves no influye); repeticiones, componentes, raíces o parámetros distintos ⇒ semillas distintas (salvo colisión de 64 bits, ≈ 2⁻⁶⁴ por par). Hay valores de referencia fijados en los tests: cambiar el algoritmo exige una nueva versión del dominio y documentarlo.
+- `run_id` es un UUIDv7 (RFC 9562): único y ordenable por tiempo, **no** reproducible a propósito. Identifica la ejecución; lo reproducible es el árbol de semillas (`Result.seeds`).
 - Misma semilla raíz + mismo commit + mismas versiones ⇒ mismas entradas y mismas muestras en un mismo motor. No se garantiza igualdad bit a bit entre motores distintos ni entre CPUs con distinto conjunto SIMD; para eso se usan tolerancias.
 - Instalación reproducible con `uv sync --locked`.
 
