@@ -21,9 +21,12 @@ __all__ = [
     "MAX_EXECUTION_TIME_S",
     "MAX_QUBITS",
     "MIN_REMAINING_SECONDS",
+    "PREDICT_MAX_QUBITS",
+    "QUBIT_STAGES",
     "REQUIRED_REGION",
     "SHOT_CHOICES",
     "check_quota",
+    "check_shots",
     "execution_limits",
 ]
 
@@ -69,17 +72,26 @@ MAX_JOB_TAGS: Final = 8
 no lo indica."""
 
 MAX_QUBITS: Final = 5
-"""Tamaño máximo de circuito que el workflow puede enviar mientras dure la fase inicial."""
+"""Tope de qubits de un experimento que no declara otro: la primera etapa (#102)."""
+
+QUBIT_STAGES: Final[tuple[int, ...]] = (MAX_QUBITS,)
+"""Topes de qubits aprobados para enviar a la QPU, por etapas (#102). Cada experimento declara
+el suyo (``HardwareExperiment.max_qubits``) y solo puede enviarse si está en esta lista. Una
+etapa nueva entra en su propio PR, con la predicción con ruido (``umbral qpu predict``) del
+experimento que la usa enlazada en el PR."""
+
+PREDICT_MAX_QUBITS: Final = 12
+"""Qubits que puede tener un experimento para predecirlo con ruido (:mod:`umbral.hardware.noise`):
+la matriz densidad de 12 qubits ocupa 4^12 · 16 B = 256 MiB. Un candidato puede superar las
+etapas aprobadas, pero no este tope."""
 
 MIN_REMAINING_SECONDS: Final = 60
 """Cuota mínima restante para enviar un job: nunca se gasta el último minuto de la ventana."""
 
 
-def execution_limits(
-    shots: int = DEFAULT_SHOTS, *, max_shots: int = ALLOWED_SHOTS[-1]
-) -> ExecutionLimits:
-    """Límites de un job con ``shots`` por circuito, para un experimento que admite como mucho
-    ``max_shots`` (4096 salvo que todos sus circuitos estén marcados para más).
+def check_shots(shots: int, *, max_shots: int = ALLOWED_SHOTS[-1]) -> None:
+    """Comprueba ``shots`` para un experimento que admite como mucho ``max_shots`` (4096 salvo
+    que todos sus circuitos estén marcados para más).
 
     Raises:
         ValueError: ``shots`` o ``max_shots`` no están en :data:`SHOT_CHOICES`.
@@ -95,10 +107,34 @@ def execution_limits(
             f"{shots} shots superan el máximo de este experimento ({max_shots}); "
             f"{' y '.join(map(str, EXTENDED_SHOTS))} solo para circuitos marcados",
         )
+
+
+def execution_limits(
+    shots: int = DEFAULT_SHOTS,
+    *,
+    max_shots: int = ALLOWED_SHOTS[-1],
+    max_qubits: int = MAX_QUBITS,
+) -> ExecutionLimits:
+    """Límites de un job con ``shots`` por circuito, para un experimento que admite como mucho
+    ``max_shots`` shots y ``max_qubits`` qubits.
+
+    Raises:
+        ValueError: ``shots`` o ``max_shots`` no están en :data:`SHOT_CHOICES`.
+        PlanNotAllowedError: ``shots`` supera el máximo del experimento, o ``max_qubits`` no es
+            una etapa aprobada (:data:`QUBIT_STAGES`); código de salida 4.
+    """
+    check_shots(shots, max_shots=max_shots)
+    if max_qubits not in QUBIT_STAGES:
+        stages = ", ".join(map(str, QUBIT_STAGES))
+        raise PlanNotAllowedError(
+            "umbral",
+            f"un tope de {max_qubits} qubits no es una etapa aprobada ({stages}); hasta "
+            "aprobarla, el experimento solo admite 'predict'",
+        )
     return ExecutionLimits(
         shots=shots,
         max_execution_time_s=MAX_EXECUTION_TIME_S,
-        max_qubits=MAX_QUBITS,
+        max_qubits=max_qubits,
         max_circuits=MAX_CIRCUITS,
         max_executions=MAX_EXECUTIONS_PER_JOB,
     )

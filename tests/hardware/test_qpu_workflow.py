@@ -16,7 +16,7 @@ import pytest
 from umbral.core.hardware import ExecutionLimits
 from umbral.hardware import cli
 from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
-from umbral.hardware.experiments import EXPERIMENTS
+from umbral.hardware.experiments import CANDIDATES, EXPERIMENTS, PREDICTABLE
 from umbral.hardware.limits import ALLOWED_SHOTS, SHOT_CHOICES, execution_limits
 from umbral.hardware.readout import MITIGATION_CHOICES
 
@@ -46,7 +46,8 @@ def test_only_manual_trigger() -> None:
 
 def test_inputs_are_closed_lists_from_the_code() -> None:
     assert _options("action") == list(ACTIONS)
-    assert _options("experiment") == list(EXPERIMENTS)
+    # Los candidatos de etapas sin aprobar figuran, pero check-request solo les admite predict.
+    assert _options("experiment") == list(PREDICTABLE)
     # Solo los shots que admite algún experimento: 8192 y 16 384 exigen circuitos marcados.
     usable = [s for s in SHOT_CHOICES if any(e.max_shots >= s for e in EXPERIMENTS.values())]
     assert _options("shots") == [str(s) for s in usable]
@@ -162,8 +163,46 @@ def test_check_request_with_4096_shots() -> None:
     )  # fmt: skip
     assert code == 0
     assert "Tiempo de QPU estimado: 17.77 s para 45056 ejecuciones" in out
-    assert "≤ 4096 shots por circuito en este experimento" in out
+    assert "≤ 4096 shots por circuito y ≤ 5 qubits en este experimento" in out
     assert "≤ 65536 ejecuciones y ≤ 30 s de QPU por job" in out
+
+
+def test_check_request_predict_never_submits() -> None:
+    for key in PREDICTABLE:
+        code, out = _request("--action", "predict", "--experiment", key, "--shots", "4096")
+        assert code == 0
+        assert "no envía ningún job ni gasta cuota" in out
+        assert "Tiempo de QPU estimado" not in out
+    code, out = _request("--action", "predict", "--experiment", "ghz8", "--shots", "1024")
+    assert "candidato de la etapa de 8 qubits, aún no aprobada" in out
+    assert "≤ 12 qubits activos por circuito" in out
+    code, out = _request("--action", "predict", *BASE)
+    assert "etapa aprobada de 5 qubits" in out
+
+
+@pytest.mark.parametrize("key", sorted(CANDIDATES))
+def test_check_request_rejects_a_submit_of_a_candidate(key: str) -> None:
+    code, out = _request(
+        "--action", "submit", "--experiment", key, "--shots", "1024", "--confirm", CONFIRMATION
+    )
+    assert code == 4
+    assert "no es una etapa aprobada (5); hasta aprobarla, el experimento solo admite" in out
+
+
+def test_check_request_rejects_extended_shots_in_predict() -> None:
+    code, out = _request("--action", "predict", "--experiment", "ghz8", "--shots", "8192")
+    assert code == 4
+    assert "8192 shots superan el máximo de este experimento" in out
+
+
+def test_predict_step_reads_calibration_without_submitting() -> None:
+    step = TEXT.split("      - name: Predecir con ruido", 1)[1].split("\n      - ", 1)[0]
+    assert "if: inputs.action == 'predict'" in step
+    assert "--summary predict" in step
+    assert "submit" not in step
+    assert "CONFIRM" not in step
+    assert "uv sync --locked --extra ibm --extra aer" in TEXT
+    assert TEXT.count("--extra aer") == 1  # solo predict instala Aer
 
 
 @pytest.mark.parametrize("shots", ["8192", "16384"])

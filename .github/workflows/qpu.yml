@@ -4,6 +4,9 @@
 # - Inputs de lista cerrada (experimento, shots, mitigación, acción); nunca un circuito arbitrario. Todos
 #   pasan por env: y los valida `umbral qpu check-request` antes de pedir ninguna aprobación.
 #   Un experimento puede llevar varios circuitos, que viajan en un solo job (#96).
+# - `predict` (#102) simula el experimento con la calibración publicada del backend: no envía
+#   ningún job ni gasta cuota. Es la única acción que admiten los candidatos de una etapa de
+#   qubits aún no aprobada (p. ej. ghz8).
 # - El job `prepare` no recibe secretos. El job `qpu` usa el Environment `ibm-quantum-open`
 #   (solo rama main y revisor obligatorio); los secretos solo se exponen a los pasos que hablan
 #   con IBM.
@@ -18,14 +21,14 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "check-account: verifica plan y lista backends, no envía nada · submit: envía un job · recover: recoge un job por su ID"
+        description: "check-account: verifica plan y lista backends, no envía nada · submit: envía un job · recover: recoge un job por su ID · predict: simula con ruido con la calibración del backend, no envía nada"
         type: choice
-        options: [check-account, submit, recover]
+        options: [check-account, submit, recover, predict]
         default: check-account
       experiment:
-        description: "Experimento de la lista cerrada"
+        description: "Experimento de la lista cerrada (ghz8: solo predict, etapa de 8 qubits sin aprobar)"
         type: choice
-        options: [bell, ghz3, ghz5, ghz_sizes]
+        options: [bell, ghz3, ghz5, ghz_sizes, ghz8]
         default: bell
       shots:
         description: "Disparos por circuito (más disparos, más tiempo de QPU; tope de 65 536 ejecuciones por job)"
@@ -123,8 +126,15 @@ jobs:
           python-version: "3.12"
           enable-cache: false
 
-      - name: Instalación con el extra ibm
-        run: uv sync --locked --extra ibm
+      - name: Instalación con el extra ibm (y aer para predict)
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          if [ "$ACTION" = "predict" ]; then
+            uv sync --locked --extra ibm --extra aer
+          else
+            uv sync --locked --extra ibm
+          fi
 
       - name: Comprobar cuenta (barrera económica, no envía nada)
         if: inputs.action == 'check-account'
@@ -146,6 +156,21 @@ jobs:
           CONFIRM: ${{ inputs.confirm }}
         run: |
           args=(--summary submit --experiment "$EXPERIMENT" --shots "$SHOTS" --mitigation "$MITIGATION" --out qpu-runs --confirm "$CONFIRM")
+          if [ -n "$BACKEND" ]; then
+            args+=(--backend "$BACKEND")
+          fi
+          uv run --locked --no-sync umbral qpu "${args[@]}"
+
+      - name: Predecir con ruido (no envía nada ni gasta cuota)
+        if: inputs.action == 'predict'
+        env:
+          IBM_QUANTUM_API_KEY: ${{ secrets.IBM_QUANTUM_API_KEY }}
+          IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
+          EXPERIMENT: ${{ inputs.experiment }}
+          SHOTS: ${{ inputs.shots }}
+          BACKEND: ${{ inputs.backend }}
+        run: |
+          args=(--summary predict --experiment "$EXPERIMENT" --shots "$SHOTS" --out qpu-runs)
           if [ -n "$BACKEND" ]; then
             args+=(--backend "$BACKEND")
           fi

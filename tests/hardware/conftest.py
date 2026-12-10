@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -187,8 +188,77 @@ CRN = "crn:v1:bluemix:public:quantum-computing:us-east:a/acc0123:inst-4567-89ab:
 IBM_ENV = {"IBM_QUANTUM_API_KEY": API_KEY, "IBM_QUANTUM_INSTANCE": CRN}
 
 
+def _param(name: str, value: Any, unit: str = "") -> dict[str, Any]:
+    return {"date": "2026-12-10T11:00:00Z", "name": name, "unit": unit, "value": value}
+
+
+def fake_properties(num_qubits: int) -> dict[str, Any]:
+    """Calibración falsa con el formato de ``BackendProperties.to_dict()`` de IBM: T1, T2 y
+    lectura asimétrica por qubit, ``h``, ``sx``, ``x`` y ``rz`` por qubit y ``cx`` y ``cz`` entre
+    vecinos de una cadena (en los dos sentidos)."""
+    qubits = [
+        [
+            _param("T1", 100.0 + q, "us"),
+            _param("T2", 80.0, "us"),
+            _param("readout_error", 0.02),
+            _param("prob_meas1_prep0", 0.01),
+            _param("prob_meas0_prep1", 0.03),
+            _param("readout_length", 1200, "ns"),
+        ]
+        for q in range(num_qubits)
+    ]
+    gates: list[dict[str, Any]] = []
+    for q in range(num_qubits):
+        for gate, error, length in (
+            ("h", 3e-4, 36),
+            ("sx", 2e-4, 36),
+            ("x", 2e-4, 36),
+            ("rz", 0, 0),
+        ):
+            gates.append(
+                {
+                    "gate": gate,
+                    "qubits": [q],
+                    "parameters": [
+                        _param("gate_error", error),
+                        _param("gate_length", length, "ns"),
+                    ],
+                }
+            )
+    for a in range(num_qubits - 1):
+        for pair in ([a, a + 1], [a + 1, a]):
+            for gate, error in (("cx", 5e-3), ("cz", 4e-3)):
+                gates.append(
+                    {
+                        "gate": gate,
+                        "qubits": pair,
+                        "parameters": [
+                            _param("gate_error", error),
+                            _param("gate_length", 68, "ns"),
+                        ],
+                    }
+                )
+    gates.append({"gate": "reset", "qubits": [0], "parameters": [_param("gate_length", 1, "us")]})
+    return {
+        "backend_name": "fake",
+        "last_update_date": "2026-12-10T11:00:00Z",
+        "qubits": qubits,
+        "gates": gates,
+    }
+
+
+def physical_qasm3(circuit: Any, layout: tuple[int, ...]) -> str:
+    """QASM 3 del circuito con qubits físicos ``$n``, como el que transpila IBM."""
+    lines = [line for line in to_qasm3(circuit).splitlines() if not line.startswith("qubit[")]
+    return re.sub(r"\bq\[(\d+)\]", lambda m: f"${layout[int(m.group(1))]}", "\n".join(lines) + "\n")
+
+
 class FakeBackend:
-    """Backend remoto. ``configuration().simulator`` y ``is_mock`` como en ``IBMBackend``."""
+    """Backend remoto. ``configuration().simulator`` y ``is_mock`` como en ``IBMBackend``.
+
+    ``props``: ``"ok"`` (calibración de :func:`fake_properties`), ``"none"`` (el backend no la
+    publica) o ``"error"`` (la consulta falla).
+    """
 
     def __init__(
         self,
@@ -200,8 +270,11 @@ class FakeBackend:
         is_mock: bool = False,
         broken_config: bool = False,
         processor: Any = None,
+        props: str = "ok",
     ) -> None:
         self.name = name
+        self.props = props
+        self.properties_calls: list[bool] = []
         self.num_qubits = num_qubits
         self.backend_version = "1.2.3"
         self.is_mock = is_mock
@@ -219,6 +292,15 @@ class FakeBackend:
         if self._pending is None:
             raise RuntimeError("sin estado")
         return SimpleNamespace(pending_jobs=self._pending)
+
+    def properties(self, refresh: bool = False) -> Any:
+        self.properties_calls.append(refresh)
+        if self.props == "error":
+            raise RuntimeError("sin propiedades")
+        if self.props == "none":
+            return None
+        data = fake_properties(self.num_qubits)
+        return SimpleNamespace(to_dict=lambda: data)
 
 
 class FakeSdkBackend(FakeBackend):
@@ -472,12 +554,18 @@ class FakeSdk:
         )
         return Transpiled(
             payload=circuit,
-            qasm3=to_qasm3(circuit),
+            qasm3=physical_qasm3(circuit, layout),
             layout=layout,
             depth=circuit.depth(),
             ops={"cz": 1, "measure": circuit.num_clbits},
             initial_layout=layout,
         )
+
+
+@pytest.fixture
+def fake_props() -> Callable[[int], dict[str, Any]]:
+    """:func:`fake_properties`, para pruebas que construyen calibraciones propias."""
+    return fake_properties
 
 
 @pytest.fixture

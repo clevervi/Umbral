@@ -2,9 +2,9 @@
 # UMBRAL-0005: permisos de solo lectura por job, concurrencia con cancelación, timeouts y
 # Actions fijadas por SHA. UMBRAL-0010: Python en los extremos del rango soportado (3.12, 3.14).
 # Sin motores pesados: los extras se prueban en install-matrix.yml (manual). Excepción: el job
-# hardware-sdk instala el extra ibm (UMBRAL-0012) para probar el adaptador con el SDK real y
-# sus backends falsos, sin red ni credenciales: nunca contacta con IBM ni cuenta como ejecución
-# física.
+# hardware-sdk instala los extras ibm y aer (UMBRAL-0012, #102) para probar el adaptador con el
+# SDK real y sus backends falsos, y la predicción con ruido con Qiskit Aer, sin red ni
+# credenciales: nunca contacta con IBM ni cuenta como ejecución física.
 #
 # Caché de uv: se restaura en todos los eventos pero solo se guarda en push a main, para que
 # un PR no pueda envenenar la caché que usan los demás.
@@ -133,8 +133,8 @@ jobs:
           cache-dependency-glob: uv.lock
           save-cache: ${{ github.event_name == 'push' }}
 
-      - name: Instalación con el extra ibm
-        run: uv sync --locked --extra ibm
+      - name: Instalación con los extras ibm y aer
+        run: uv sync --locked --extra ibm --extra aer
 
       - name: pytest (hardware, sin credenciales)
         run: uv run --locked pytest tests/hardware tests/architecture -ra

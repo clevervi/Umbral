@@ -1,0 +1,598 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/clevervi/Umbral/schemas/noise_prediction.v1.schema.json",
+  "title": "Predicción con ruido de un experimento de QPU de UMBRAL (v1)",
+  "description": "Predicción de un experimento de la lista cerrada antes de enviarlo a una QPU (#102): circuitos compilados para un backend físico, calibración publicada de los qubits que usan y distribución exacta simulada con un modelo de ruido construido con esa calibración. No es una medida en hardware: su clase de evidencia es 'simulated'. Las invariantes que JSON Schema no expresa (ancho de las distribuciones, suma 1, cuentas esperadas que suman los shots, calibración de todos los qubits activos) las comprueba umbral.core.prediction_record. Nunca contiene credenciales ni el identificador de la instancia.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "record_type",
+    "run_id",
+    "experiment",
+    "experiment_id",
+    "params",
+    "timestamps",
+    "software",
+    "provider",
+    "backend",
+    "execution",
+    "model",
+    "calibration",
+    "circuits",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1"
+    },
+    "record_type": {
+      "const": "noise_prediction"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "experiment": {
+      "$ref": "#/$defs/nonEmptyString",
+      "description": "Clave del experimento en la lista cerrada (enviable o candidato)."
+    },
+    "experiment_id": {
+      "$ref": "#/$defs/nonEmptyString"
+    },
+    "params": {
+      "type": "object"
+    },
+    "timestamps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prepared",
+        "account_checked",
+        "calibrated",
+        "predicted"
+      ],
+      "properties": {
+        "prepared": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "account_checked": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "calibrated": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "predicted": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "software": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "umbral",
+        "adapter",
+        "python",
+        "commit",
+        "sdk"
+      ],
+      "properties": {
+        "umbral": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "adapter": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "python": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sdk": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "provider": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "plan",
+        "pricing_type",
+        "region",
+        "instance_fingerprint",
+        "usage_remaining_seconds",
+        "usage_limit_seconds"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "plan": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "pricing_type": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "region": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "instance_fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "usage_remaining_seconds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Cuota restante leída al verificar la cuenta, antes de enviar el job: no descuenta el job de este registro."
+        },
+        "usage_limit_seconds": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": 0
+            }
+          ]
+        }
+      }
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "num_qubits",
+        "version",
+        "processor_type",
+        "simulator"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "num_qubits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "processor_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "simulator": {
+          "const": false
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "shots",
+        "max_qubits",
+        "stage_approved",
+        "initial_layout",
+        "options"
+      ],
+      "properties": {
+        "shots": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Shots por circuito con los que se calculan las cuentas esperadas."
+        },
+        "max_qubits": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tope de qubits del experimento."
+        },
+        "stage_approved": {
+          "type": "boolean",
+          "description": "Si el tope es una etapa aprobada para enviar (false: candidato, solo predict)."
+        },
+        "initial_layout": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "options": {
+          "type": "object"
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulator",
+        "method",
+        "components",
+        "notes"
+      ],
+      "properties": {
+        "simulator": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "method": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "thermal_relaxation",
+              "depolarizing",
+              "readout"
+            ]
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "last_update",
+        "qubits",
+        "gates"
+      ],
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "last_update": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qubits": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "t1_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t2_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "readout_length_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "readout_error": {
+                "$ref": "#/$defs/probability"
+              },
+              "prob_meas1_prep0": {
+                "$ref": "#/$defs/probability"
+              },
+              "prob_meas0_prep1": {
+                "$ref": "#/$defs/probability"
+              }
+            }
+          }
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "gate",
+              "qubits",
+              "error",
+              "length_s"
+            ],
+            "properties": {
+              "gate": {
+                "$ref": "#/$defs/nonEmptyString"
+              },
+              "qubits": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "error": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/probability"
+                  }
+                ]
+              },
+              "length_s": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "circuits": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/circuit"
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "class"
+      ],
+      "properties": {
+        "class": {
+          "const": "simulated"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"
+    },
+    "bitstring": {
+      "type": "string",
+      "pattern": "^[01]+$"
+    },
+    "probability": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "counts": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/bitstring"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evidence_class",
+        "engine",
+        "engine_version",
+        "probabilities"
+      ],
+      "properties": {
+        "evidence_class": {
+          "const": "simulated"
+        },
+        "engine": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "engine_version": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "probabilities": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/bitstring"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "validation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "criterion",
+        "metrics",
+        "verdict"
+      ],
+      "properties": {
+        "criterion": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "verdict": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "detail",
+            "max_error"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "pass",
+                "fail",
+                "inconclusive"
+              ]
+            },
+            "detail": {
+              "$ref": "#/$defs/nonEmptyString"
+            },
+            "max_error": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "number",
+                  "minimum": 0
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "circuit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "num_qubits",
+        "num_clbits",
+        "original_qasm3",
+        "transpiled_qasm3",
+        "layout",
+        "active_qubits",
+        "depth",
+        "ops",
+        "reference",
+        "predicted"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "num_qubits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "num_clbits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "original_qasm3": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "transpiled_qasm3": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "layout": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Qubit físico de cada qubit lógico al medir (tras el enrutado)."
+        },
+        "active_qubits": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Qubits físicos que toca el circuito compilado; la simulación usa solo estos."
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ops": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "reference": {
+          "$ref": "#/$defs/reference"
+        },
+        "predicted": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evidence_class",
+            "probabilities",
+            "expected_counts",
+            "validation"
+          ],
+          "properties": {
+            "evidence_class": {
+              "const": "simulated"
+            },
+            "probabilities": {
+              "type": "object",
+              "minProperties": 1,
+              "propertyNames": {
+                "$ref": "#/$defs/bitstring"
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/probability"
+              },
+              "description": "Distribución exacta con el modelo de ruido, lectura incluida."
+            },
+            "expected_counts": {
+              "$ref": "#/$defs/counts",
+              "description": "Cuentas esperadas con los shots del registro (mayor resto, sin muestreo)."
+            },
+            "validation": {
+              "$ref": "#/$defs/validation"
+            }
+          }
+        }
+      }
+    }
+  }
+}
