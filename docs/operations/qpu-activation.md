@@ -54,11 +54,14 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | Tiempo de QPU por job | ≤ 30 s (`max_execution_time`; IBM cancela el job si lo supera) |
 | Cuota mínima restante para enviar | 60 s |
 | Coste estimado del job | Fórmula de IBM: 2 s + 350 µs × circuitos × shots ([`umbral.hardware.cost`](../../src/umbral/hardware/cost.py)). Debe caber en 30 s y en la cuota restante menos 60 s; si no, `submit` aborta antes de listar backends y el adaptador lo comprueba otra vez antes de crear el `Sampler` |
+| Mitigación de lectura | `mitigation = none` (por defecto) o `m3`: añade al mismo job 2^(⌊log₂ n⌋ + 1) circuitos de calibración sobre los n qubits medidos (4 para `bell`, 8 para `ghz5` o `ghz_sizes`), con los mismos shots. Cuentan como PUB en el coste, en el límite de 24 por job y en el tope de 30 s ([#101](https://github.com/clevervi/Umbral/issues/101)) |
 | Modo | Job suelto, sin sesiones; sin twirling ni desacoplamiento dinámico |
 | Reintentos de envío | Ninguno |
 | Ejecuciones programadas o automáticas | Ninguna |
 
-`check-request` muestra la estimación sin red y rechaza un `submit` que supere el tope por job; la cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s y 3,08 s y IBM facturó 2 s y 3 s ([ejecuciones en QPU](../research/hardware-runs.md)).
+`check-request` muestra la estimación sin red y rechaza un `submit` que supere el tope por job; la cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s y 3,08 s y IBM facturó 2 s y 3 s ([ejecuciones en QPU](../research/hardware-runs.md)). Con `m3`, `ghz_sizes` a 1024 shots pasa de 3 a 11 PUB y la estimación sube de 3,08 s a 5,94 s.
+
+Con `mitigation = m3`, el informe pone cada cifra mitigada (clase `hardware_mitigated`) en su propia columna, junto a la cifra en bruto y nunca en su lugar. También muestra la tabla de calibración de lectura por qubit. El veredicto y la clase del registro siguen saliendo de las cuentas en bruto ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)).
 
 ## 5. Códigos de salida de `umbral qpu`
 

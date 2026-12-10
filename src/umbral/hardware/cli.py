@@ -6,7 +6,7 @@ Subcomandos::
     umbral qpu status                     estado del proveedor (sin red)
     umbral qpu check-account              barrera económica + backends físicos (sin enviar nada)
     umbral qpu prepare  --experiment K    registro 'prepared' con la referencia ideal (sin red)
-    umbral qpu submit   --experiment K --shots N --confirm "EJECUTAR EN QPU"
+    umbral qpu submit   --experiment K --shots N [--mitigation m3] --confirm "EJECUTAR EN QPU"
     umbral qpu collect  --record RUTA     espera y cierra un registro enviado
     umbral qpu recover  --job-id ID       reconstruye el registro solo con el ID remoto
     umbral qpu report   --record RUTA     informe Markdown (sin red)
@@ -55,6 +55,7 @@ from umbral.hardware.limits import (
     MIN_REMAINING_SECONDS,
     execution_limits,
 )
+from umbral.hardware.readout import MITIGATION_CHOICES, MITIGATION_METHOD, calibration_size
 from umbral.hardware.report import render_report, render_summary
 
 __all__ = [
@@ -134,6 +135,7 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
     req.add_argument("--action", required=True, choices=ACTIONS)
     req.add_argument("--experiment", required=True, choices=sorted(EXPERIMENTS))
     req.add_argument("--shots", type=int, required=True, choices=ALLOWED_SHOTS)
+    req.add_argument("--mitigation", default="none", choices=MITIGATION_CHOICES)
     req.add_argument("--backend", default="")
     req.add_argument("--job-id", default="")
     req.add_argument("--confirm", default="")
@@ -144,6 +146,12 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
     def experiment_args(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--experiment", required=True, choices=sorted(EXPERIMENTS))
         parser.add_argument("--shots", type=int, default=DEFAULT_SHOTS, choices=ALLOWED_SHOTS)
+        parser.add_argument(
+            "--mitigation",
+            default="none",
+            choices=MITIGATION_CHOICES,
+            help="m3: calibración de lectura en el mismo job",
+        )
         parser.add_argument("--out", type=Path, default=Path("qpu-runs"))
 
     def wait_args(parser: argparse.ArgumentParser) -> None:
@@ -280,7 +288,12 @@ def _check_account(session: Session, out: _Out) -> int:
 
 
 def _prepare(session: Session, args: argparse.Namespace, out: _Out) -> int:
-    record = new_record(get_experiment(args.experiment), shots=args.shots, session=session)
+    record = new_record(
+        get_experiment(args.experiment),
+        shots=args.shots,
+        session=session,
+        mitigation=args.mitigation,
+    )
     path = save_record(record, record_path(args.out, record["run_id"]))
     return _finish(record, path, out)
 
@@ -303,6 +316,7 @@ def _submit(session: Session, args: argparse.Namespace, out: _Out) -> int:
         shots=args.shots,
         out_dir=args.out,
         backend_name=args.backend,
+        mitigation=args.mitigation,
         on_submitted=on_submitted,
     )
     return _finish(record, path, out)
@@ -344,7 +358,9 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         return EXIT_USAGE
     experiment = get_experiment(args.experiment)
     count = len(experiment.batch)
-    estimate = estimate_job(count, args.shots)
+    widest = max(circuit.num_qubits for circuit in experiment.circuits())
+    calibration = calibration_size(widest) if args.mitigation == MITIGATION_METHOD else 0
+    estimate = estimate_job(count + calibration, args.shots)
     if args.action == "submit":
         try:
             check_estimate(None, execution_limits(args.shots), estimate)
@@ -359,6 +375,9 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         f"- Experimento: `{experiment.key}` ({experiment.description}), {count} "
         f"{'circuito' if count == 1 else 'circuitos'} en un job, {args.shots} shots por circuito",
         f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
+        f"- Mitigación de lectura: M3, {calibration} circuitos de calibración en el mismo job"
+        if calibration
+        else "- Mitigación de lectura: ninguna (cuentas en bruto)",
         f"- Tiempo de QPU estimado: {estimate.seconds:.2f} s para {estimate.executions} "
         "ejecuciones (fórmula de IBM, sin red; la cuota se comprueba en el paso con secretos)",
         f"- Límites: ≤ {MAX_QUBITS} qubits, ≤ {MAX_CIRCUITS} circuitos y ≤ "

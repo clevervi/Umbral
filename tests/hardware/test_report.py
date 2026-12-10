@@ -213,3 +213,84 @@ def test_v1_record_renders_like_its_v2_upgrade(
     assert render_report(v1) == render_report(v2)
     assert render_summary(v1) == render_summary(v2)
     assert "| `00` | 500 | 0.4883 | 0.5 |" in render_report(v1)
+
+
+# --- Mitigación de lectura (#101) -------------------------------------------------------------
+
+
+def _with_m3(record: dict[str, Any], *, notes: tuple[str, ...] = ()) -> dict[str, Any]:
+    prepared = ("00", "10", "01", "11")
+    record["readout_mitigation"] = {
+        "method": "m3",
+        "implementation": "umbral.hardware.readout/1",
+        "calibration": "balanced",
+        "qubits": [5, 6],
+        "circuits": [
+            {"name": f"m3_cal_{i}", "prepared": p, "counts": {p: 1024}}
+            for i, p in enumerate(prepared)
+        ],
+        "assignment": [
+            {"qubit": 5, "p0_given_0": 0.98, "p1_given_1": 0.96},
+            {"qubit": 6, "p0_given_0": 0.99, "p1_given_1": 0.95},
+        ],
+        "notes": list(notes),
+    }
+    record["circuits"][0]["mitigated"] = {
+        "evidence_class": "hardware_mitigated",
+        "method": "m3",
+        "distance": 2,
+        "quasi_probabilities": {"00": 0.51, "11": 0.5, "10": -0.01},
+        "mitigation_overhead": 1.21,
+        "metrics": {"p_ideal": 1.01, "tvd": 0.01},
+    }
+    return record
+
+
+def test_report_puts_mitigated_figures_next_to_raw_ones(make_record: RecordFactory) -> None:
+    record = _with_m3(make_record())
+    text = render_report(record)
+    assert "| Veredicto | P(ideal) mitigada (M3) |" in text
+    assert "Cuasiprobabilidad M3 — `hardware_mitigated` |" in text
+    assert "| `10` | 24 | 0.02344 | -0.01 | 0 |" in text
+    assert "| `01` | 20 | 0.01953 | — | 0 |" in text  # sin cuasiprobabilidad: no observada
+    assert "#### Mitigación de lectura de `" in text
+    assert "| Métrica | Bruta — `hardware_measured` | Mitigada — `hardware_mitigated` |" in text
+    assert "| `tvd` | 0.043 | 0.01 |" in text
+    assert "| `p_ideal` | — | 1.01 |" in text  # la validación de este registro no da p_ideal
+    assert "‖W⁻¹‖₁² = 1.21" in text
+    assert "## Calibración de lectura (M3, en el mismo job)" in text
+    assert "| 5 | 0.98 | 0.96 | 0.03 |" in text
+    assert "Las cifras mitigadas con M3 van aparte" in text
+    assert "son cuentas en bruto." not in text
+
+
+def test_summary_lists_raw_and_mitigated_with_their_classes(make_record: RecordFactory) -> None:
+    summary = render_summary(_with_m3(make_record(), notes=("ghz5: no se mitiga: x",)))
+    assert "- Mitigación de lectura: M3, 4 circuitos de calibración en el mismo job" in summary
+    assert "· mitigada 1.01 (`hardware_mitigated`)" in summary
+    assert "  - ghz5: no se mitiga: x" in summary
+
+
+def test_unverified_mitigation_is_never_labelled_as_hardware(make_record: RecordFactory) -> None:
+    record = _with_m3(
+        make_record(**{"evidence.class": "unverified", "evidence.checks.job_done": False})
+    )
+    text = render_report(record)
+    assert "`hardware_mitigated`" not in text
+    assert "Mitigada — `unverified` (mitigada; no citar como hardware)" in text
+
+
+def test_report_without_mitigation_keeps_its_layout(make_record: RecordFactory) -> None:
+    text = render_report(make_record())
+    assert "P(ideal) mitigada" not in text
+    assert "Calibración de lectura" not in text
+    assert "son cuentas en bruto." in text
+
+
+def test_readout_notes_appear_in_the_report(make_record: RecordFactory) -> None:
+    record = _with_m3(make_record(), notes=("calibración no utilizable: x",))
+    record["readout_mitigation"]["assignment"] = None
+    record["circuits"][0]["mitigated"] = None
+    text = render_report(record)
+    assert "- calibración no utilizable: x" in text
+    assert "| `p_ideal` |" not in text

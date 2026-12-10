@@ -278,6 +278,137 @@ def test_cost_estimate_rejects(
     assert any(message in error for error in info.value.errors), info.value.errors
 
 
+# --- Mitigación de lectura (#101) -------------------------------------------------------------
+
+_PREPARED = ("00", "10", "01", "11")
+
+
+def _readout(
+    record: dict[str, Any], *, counts: bool = True, mitigated: bool = True
+) -> dict[str, Any]:
+    """Añade una calibración M3 de los qubits [5, 6] y, si procede, la versión mitigada."""
+    record["readout_mitigation"] = {
+        "method": "m3",
+        "implementation": "umbral.hardware.readout/1",
+        "calibration": "balanced",
+        "qubits": [5, 6],
+        "circuits": [
+            {"name": f"m3_cal_{i}", "prepared": p, "counts": {p: 1024} if counts else None}
+            for i, p in enumerate(_PREPARED)
+        ],
+        "assignment": [
+            {"qubit": 5, "p0_given_0": 1.0, "p1_given_1": 1.0},
+            {"qubit": 6, "p0_given_0": 1.0, "p1_given_1": 1.0},
+        ]
+        if counts
+        else None,
+        "notes": [],
+    }
+    if mitigated:
+        record["circuits"][0]["mitigated"] = {
+            "evidence_class": "hardware_mitigated",
+            "method": "m3",
+            "distance": 2,
+            "quasi_probabilities": {"00": 0.52, "11": 0.5, "01": -0.02},
+            "mitigation_overhead": 1.1,
+            "metrics": {"p_ideal": 1.02, "tvd": 0.02},
+        }
+    return record
+
+
+def test_valid_records_with_readout_mitigation(make_record: RecordFactory) -> None:
+    validate_hardware_run_dict(_readout(make_record()))
+    validate_hardware_run_dict(_readout(make_record(), mitigated=False))
+    prepared = _readout(make_record(**_PENDING), counts=False, mitigated=False)
+    prepared["readout_mitigation"]["qubits"] = None
+    validate_hardware_run_dict(prepared)
+    cost = {**_COST, "circuits": 5, "executions": 5120, "seconds": 3.792}
+    validate_hardware_run_dict(_readout(make_record(cost_estimate=cost)))
+
+
+def _clear_counts(readout: dict[str, Any]) -> None:
+    for entry in readout["circuits"]:
+        entry["counts"] = None
+
+
+def _set(target: dict[str, Any], key: str, value: object) -> None:
+    target[key] = value
+
+
+_READOUT_BREAKS: dict[str, Callable[[dict[str, Any]], None]] = {
+    "width": lambda r: _set(r["circuits"][0], "prepared", "0"),
+    "qubits": lambda r: _set(r, "qubits", [5, 6, 7]),
+    "repeated": lambda r: _set(r["circuits"][1], "name", "m3_cal_0"),
+    "partial": lambda r: _set(r["circuits"][1], "counts", None),
+    "counts_width": lambda r: _set(r["circuits"][0], "counts", {"000": 1024}),
+    "counts_shots": lambda r: _set(r["circuits"][0], "counts", {"00": 10}),
+    "order": lambda r: r["assignment"].reverse(),
+    "no_counts": _clear_counts,
+}
+
+
+def _broken(record: dict[str, Any], change: str) -> dict[str, Any]:
+    readout = record["readout_mitigation"]
+    mitigated = record["circuits"][0]["mitigated"]
+    match change:
+        case "names":
+            readout["circuits"][1]["name"] = record["circuits"][0]["name"]
+        case "quasi_sum":
+            mitigated["quasi_probabilities"]["00"] = 0.9
+        case "quasi_width":
+            mitigated["quasi_probabilities"] = {"000": 1.0}
+        case "no_readout":
+            record["readout_mitigation"] = None
+        case "cost":
+            record["cost_estimate"] = _COST
+        case _:
+            _READOUT_BREAKS[change](readout)
+    return record
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("width", "ancho distinto al de qubits"),
+        ("qubits", "ancho distinto al de qubits"),
+        ("names", "nombres repetidos"),
+        ("repeated", "nombres repetidos"),
+        ("partial", "de todos los PUB del job o de ninguno"),
+        ("counts_width", "circuits/0/counts: ancho distinto"),
+        ("counts_shots", "no suma execution/shots"),
+        ("order", "una matriz por qubit"),
+        ("no_counts", "assignment exige las cuentas"),
+        ("quasi_sum", "no suman 1"),
+        ("quasi_width", "ancho distinto de num_clbits"),
+        ("no_readout", "mitigated exige readout_mitigation"),
+        ("cost", "cost_estimate no corresponde"),
+    ],
+)
+def test_readout_invariants_reject(make_record: RecordFactory, change: str, message: str) -> None:
+    with pytest.raises(HardwareRunValidationError) as info:
+        validate_hardware_run_dict(_broken(_readout(make_record()), change))
+    assert any(message in error for error in info.value.errors), info.value.errors
+
+
+def test_readout_counts_follow_the_experiment_counts(make_record: RecordFactory) -> None:
+    pending = _readout(make_record(**_PENDING), mitigated=False)  # calibración sin experimento
+    with pytest.raises(HardwareRunValidationError, match="de todos los PUB"):
+        validate_hardware_run_dict(pending)
+    unmeasured = make_record(
+        **_UNVERIFIED, **{"circuits.0.result": None, "circuits.0.validation": None}
+    )
+    record = _readout(unmeasured, counts=False)
+    with pytest.raises(HardwareRunValidationError, match="exige el resultado del circuito"):
+        validate_hardware_run_dict(record)
+
+
+def test_mitigated_class_is_fixed(make_record: RecordFactory) -> None:
+    record = _readout(make_record())
+    record["circuits"][0]["mitigated"]["evidence_class"] = "hardware_measured"
+    with pytest.raises(HardwareRunValidationError, match="mitigated"):
+        validate_hardware_run_dict(record)
+
+
 # --- Registros v1 (los ya publicados) ---------------------------------------------------------
 
 

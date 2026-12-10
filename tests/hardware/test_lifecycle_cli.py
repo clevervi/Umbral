@@ -8,9 +8,12 @@ a disco o a la salida.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import io
+import itertools
 import json
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -20,10 +23,11 @@ import pytest
 from umbral.__main__ import main as umbral_main
 from umbral.core.hardware import BackendSelectionError, ProviderError, QuotaError
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
+from umbral.engines.ir import CircuitBuilder
 from umbral.hardware import lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.cost import estimate_job
-from umbral.hardware.experiments import EXPERIMENTS, get_experiment
+from umbral.hardware.experiments import EXPERIMENTS, get_experiment, reference_probabilities
 from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider
 from umbral.hardware.lifecycle import (
     Session,
@@ -37,6 +41,7 @@ from umbral.hardware.lifecycle import (
     save_record,
     submit,
 )
+from umbral.hardware.readout import AssignmentMatrix, balanced_preparations
 from umbral.research.entanglement import ideal_distribution
 
 API_KEY = "fake-api-key-0123456789abcdef"
@@ -144,7 +149,7 @@ def test_tags_round_trip() -> None:
         "job": None,
     }
     tags = job_tags(record, get_experiment("ghz_sizes"))
-    assert parse_tags(tags) == {
+    assert parse_tags(tags) == {  # [13, 11, 10] no es prefijo de init: sin final-prefix
         "run": "0193-abcd-7000",
         "exp": "ghz_sizes",
         "shots": "1024",
@@ -319,7 +324,7 @@ def test_recover_with_only_the_job_id(
     assert record["run_id"] == submitted["run_id"]
     assert record["execution"]["shots"] == 512
     assert record["execution"]["initial_layout"] == [10, 11]
-    assert record["circuits"][0]["layout"] is None  # el layout final no viaja en las etiquetas
+    assert record["circuits"][0]["layout"] == [10, 11]  # final-prefix: sin enrutado
     assert record["circuits"][0]["transpiled_qasm3"] is None
     assert record["calibration"]["qubits"].keys() == {"10", "11"}  # qubits de las etiquetas
     assert record["status"] == "done"
@@ -388,6 +393,9 @@ def test_batch_is_one_job_with_a_shared_layout(
     tags = parse_tags(record["job"]["tags"])
     assert tags["exp"] == "ghz_sizes"
     assert tags["init"] == tags["qubits"] == "10.11.12.13.14"
+    assert tags["final"] == "prefix"
+    assert "mit" not in tags
+    assert record["readout_mitigation"] is None
     assert len(fake_sdk.service_obj.jobs) == 1
     assert load_record(path) == record
 
@@ -462,8 +470,272 @@ def test_batch_recover_rebuilds_every_circuit(
     assert record["run_id"] == submitted["run_id"]
     assert [c["name"] for c in record["circuits"]] == ["bell", "ghz3", "ghz5"]
     assert record["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert [c["layout"] for c in record["circuits"]] == [
+        [10, 11],
+        [10, 11, 12],
+        [10, 11, 12, 13, 14],
+    ]
     assert all(c["validation"] is not None for c in record["circuits"])
     assert record["evidence"]["class"] == "hardware_measured"
+
+
+# --- Mitigación de lectura M3 en el mismo job (#101) -------------------------------------------
+
+# Error de lectura conocido por qubit físico (el doble transpila al qubit 10 + k).
+_READOUT = {
+    10: AssignmentMatrix(31 / 32, 15 / 16),
+    11: AssignmentMatrix(15 / 16, 7 / 8),
+    12: AssignmentMatrix(1.0, 3 / 4),
+    13: AssignmentMatrix(63 / 64, 31 / 32),
+    14: AssignmentMatrix(15 / 16, 15 / 16),
+}
+_M3: dict[str, Any] = {"backend_name": "ibm_free", "mitigation": "m3"}
+
+
+def _noisy_counts(
+    readout: dict[int, AssignmentMatrix],
+) -> Callable[[Any, int | None], dict[str, int]]:
+    """Cuentas (little-endian, como el SDK) de cada PUB con el error de lectura dado."""
+
+    def counts(circuit: Any, shots: int | None) -> dict[str, int]:
+        total = shots or 1024
+        matrices = [readout[10 + k].matrix() for k in range(circuit.num_clbits)]
+        ideal = reference_probabilities(circuit)
+        measured: dict[str, float] = {}
+        for bits in itertools.product("01", repeat=circuit.num_clbits):
+            key = "".join(bits)
+            measured[key] = sum(
+                p * math.prod(m[int(key[k]), int(true[k])] for k, m in enumerate(matrices))
+                for true, p in ideal.items()
+            )
+        floors = {k: math.floor(p * total) for k, p in measured.items()}
+        rest = total - sum(floors.values())
+        for key in sorted(measured, key=lambda k: floors[k] - measured[k] * total)[:rest]:
+            floors[key] += 1
+        return {k[::-1]: v for k, v in floors.items() if v}
+
+    return counts
+
+
+def _m3_submit(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], tmp_path: Path
+) -> tuple[Session, dict[str, Any], Path]:
+    session = _session(factory, ibm_env)
+    record, path = submit(session, get_experiment("ghz_sizes"), shots=1024, out_dir=tmp_path, **_M3)
+    return session, record, path
+
+
+def test_m3_calibration_travels_in_the_same_job(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    _, record, path = _m3_submit(factory, ibm_env, tmp_path)
+    (sampler,) = fake_sdk.samplers
+    names = [pub.name for pub in sampler.runs[0]["pubs"]]
+    assert names == ["bell", "ghz3", "ghz5", *(f"m3_cal_{i}" for i in range(8))]
+    calibration_calls = [c for c in fake_sdk.transpile_calls if c["circuit"].startswith("m3_")]
+    assert {tuple(c["initial_layout"]) for c in calibration_calls} == {(10, 11, 12, 13, 14)}
+    readout = record["readout_mitigation"]
+    assert readout["qubits"] == [10, 11, 12, 13, 14]
+    assert [c["prepared"] for c in readout["circuits"]] == list(balanced_preparations(5))
+    assert record["cost_estimate"] == estimate_job(11, 1024).to_dict()
+    tags = parse_tags(record["job"]["tags"])
+    assert tags["mit"] == "m3"
+    assert tags["final"] == "prefix"
+    assert len(fake_sdk.service_obj.jobs) == 1  # la calibración no añade jobs
+    assert load_record(path) == record
+
+
+def test_m3_mitigates_each_circuit_next_to_the_raw_counts(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session, _, path = _m3_submit(factory, ibm_env, tmp_path)
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert record["evidence"]["class"] == "hardware_measured"
+    readout = record["readout_mitigation"]
+    assert readout["notes"] == []
+    for item in readout["assignment"]:
+        expected = _READOUT[item["qubit"]]
+        assert item["p0_given_0"] == pytest.approx(expected.p0_given_0, abs=2e-3)
+        assert item["p1_given_1"] == pytest.approx(expected.p1_given_1, abs=2e-3)
+    for circuit in record["circuits"]:
+        mitigated = circuit["mitigated"]
+        raw = circuit["validation"]["metrics"]
+        assert mitigated["evidence_class"] == "hardware_mitigated"
+        assert raw["p_ideal"] < 0.9  # la validación sigue usando las cuentas en bruto
+        assert mitigated["metrics"]["p_ideal"] == pytest.approx(1.0, abs=0.02)
+        assert mitigated["metrics"]["tvd"] < raw["tvd"]
+        assert sum(mitigated["quasi_probabilities"].values()) == pytest.approx(1.0)
+    assert load_record(path) == record
+
+
+def test_m3_recover_rebuilds_the_calibration(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    _, submitted, path = _m3_submit(factory, ibm_env, tmp_path)
+    path.unlink()
+    record, _ = recover(
+        _session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=600
+    )
+    assert record["readout_mitigation"]["qubits"] == [10, 11, 12, 13, 14]
+    assert record["cost_estimate"] == submitted["cost_estimate"]
+    assert all(c["mitigated"] is not None for c in record["circuits"])
+
+
+def test_m3_without_final_layouts_keeps_raw_counts_only(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    _m3_submit(factory, ibm_env, tmp_path)
+    fake_sdk.service_obj.jobs["job-001"].tags.remove("umbral-final-prefix")
+    record, path = recover(
+        _session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=600
+    )
+    assert all(c["layout"] is None and c["mitigated"] is None for c in record["circuits"])
+    assert record["readout_mitigation"]["assignment"] is not None
+    assert all("sin layout final" in note for note in record["readout_mitigation"]["notes"])
+    assert record["evidence"]["class"] == "hardware_measured"
+    assert load_record(path) == record
+
+
+def test_m3_faulty_readout_is_noted_not_mitigated(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts({**_READOUT, 11: AssignmentMatrix(3 / 8, 1 / 2)})
+    session, _, path = _m3_submit(factory, ibm_env, tmp_path)
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert all(c["mitigated"] is None for c in record["circuits"])
+    assert all("defectuosa" in note for note in record["readout_mitigation"]["notes"])
+
+
+def test_m3_unusable_calibration_is_noted(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unusable(*_: Any) -> Any:
+        raise ValueError("sin disparos")
+
+    monkeypatch.setattr(lifecycle, "assignment_matrices", unusable)
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session, _, path = _m3_submit(factory, ibm_env, tmp_path)
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    readout = record["readout_mitigation"]
+    assert readout["assignment"] is None
+    assert readout["notes"] == ["calibración no utilizable: sin disparos"]
+    assert all(c["counts"] is not None for c in readout["circuits"])
+    assert all(c["mitigated"] is None for c in record["circuits"])
+    assert record["evidence"]["class"] == "hardware_measured"
+
+
+def test_m3_defensive_cases_are_noted(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session, _, path = _m3_submit(factory, ibm_env, tmp_path)
+    collected = collect(session, path, timeout_s=600, poll_interval_s=10)
+    experiment = get_experiment("ghz_sizes")
+    calibration = [c["counts"] for c in collected["readout_mitigation"]["circuits"]]
+
+    unknown = copy.deepcopy(collected)
+    unknown["readout_mitigation"]["qubits"] = None
+    lifecycle._apply_readout(unknown, experiment, calibration)  # pyright: ignore[reportPrivateUsage]
+    assert unknown["readout_mitigation"]["notes"] == [
+        "calibración no utilizable: no se saben los qubits físicos calibrados"
+    ]
+
+    moved = copy.deepcopy(collected)
+    moved["circuits"][0]["layout"] = [20, 21]
+    lifecycle._apply_readout(moved, experiment, calibration)  # pyright: ignore[reportPrivateUsage]
+    (note,) = moved["readout_mitigation"]["notes"]
+    assert note == "bell: no se mitiga: qubits [20, 21] sin calibrar"
+
+    half = CircuitBuilder(2, 2, name="half").h(0).measure(0, 0).build()
+    with pytest.raises(ValueError, match="no todos los bits clásicos se miden"):
+        lifecycle._clbit_qubits(half)  # pyright: ignore[reportPrivateUsage]
+
+
+def test_m3_result_count_includes_the_calibration(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_le = _SIZES_COUNTS_LE
+    session, _, path = _m3_submit(factory, ibm_env, tmp_path)
+    with pytest.raises(ProviderError, match="3 resultados para 11 circuitos"):
+        collect(session, path, timeout_s=600)
+
+
+def test_m3_calibration_must_measure_the_calibrated_qubits(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = fake_sdk.transpile
+
+    def rerouted(circuit: Any, backend: Any, initial_layout: Any = None) -> Any:
+        compiled = original(circuit, backend, initial_layout)
+        if circuit.name.startswith("m3_cal_"):
+            return dataclasses.replace(compiled, layout=tuple(reversed(compiled.layout)))
+        return compiled
+
+    monkeypatch.setattr(fake_sdk, "transpile", rerouted)
+    with pytest.raises(ProviderError, match="mide"):
+        _m3_submit(factory, ibm_env, tmp_path)
+    assert fake_sdk.samplers == []
+
+
+def test_m3_options_are_validated(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match="no admitida"):
+        new_record(
+            get_experiment("bell"), shots=1024, session=_session(factory, ibm_env), mitigation="zne"
+        )
+    _m3_submit(factory, ibm_env, tmp_path)
+    job = fake_sdk.service_obj.jobs["job-001"]
+    job.tags[job.tags.index("umbral-mit-m3")] = "umbral-mit-zne"
+    with pytest.raises(ProviderError, match="mitigación desconocida"):
+        recover(_session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=0)
+    job.tags.remove("umbral-mit-zne")
+    job.tags = [t for t in job.tags if not t.startswith("umbral-qubits-")] + ["umbral-mit-m3"]
+    with pytest.raises(ProviderError, match="no sus qubits"):
+        recover(_session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=0)
+
+
+def test_cli_submit_with_m3(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    summary = tmp_path / "summary.md"
+    env = ibm_env | {"GITHUB_STEP_SUMMARY": str(summary)}
+    code, _ = _cli(
+        [
+            "--summary",
+            *_submit_args(tmp_path / "runs", "--mitigation", "m3", "--backend", "ibm_free"),
+        ],
+        env,
+        factory,
+    )
+    assert code == 0
+    (sampler,) = fake_sdk.samplers
+    assert len(sampler.runs[0]["pubs"]) == 1 + 4  # Bell + 4 circuitos de calibración
+    (record_file,) = (tmp_path / "runs").glob("*.json")
+    code, _out = _cli(
+        ["--summary", "collect", "--record", str(record_file), "--wait-timeout", "60"],
+        env,
+        factory,
+    )
+    assert code == 0
+    text = summary.read_text(encoding="utf-8")
+    assert "Mitigación de lectura: M3, 4 circuitos de calibración en el mismo job" in text
+    assert (
+        "  - `bell`: P(ideal) bruta 0.8691 (`hardware_measured`) · mitigada 1 "
+        "(`hardware_mitigated`)"
+    ) in text
 
 
 def test_collect_upgrades_a_v1_record(

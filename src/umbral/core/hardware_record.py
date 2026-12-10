@@ -19,8 +19,13 @@ expresa, para cada circuito:
 - (v2) los nombres de circuito son únicos, no hay más circuitos que ``max_circuits``, el layout
   inicial compartido tiene tantos qubits como el circuito más ancho, y hay cuentas de todos los
   circuitos o de ninguno (una validación exige sus cuentas);
-- (v2) la estimación de coste, si existe, corresponde al lote: mismos circuitos y shots,
-  ejecuciones = circuitos · shots y segundos = sobrecoste + coste por ejecución · ejecuciones;
+- (v2) la estimación de coste, si existe, corresponde al lote (circuitos del experimento más
+  los de calibración de lectura): mismos PUB y shots, ejecuciones = PUB · shots y segundos =
+  sobrecoste + coste por ejecución · ejecuciones;
+- (v2) la calibración de lectura, si existe, tiene preparaciones del mismo ancho que sus qubits,
+  nombres únicos, cuentas de todos sus circuitos o de ninguno (y solo si los circuitos del
+  experimento tienen las suyas), y una matriz por qubit calibrado; una versión mitigada exige
+  cuentas, matrices y cuasiprobabilidades que sumen 1 con el ancho del circuito;
 - a partir de ``submitted`` hay un job con identificador remoto;
 - ``hardware_measured`` equivale a que todas las comprobaciones de procedencia sean verdaderas.
 
@@ -174,7 +179,67 @@ def _invariants_v2(data: Mapping[str, Any]) -> list[str]:
     if data["analysis"] is not None and not all(with_result):
         errors.append("analysis exige el resultado de todos los circuitos")
     errors += _cost_invariants(data)
+    errors += _readout_invariants(data, any(with_result))
     return errors + _common_invariants(data)
+
+
+def _readout(data: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    return cast("Mapping[str, Any] | None", data.get("readout_mitigation"))
+
+
+def _readout_invariants(data: Mapping[str, Any], measured: bool) -> list[str]:
+    readout = _readout(data)
+    circuits = cast("Sequence[Mapping[str, Any]]", data["circuits"])
+    mitigated = [i for i, c in enumerate(circuits) if c.get("mitigated") is not None]
+    if readout is None:
+        return [f"circuits/{i}/mitigated exige readout_mitigation" for i in mitigated]
+    errors = _calibration_invariants(data, readout, measured)
+    assignment = readout["assignment"]
+    for index in mitigated:
+        circuit = circuits[index]
+        quasi = cast("Mapping[str, float]", circuit["mitigated"]["quasi_probabilities"])
+        prefix = f"circuits/{index}/mitigated"
+        if circuit["result"] is None or assignment is None:
+            errors.append(f"{prefix} exige el resultado del circuito y las matrices")
+        if any(len(k) != int(circuit["num_clbits"]) for k in quasi):
+            errors.append(f"{prefix}: claves de ancho distinto de num_clbits")
+        if abs(math.fsum(quasi.values()) - 1.0) > PROBABILITY_TOLERANCE:
+            errors.append(f"{prefix}: las cuasiprobabilidades no suman 1")
+    return errors
+
+
+def _calibration_invariants(
+    data: Mapping[str, Any], readout: Mapping[str, Any], measured: bool
+) -> list[str]:
+    errors: list[str] = []
+    circuits = cast("Sequence[Mapping[str, Any]]", data["circuits"])
+    calibration = cast("Sequence[Mapping[str, Any]]", readout["circuits"])
+    widths = {len(str(c["prepared"])) for c in calibration}
+    qubits = cast("list[int] | None", readout["qubits"])
+    if len(widths) != 1 or (qubits is not None and widths != {len(qubits)}):
+        errors.append("readout_mitigation: preparaciones de ancho distinto al de qubits")
+    names = [str(c["name"]) for c in calibration]
+    if len(set(names)) != len(names) or set(names) & {str(c["name"]) for c in circuits}:
+        errors.append("readout_mitigation/circuits: nombres repetidos")
+    with_counts = [c["counts"] is not None for c in calibration]
+    if any(with_counts) != all(with_counts) or any(with_counts) != measured:
+        errors.append("readout_mitigation: cuentas de todos los PUB del job o de ninguno")
+    shots = int(data["execution"]["shots"])
+    for index, entry in enumerate(calibration):
+        counts = cast("Mapping[str, int] | None", entry["counts"])
+        if counts is None:
+            continue
+        if any(len(k) != len(str(entry["prepared"])) for k in counts):
+            errors.append(f"readout_mitigation/circuits/{index}/counts: ancho distinto")
+        if data["status"] == "done" and sum(counts.values()) != shots:
+            errors.append(f"readout_mitigation/circuits/{index}/counts no suma execution/shots")
+    assignment = cast("Sequence[Mapping[str, Any]] | None", readout["assignment"])
+    if assignment is not None:
+        if not all(with_counts) or qubits is None:
+            errors.append("readout_mitigation/assignment exige las cuentas de calibración")
+        elif [int(a["qubit"]) for a in assignment] != qubits:
+            errors.append("readout_mitigation/assignment: una matriz por qubit, en su orden")
+    return errors
 
 
 def _cost_invariants(data: Mapping[str, Any]) -> list[str]:
@@ -183,7 +248,9 @@ def _cost_invariants(data: Mapping[str, Any]) -> list[str]:
         return []
     errors: list[str] = []
     circuits, shots = int(cost["circuits"]), int(cost["shots"])
-    if circuits != len(data["circuits"]) or shots != int(data["execution"]["shots"]):
+    readout = _readout(data)
+    pubs = len(data["circuits"]) + (len(readout["circuits"]) if readout else 0)
+    if circuits != pubs or shots != int(data["execution"]["shots"]):
         errors.append("cost_estimate no corresponde a los circuitos y shots del registro")
     if int(cost["executions"]) != circuits * shots:
         errors.append("cost_estimate/executions debe ser circuits · shots")
