@@ -82,13 +82,13 @@ flowchart LR
     Q11 --> I63["#63 Nota Bitcoin"]
 ```
 
-[#88](https://github.com/clevervi/Umbral/issues/88) requiere una acción del propietario: crear el Environment `ibm-quantum-open` con sus secretos y lanzar `qpu.yml` ([activación](../operations/qpu-activation.md)).
+[#88](https://github.com/clevervi/Umbral/issues/88) se completó el 2026-12-10: la persona propietaria activó la credencial ([activación](../operations/qpu-activation.md)) y lanzó el primer Bell, con evidencia `hardware_measured` ([ejecuciones en QPU](../research/hardware-runs.md)).
 
 El camino crítico anterior (optimización de simuladores: #37 → #48 → #49 → #52 → #57 → #64) sigue siendo válido pero con prioridad menor.
 
 ## 3. Siguiente tarea ejecutable
 
-**[#88 — Primera ejecución física autorizada](https://github.com/clevervi/Umbral/issues/88)**, en cuanto el propietario configure la credencial. Mientras tanto, sin dependencias abiertas: [#38](https://github.com/clevervi/Umbral/issues/38) (aritmética modular, base de la progresión criptográfica), [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
+**[#38 — Aritmética modular](https://github.com/clevervi/Umbral/issues/38)**, base de la progresión criptográfica: desbloquea [#39](https://github.com/clevervi/Umbral/issues/39) (QPE y Shor pequeño), y con ella [#89](https://github.com/clevervi/Umbral/issues/89) (QFT/QPE en QPU) y [#90](https://github.com/clevervi/Umbral/issues/90) (logaritmo discreto sintético). También sin dependencias abiertas: [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
 
 ## 4. Issues por milestone
 

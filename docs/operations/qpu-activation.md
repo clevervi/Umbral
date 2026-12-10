@@ -14,12 +14,14 @@ Pasos según la documentación de IBM consultada el 2026-12-10 ([configurar la c
 4. En la página **Instances**, pasa el cursor sobre el CRN de la instancia y cópialo con el icono de copiar. Tiene la forma `crn:v1:bluemix:public:quantum-computing:us-east:a/…::`.
 5. En el panel principal (Home), crea una API key y cópiala a un lugar seguro.
 
+**Cuenta de prueba de IBM Cloud.** Una cuenta nueva puede empezar como cuenta de prueba (el panel avisa de cuándo caduca). Según IBM, con ella se puede usar Open Plan 30 días sin datos de facturación. Al terminar la prueba, IBM pide esos datos para mantener la cuenta y no cobra mientras solo se use una instancia Open ([soporte](https://quantum.cloud.ibm.com/docs/en/guides/support), [salir de Open Plan](https://quantum.cloud.ibm.com/docs/en/guides/upgrade-from-open)). Ese cambio afecta al tipo de cuenta de IBM Cloud, no al plan de la instancia: la barrera sigue exigiendo `plan == open` y `pricing_type == free`, que el SDK lee del catálogo del plan y no del tipo de cuenta.
+
 ## 2. En GitHub: Environment protegido
 
 Referencias: [gestionar entornos](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments), [referencia de despliegues y entornos](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments).
 
 1. **Settings → Environments → New environment**, con el nombre exacto `ibm-quantum-open`.
-2. **Required reviewers**: añádete. Si eres la única persona revisora, deja desactivado *Prevent self-review*; si no, nadie podría aprobar la ejecución.
+2. **Required reviewers**: añádete y pulsa *Save protection rules*. Si eres la única persona revisora, deja desactivado *Prevent self-review*; si no, nadie podría aprobar la ejecución. Comprueba que el primer run se detiene a esperar tu aprobación: si arranca sin pedirla, el revisor no está guardado.
 3. **Deployment branches and tags**: *Selected branches and tags* con la regla `main`.
 4. **Environment secrets** (no secretos del repositorio):
    - `IBM_QUANTUM_API_KEY`: la API key del paso 1.5.
@@ -34,7 +36,8 @@ Todo desde **Actions → qpu → Run workflow**, rama `main`. Cada ejecución pi
 1. **Comprobar la cuenta** (no envía nada): `action = check-account`. El resumen del run debe mostrar plan `open` (`free`), región `us-east`, la cuota restante y los backends físicos con su cola.
 2. **Enviar el primer experimento**: `action = submit`, `experiment = bell`, `shots = 1024`, `confirm = EJECUTAR EN QPU`. El resumen muestra el ID del job en cuanto IBM lo acepta, y el artefacto `qpu-submitted-<run>` guarda el registro antes de esperar. Después el workflow espera hasta 40 minutos.
 3. **Si la cola tarda más**: el run termina en verde con el job `queued` o `running`. Lanza `action = recover` con ese `job_id` cuando quieras recogerlo.
-4. **Resultado**: el artefacto `qpu-run-<run>` contiene el registro `hardware-run-<run_id>.json` (`hardware_run.v1`) y su informe `.md`. La evidencia es `hardware_measured` solo si se cumplen las 7 comprobaciones de procedencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). Con eso se cierra [#88](https://github.com/clevervi/Umbral/issues/88).
+4. **Resultado**: el artefacto `qpu-run-<run>` contiene el registro `hardware-run-<run_id>.json` (`hardware_run.v1`) y su informe `.md`. La evidencia es `hardware_measured` solo si se cumplen las 7 comprobaciones de procedencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)).
+5. **Publicación**: el registro se copia a [`docs/research/hardware-runs/`](../research/hardware-runs/) y se añade su fila a [ejecuciones en QPU](../research/hardware-runs.md), con enlace al run. `tests/hardware/test_published_runs.py` comprueba que cada registro es válido, que su validación se recalcula igual desde las cuentas y que el informe lo cita. La primera ejecución ([#88](https://github.com/clevervi/Umbral/issues/88)) se publicó así el 2026-12-10.
 
 Los artefactos se conservan 30 días. El registro nunca contiene la API key ni el CRN: la instancia aparece como huella SHA-256 de 16 caracteres.
 
