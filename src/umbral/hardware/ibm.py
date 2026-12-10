@@ -61,6 +61,7 @@ from umbral.hardware.credentials import IBMCredentials, fingerprint, parse_crn, 
 from umbral.hardware.limits import (
     ALLOWED_PLANS,
     ALLOWED_PRICING_TYPES,
+    MAX_JOB_TAGS,
     REQUIRED_REGION,
     check_quota,
 )
@@ -505,6 +506,10 @@ class IBMQuantumProvider:
         batch = tuple(compiled)
         if not batch:
             raise ProviderError(self.name, "el job no tiene circuitos")
+        if len(tags) > MAX_JOB_TAGS:
+            raise ProviderError(
+                self.name, f"{len(tags)} etiquetas superan el máximo de {MAX_JOB_TAGS} por job"
+            )
         if len(batch) > limits.max_circuits:
             raise PlanNotAllowedError(
                 self.name,

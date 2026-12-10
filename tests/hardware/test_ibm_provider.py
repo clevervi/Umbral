@@ -25,7 +25,7 @@ from umbral.engines.conformance import bell
 from umbral.engines.ir import Circuit, CircuitBuilder
 from umbral.hardware.credentials import fingerprint
 from umbral.hardware.ibm import NOT_CONFIGURED_MESSAGE, IBMQuantumProvider
-from umbral.hardware.limits import execution_limits
+from umbral.hardware.limits import MAX_JOB_TAGS, execution_limits
 
 API_KEY = "fake-api-key-0123456789abcdef"
 CRN = "crn:v1:bluemix:public:quantum-computing:us-east:a/acc0123:inst-4567-89ab::"
@@ -372,6 +372,17 @@ def test_submit_rejects_empty_and_oversized_batches(ibm_env: dict[str, str], fak
     with pytest.raises(PlanNotAllowedError, match="3 circuitos superan el límite de 2"):
         provider.submit([compiled] * 3, limits, [])
     assert fake_sdk.samplers == []
+
+
+def test_submit_refuses_more_tags_than_ibm_accepts(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    tags = [f"umbral-t{i}-x" for i in range(MAX_JOB_TAGS)]
+    provider.submit([compiled], execution_limits(), tags)  # 8: el máximo de IBM, se admite
+    with pytest.raises(ProviderError, match="9 etiquetas superan el máximo de 8 por job"):
+        provider.submit([compiled], execution_limits(), [*tags, "umbral-t8-x"])
+    assert len(fake_sdk.samplers) == 1  # el segundo job no llegó a crearse
 
 
 def test_submit_rejects_batches_across_backends(ibm_env: dict[str, str], fake_sdk: Any) -> None:
