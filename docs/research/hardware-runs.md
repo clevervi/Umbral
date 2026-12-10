@@ -8,7 +8,7 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 
 ## Cómo se obtienen
 
-- Las lanza a mano la persona propietaria con [`qpu.yml`](../../.github/workflows/qpu.yml), siguiendo la [guía de activación](../operations/qpu-activation.md). Claude no lanza trabajos de QPU.
+- Las lanza a mano la persona propietaria con [`qpu.yml`](../../.github/workflows/qpu.yml), siguiendo la [guía de activación](../operations/qpu-activation.md). Ningún proceso automático lanza trabajos de QPU.
 - Proveedor: IBM Quantum, instancia Open Plan gratuita en `us-east`. La barrera económica se verifica antes de cada envío.
 - Lista cerrada de experimentos ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)), 256–1024 shots por circuito, hasta 24 circuitos por job y un tope de 30 s de QPU por job.
 - Sin mitigación de errores, twirling ni desacoplamiento dinámico: son cuentas en bruto.
