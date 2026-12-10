@@ -14,6 +14,7 @@ Las decisiones arquitectónicas se registran como `UMBRAL-NNNN-titulo-corto.md` 
 | [UMBRAL-0008](UMBRAL-0008-alcance-cientifico-y-etica.md) | Alcance científico y límites éticos | Aceptada |
 | [UMBRAL-0009](UMBRAL-0009-licencia.md) | Licencia Apache-2.0 | Propuesta (requiere confirmación del propietario) |
 | [UMBRAL-0010](UMBRAL-0010-version-de-python-y-extras.md) | Versiones de Python soportadas y estrategia de extras | Aceptada |
+| [UMBRAL-0011](UMBRAL-0011-ir-de-circuitos.md) | IR de circuitos propia y mínima, con OpenQASM 2/3 para interoperar | Aceptada |
 
 ## Plantilla
 

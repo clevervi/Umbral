@@ -8,7 +8,8 @@ license-files = ["LICENSE"]
 # UMBRAL-0010: Python 3.12 a 3.14, verificado con la matriz de instalación (#12).
 requires-python = ">=3.12"
 # Core: solo stdlib, jsonschema y psutil (ARCHITECTURE §2).
-dependencies = ["jsonschema>=4.26.0"]
+# NumPy solo fuera de umbral.core (IR, unitarios, motor de referencia #30).
+dependencies = ["jsonschema>=4.26.0", "numpy>=2.5"]
 classifiers = [
     "Development Status :: 1 - Planning",
     "Intended Audience :: Science/Research",

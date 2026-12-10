@@ -69,7 +69,7 @@ flowchart TB
 | Paquete | Responsabilidad | Puede importar |
 |---|---|---|
 | `umbral.core` | Contratos, registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema`, `psutil` |
-| `umbral.engines` | IR, adaptadores, detección de capacidades, selección de backend | `core`, NumPy; cada motor solo dentro de su adaptador y con import perezoso |
+| `umbral.engines` | IR ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)), OpenQASM, adaptadores, detección de capacidades, selección de backend | `core`, NumPy; cada motor solo dentro de su adaptador y con import perezoso |
 | `umbral.research` | Definición de experimentos y su validación matemática | `core`, `engines.ir` (nunca un motor concreto) |
 | `umbral.benchmarking` | Medición, estadística, comparación, historial | `core`, `engines` (vía registro) |
 | `umbral.optimization` | Espacios de búsqueda, buscadores, base de conocimiento | `core`, `benchmarking` |
@@ -100,7 +100,7 @@ Invariantes que todo adaptador y experimento debe respetar:
 - `Result` se serializa a [`result.v1.schema.json`](../../src/umbral/core/schemas/result.v1.schema.json) (JSON Schema 2020-12) con `umbral.core.validation` ([#24](https://github.com/clevervi/Umbral/issues/24)): todo resultado persistido se valida antes de escribirse, el JSON es canónico (claves ordenadas) y rechaza `NaN` e infinitos. Las invariantes entre campos que el esquema no expresa se comprueban al construir `Result`.
 - `Result` guarda métricas **por repetición** y un resumen; hay una semilla por repetición; solo un resultado `theoretical` puede omitir el motor.
 
-Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en lugar de `TypedDict`; `Result` separa métricas por repetición (`metrics`) y `summary`, y `repetitions` se deriva de ellas. La IR (`Circuit`, [#29](https://github.com/clevervi/Umbral/issues/29)), el árbol de semillas ([#25](https://github.com/clevervi/Umbral/issues/25)) y el entorno ([#26](https://github.com/clevervi/Umbral/issues/26)) se refinan sin cambiar estas firmas.
+Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en lugar de `TypedDict`; `Result` separa métricas por repetición (`metrics`) y `summary`, y `repetitions` se deriva de ellas. La IR concreta está en `umbral.engines.ir` ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)); el árbol de semillas ([#25](https://github.com/clevervi/Umbral/issues/25)) y el entorno ([#26](https://github.com/clevervi/Umbral/issues/26)) se refinan sin cambiar estas firmas.
 
 ## 4. Flujo de datos de una ejecución
 

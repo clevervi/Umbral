@@ -1566,6 +1566,7 @@ version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "jsonschema" },
+    { name = "numpy" },
 ]
 
 [package.optional-dependencies]
@@ -1599,6 +1600,7 @@ requires-dist = [
     { name = "cirq-core", marker = "extra == 'qsim'", specifier = ">=1.7.0" },
     { name = "cotengra", marker = "extra == 'tn'", specifier = ">=0.8.4" },
     { name = "jsonschema", specifier = ">=4.26.0" },
+    { name = "numpy", specifier = ">=2.5" },
     { name = "qiskit", marker = "extra == 'aer'", specifier = ">=2.6.3" },
     { name = "qiskit-aer", marker = "extra == 'aer'", specifier = ">=0.18.4" },
     { name = "qsimcirq", marker = "extra == 'qsim'", specifier = ">=0.22.1" },
