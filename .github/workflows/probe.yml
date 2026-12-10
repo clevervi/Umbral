@@ -1,0 +1,53 @@
+# Sonda de entorno del runner (#11). Manual: no se programa por cron.
+# Mide CPU, RAM, disco, flags SIMD y un indicador de variabilidad en tiempo de ejecución
+# y sube el JSON como artefacto. Solo stdlib: no instala el paquete ni dependencias.
+name: probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      include-arm:
+        description: "Incluir también ubuntu-24.04-arm (gratuito en repos públicos)"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Sonda (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    # El runner ARM es opcional: su fallo o indisponibilidad no invalida la sonda x86.
+    continue-on-error: ${{ matrix.runner != 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        exclude:
+          - runner: ${{ !inputs.include-arm && 'ubuntu-24.04-arm' || 'none' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ejecutar sonda
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+        run: |
+          python3 scripts/probe_runner.py \
+            --output "probe-${RUNNER_LABEL}.json" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ matrix.runner }}-${{ github.run_id }}
+          path: probe-${{ matrix.runner }}.json
+          retention-days: 14
+          if-no-files-found: error

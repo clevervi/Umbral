@@ -51,7 +51,7 @@ Decisión en [#16](https://github.com/clevervi/Umbral/issues/16). FN-DSA (FIPS 2
 
 | Aspecto | Dato (fuente oficial) | Implicación para UMBRAL |
 |---|---|---|
-| Runner `ubuntu-latest` en repos públicos | 4 vCPU, 16 GB RAM, 14 GB SSD ([GitHub Docs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)) | Diseño para ≤ 16 GB pero **detección en tiempo de ejecución** ([#11](https://github.com/clevervi/Umbral/issues/11)) |
+| Runner `ubuntu-latest` en repos públicos | 4 vCPU, 16 GB RAM, 14 GB SSD ([GitHub Docs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)) | Diseño para ≤ 16 GB pero **detección en tiempo de ejecución** ([#11](https://github.com/clevervi/Umbral/issues/11), datos en [runner-probe](runner-probe.md)) |
 | Coste | Uso de runners estándar en repos públicos gratuito; confirmado tras el cambio de precios del 2026-01-01 ([changelog](https://github.blog/changelog/2026-01-01-reduced-pricing-for-github-hosted-runners-usage/)) | Coste cero mientras el repo sea público y se usen runners estándar. **Larger runners son de pago: prohibidos** |
 | GPU | Los runners estándar no incluyen GPU NVIDIA; los runners con GPU son *larger runners* de pago | Ningún workflow exige GPU |
 | Tiempo máximo de job | 6 h en runners alojados ([límites](https://docs.github.com/en/actions/reference/limits)) | `timeout-minutes` muy por debajo (≤ 180) |

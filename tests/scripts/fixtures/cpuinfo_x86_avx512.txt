@@ -1,0 +1,11 @@
+processor	: 0
+vendor_id	: GenuineIntel
+model name	: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+flags		: fpu sse sse2 avx fma avx2 avx512f avx512dq avx512cd avx512bw avx512vl
+power management:
+
+processor	: 1
+vendor_id	: GenuineIntel
+model name	: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+flags		: fpu sse sse2 avx fma avx2 avx512f avx512dq avx512cd avx512bw avx512vl
+power management:
