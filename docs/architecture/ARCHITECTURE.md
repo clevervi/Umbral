@@ -102,6 +102,12 @@ Invariantes que todo adaptador y experimento debe respetar:
 
 Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en lugar de `TypedDict`; `Result` separa métricas por repetición (`metrics`) y `summary`, y `repetitions` se deriva de ellas. La IR concreta está en `umbral.engines.ir` ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)); el árbol de semillas ([#25](https://github.com/clevervi/Umbral/issues/25)) y el entorno ([#26](https://github.com/clevervi/Umbral/issues/26)) se refinan sin cambiar estas firmas.
 
+### Adaptadores y registro de motores
+
+[`umbral.engines.base`](../../src/umbral/engines/base.py) ([#30](https://github.com/clevervi/Umbral/issues/30)) implementa `EngineAdapter` con el flujo común: `BaseAdapter.run` comprueba disponibilidad, método, precisión y memoria (`estimate`, con un presupuesto del 80 % de la memoria disponible o un límite explícito) **antes** de llamar a `_execute`. Los fallos son subclases de `EngineError` (`EngineUnavailableError`, `UnsupportedCircuitError`, `CapacityExceededError`) con el nombre del motor en el mensaje. `EngineRegistry` guarda cada adaptador como `"modulo:Clase"` más los módulos que requiere, y comprueba la disponibilidad con `importlib.util.find_spec` sin importar nada: un extra que falta se reporta como no disponible.
+
+El motor de referencia [`umbral.engines.reference`](../../src/umbral/engines/reference.py) es un statevector NumPy (complex64 o complex128) sin extras, pensado como oráculo de corrección hasta ~20 qubits (límite duro 24). Admite resets iniciales y medidas terminales; sin medidas devuelve cadenas sobre los qubits y con medidas sobre los bits clásicos.
+
 ## 4. Flujo de datos de una ejecución
 
 ```mermaid
@@ -205,5 +211,5 @@ Los eventos generados con `GITHUB_TOKEN` **no** crean nuevas ejecuciones de work
 
 ## 8. Cómo extender
 
-- **Nuevo motor:** adaptador en `umbral/engines/<motor>.py`, extra en `pyproject.toml`, declarar capacidades, pasar la suite de conformidad ([#31](https://github.com/clevervi/Umbral/issues/31)), registro de decisión si introduce una dependencia pesada.
+- **Nuevo motor:** adaptador en `umbral/engines/<motor>.py` que hereda de `BaseAdapter` y se añade a `default_registry()` con sus `requires`, extra en `pyproject.toml`, declarar capacidades, pasar la suite de conformidad ([#31](https://github.com/clevervi/Umbral/issues/31)), registro de decisión si introduce una dependencia pesada.
 - **Nuevo experimento:** clase en `umbral/research/`, TOML en `experiments/`, `validate()` con criterio matemático explícito y tests de corrección.
