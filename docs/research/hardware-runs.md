@@ -1,17 +1,17 @@
 # Ejecuciones en QPU física
 
-Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07) y [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), M10. Estado: **2 ejecuciones `hardware_measured` publicadas** (2026-12-10).
+Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14) y [#101](https://github.com/clevervi/Umbral/issues/101) (Q17), M10. Estado: **3 ejecuciones `hardware_measured` publicadas** (2026-12-10), una de ellas con mitigación de lectura M3.
 
-Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Cada fila enlaza el run de GitHub Actions que la produjo y su registro `hardware_run`, que se guarda en [`hardware-runs/`](hardware-runs/) porque los artefactos de Actions caducan a los 30 días. Cada cifra lleva su clase de evidencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): `hardware_measured` para lo medido en la QPU, `simulated` para la referencia ideal y `estimated` para las interpretaciones.
+Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Cada fila enlaza el run de GitHub Actions que la produjo y su registro `hardware_run`, que se guarda en [`hardware-runs/`](hardware-runs/) porque los artefactos de Actions caducan a los 30 días. Cada cifra lleva su clase de evidencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): `hardware_measured` para lo medido en la QPU, `hardware_mitigated` para las cifras corregidas con M3 (siempre junto a las brutas), `simulated` para la referencia ideal y `estimated` para las estimaciones previas al envío y las interpretaciones.
 
-[`tests/hardware/test_published_runs.py`](../../tests/hardware/test_published_runs.py) comprueba en CI que cada registro publicado es válido y canónico, que no contiene el CRN de la instancia, que la evidencia `hardware_measured` tiene las 7 comprobaciones de procedencia, que la referencia y la validación de cada circuito se recalculan igual desde las cuentas y que este documento lo cita.
+[`tests/hardware/test_published_runs.py`](../../tests/hardware/test_published_runs.py) comprueba en CI que cada registro publicado es válido y canónico, que no contiene el CRN de la instancia, que la evidencia `hardware_measured` tiene las 7 comprobaciones de procedencia, que la referencia y la validación de cada circuito se recalculan igual desde las cuentas, que las matrices de lectura y las cuasiprobabilidades M3 se recalculan igual desde las cuentas de calibración del mismo job y que este documento lo cita.
 
 ## Cómo se obtienen
 
 - Las lanza a mano la persona propietaria con [`qpu.yml`](../../.github/workflows/qpu.yml), siguiendo la [guía de activación](../operations/qpu-activation.md). Ningún proceso automático lanza trabajos de QPU.
 - Proveedor: IBM Quantum, instancia Open Plan gratuita en `us-east`. La barrera económica se verifica antes de cada envío.
 - Lista cerrada de experimentos ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)), 256–1024 shots por circuito, hasta 24 circuitos por job y un tope de 30 s de QPU por job.
-- Sin mitigación de errores, twirling ni desacoplamiento dinámico: son cuentas en bruto.
+- Sin twirling ni desacoplamiento dinámico. La validación usa siempre las cuentas en bruto. La mitigación de lectura M3 es opcional desde la ejecución 3 y sus cifras van aparte, junto a las brutas.
 - La persona propietaria lanzó el primer `check-account` y la ejecución 1 antes de activar el revisor obligatorio del Environment `ibm-quantum-open`. Desde entonces, cada ejecución necesita su aprobación: la ejecución 2 la pidió y la obtuvo.
 
 ## Registro de ejecuciones
@@ -20,8 +20,9 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 |---|---|---|---|---|---:|---:|---|---:|---|---|
 | 2026-12-10 15:44 | [48583966097](https://github.com/clevervi/Umbral/actions/runs/48583966097) | `bell` (`ghz.v1`, n = 2) | `ibm_marrakesh` | `dcdchjvamn1s73apu580` | 1024 | 2 s | 0,970 [0,957, 0,979] | 0,045 | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a260a0-5003-7dfa-81cf-2a4f2cc655e2.json) |
 | 2026-12-10 16:55 | [48598362700](https://github.com/clevervi/Umbral/actions/runs/48598362700) | `ghz_sizes` (`ghz.v1`, n = 2, 3 y 5 en un job) | `ibm_kingston` | `dcddist97ukc738r0um0` | 1024 por circuito | 3 s | 0,971 / 0,967 / 0,946 | 0,032 / 0,033 / 0,054 | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a260e1-4d54-77a2-862f-5eee43a0434e.json) |
+| 2026-12-10 18:41 | [48617701703](https://github.com/clevervi/Umbral/actions/runs/48617701703) | `ghz_sizes` con M3 (n = 2, 3 y 5 + 8 circuitos de calibración en un job) | `ibm_marrakesh` | `dcdf4qlorb1c738sc7k0` | 1024 por circuito | 5 s (estimado 5,94 s) | 0,967 / 0,956 / 0,923 | 0,046 / 0,044 / 0,077 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a26142-d8f5-7737-aa9b-726438f8f0e6.json) |
 
-Antes de esa ejecución, el run [48580106717](https://github.com/clevervi/Umbral/actions/runs/48580106717) (`check-account`, sin enviar ningún job) verificó la cuenta: plan `open` (`free`), región `us-east` y 600 s de cuota.
+Antes de la ejecución 1, el run [48580106717](https://github.com/clevervi/Umbral/actions/runs/48580106717) (`check-account`, sin enviar ningún job) verificó la cuenta: plan `open` (`free`), región `us-east` y 600 s de cuota. Antes de la ejecución 3, el run [48614930718](https://github.com/clevervi/Umbral/actions/runs/48614930718) intentó el mismo envío y la API de IBM lo rechazó al crear el job: llevaba 9 etiquetas y el máximo es 8 (error 1204). No se creó ningún job ni se gastó cuota, y lo corrigió el [PR 110](https://github.com/clevervi/Umbral/pull/110).
 
 ## Ejecución 1: Bell en `ibm_marrakesh`
 
@@ -154,4 +155,86 @@ Errores de la puerta `cz`: 0,461 % (0–1), 0,092 % (1–2), 0,103 % (2–3) y 0
 - Los tres circuitos comparten qubits físicos, calibración y ventana de ejecución: sus resultados no son independientes entre sí.
 - Son cuentas en bruto, sin mitigación de errores.
 - Mide poblaciones, no entrelazamiento.
+- Usa 5 qubits de 156 y profundidad 20 como máximo. No dice nada sobre la viabilidad de algoritmos criptográficos de tamaño real ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)).
+
+## Ejecución 3: GHZ de 2, 3 y 5 qubits con mitigación de lectura M3 en `ibm_marrakesh`
+
+Registro [`hardware-run-01a26142-d8f5-7737-aa9b-726438f8f0e6.json`](hardware-runs/hardware-run-01a26142-d8f5-7737-aa9b-726438f8f0e6.json) (`hardware_run.v2`, `run_id` `01a26142-d8f5-7737-aa9b-726438f8f0e6`). Es la primera ejecución con la estimación de coste antes del envío ([#98](https://github.com/clevervi/Umbral/issues/98)) y con mitigación de lectura M3 calibrada en el mismo job ([#101](https://github.com/clevervi/Umbral/issues/101)). Los 3 circuitos del experimento y los 8 de calibración viajaron como 11 PUB de un solo `Sampler.run`: la calibración no añadió jobs.
+
+### Ejecución
+
+| Campo | Valor |
+|---|---|
+| Procesador | `ibm_marrakesh`, Heron r2, 156 qubits, versión 1.0.21 |
+| Job | `dcdf4qlorb1c738sc7k0`, estado del proveedor `DONE` |
+| Tiempos de IBM (UTC) | creado 18:41:46.96, en ejecución 18:41:48.21, terminado 18:41:55.43 |
+| Circuitos | `bell`, `ghz3` y `ghz5`, como en la ejecución 2, más 8 circuitos de calibración balanceada (`m3_cal_0` a `m3_cal_7`) sobre los qubits [0, 1, 2, 3, 4] |
+| Layout | Inicial compartido [0, 1, 2, 3, 4], sin enrutado. Los circuitos de calibración se compilaron con ese mismo layout |
+| Opciones | Sampler en modo job, 1024 shots por PUB, `max_execution_time` 30 s para el job completo, nivel de optimización 1, sin twirling ni desacoplamiento dinámico |
+| Etiquetas | 8, el máximo de IBM, con las opciones `prefix` y `m3` en una sola etiqueta |
+| Software | umbral 0.1.0.dev0 (commit `adf7e12`), adaptador `ibm.v2`, qiskit 2.6.3, qiskit-ibm-runtime 0.52.1, Python 3.12.16 |
+
+### Resultados y validación (cuentas en bruto)
+
+Mismo criterio que las ejecuciones anteriores: P(0…0 o 1…1) con intervalo de Wilson al 95 %, **pass** si el límite inferior supera 0,5. La validación y el veredicto usan solo las cuentas en bruto.
+
+| Circuito | Qubits | Puertas transpiladas | Profundidad | 0…0 / 1…1 | P(ideal) — `hardware_measured` | IC 95 % (Wilson) | TVD | Fidelidad de Hellinger | Veredicto |
+|---|---:|---|---:|---|---:|---|---:|---:|---|
+| `bell` | 2 | 1 `cz`, 3 `sx`, 6 `rz` | 8 | 525 / 465 | 990/1024 = 0,9668 | [0,9540, 0,9761] | 0,0459 | 0,9659 | **pass** |
+| `ghz3` | 3 | 2 `cz`, 5 `sx`, 10 `rz` | 12 | 485 / 494 | 979/1024 = 0,9561 | [0,9417, 0,9670] | 0,0439 | 0,9560 | **pass** |
+| `ghz5` | 5 | 4 `cz`, 9 `sx`, 18 `rz` | 20 | 497 / 448 | 945/1024 = 0,9229 | [0,9049, 0,9377] | 0,0771 | 0,9222 | **pass** |
+
+### Mitigación de lectura M3
+
+Cifras corregidas con las matrices de asignación medidas en este mismo job. Son cuasiprobabilidades: suman 1 y pueden ser negativas o superar 1. No tienen intervalo de confianza, y su dispersión estadística es mayor que la de las brutas en un factor √‖W⁻¹‖₁² de 1,09, 1,11 y 1,19.
+
+| Circuito | P(ideal) bruta — `hardware_measured` | P(ideal) mitigada — `hardware_mitigated` | TVD bruta | TVD mitigada | Distancia de Hamming | ‖W⁻¹‖₁² |
+|---|---:|---:|---:|---:|---:|---:|
+| `bell` | 0,9668 | 1,0013 | 0,0459 | 0,0297 | 2 | 1,19 |
+| `ghz3` | 0,9561 | 0,9969 | 0,0439 | 0,0219 | 3 | 1,24 |
+| `ghz5` | 0,9229 | 0,9860 | 0,0771 | 0,0359 | 3 | 1,41 |
+
+Calibración de lectura medida en el job (8 circuitos de 1024 shots, cada qubit preparado en 0 y en 1 en la mitad de ellos), comparada con la que IBM publicaba para esos qubits:
+
+| Qubit físico | P(0\|0) — `hardware_measured` | P(1\|1) — `hardware_measured` | Error medio en el job | Error de lectura según IBM |
+|---:|---:|---:|---:|---:|
+| 0 | 0,9980 | 0,9841 | 0,89 % | 1,46 % |
+| 1 | 0,9731 | 0,9744 | 2,62 % | 1,73 % |
+| 2 | 0,9985 | 0,9895 | 0,60 % | 0,46 % |
+| 3 | 0,9941 | 0,9927 | 0,66 % | 0,46 % |
+| 4 | 0,9814 | 0,9729 | 2,28 % | 3,71 % |
+
+### Calibración de los qubits usados
+
+Datos de `job.properties()`, con última actualización a las 17:39:47 UTC, 1 h 2 min antes del job.
+
+| Qubit físico | T1 | T2 | Error de lectura |
+|---:|---:|---:|---:|
+| 0 | 165 µs | 30,6 µs | 1,46 % |
+| 1 | 211 µs | 169 µs | 1,73 % |
+| 2 | 199 µs | 266 µs | 0,46 % |
+| 3 | 320 µs | 198 µs | 0,46 % |
+| 4 | 138 µs | 120 µs | 3,71 % |
+
+Errores de la puerta `cz`: 0,246 % (0–1), 0,144 % (1–2), 0,206 % (2–3) y 0,224 % (3–4).
+
+### Uso de la cuota de Open Plan
+
+- Antes del envío, UMBRAL estimó 5,94 s (`estimated`) con la fórmula de IBM: 2 s + 350 µs × 11 PUB × 1024 shots. IBM facturó **5 s**. Sin M3, el mismo experimento se estima en 3,08 s.
+- Al verificar la cuenta, antes de enviar, IBM informaba 595 s restantes: confirma los 2 s y 3 s de las ejecuciones 1 y 2. Después de este job lo esperable son unos 590 s; el próximo `check-account` mostrará la cifra real.
+
+### Interpretación (`estimated`)
+
+- **Estimación frente a facturación.** En las tres ejecuciones, lo facturado (2 s, 3 s y 5 s) es un número entero de segundos y nunca supera la estimación (2,36 s, 3,08 s y 5,94 s). La fórmula funciona como cota conservadora para la barrera de coste. Las tres cifras coinciden con la estimación truncada al segundo, pero tres jobs no bastan para afirmar cómo redondea IBM.
+- **Coste de la mitigación.** Los 8 circuitos de calibración subieron la estimación de 3,08 s a 5,94 s. Lo facturado pasó de 3 s (ejecución 2, en `ibm_kingston`) a 5 s, aunque son procesadores distintos.
+- **Efecto de M3.** La mitigación lleva P(ideal) a 1,001, 0,997 y 0,986 y reduce la TVD a menos de la mitad en `ghz3` y `ghz5`. Lo que queda fuera de 0…0 y 1…1 tras mitigar (−0,1 %, 0,3 % y 1,4 %) es del mismo orden que la suma de los errores de `cz` publicados para esos qubits (0,25 %, 0,39 % y 0,82 %). Encaja con que M3 corrige la lectura pero no las puertas, aunque no es una descomposición medida del error.
+- **Calibración en el job frente a la publicada.** El error de lectura medido en el job difiere hasta 1,4 puntos del que IBM publicaba una hora antes (qubit 4: 2,28 % frente a 3,71 %; qubit 1: 2,62 % frente a 1,73 %). Esto justifica calibrar dentro del mismo job. Además, los valores publicados para los qubits 0 y 1 son idénticos a los de la ejecución 1, aunque su `last_update` cambió.
+- **Repetición del Bell en el mismo procesador.** El Bell bruto dio 0,967 sobre los qubits [0, 1] de `ibm_marrakesh`, y 0,970 en la ejecución 1 con los mismos qubits. Los intervalos se solapan.
+
+### Limitaciones
+
+- Es una sola ejecución en un procesador concreto con la calibración de ese momento.
+- Los 11 PUB comparten qubits físicos, calibración y ventana de ejecución: sus resultados no son independientes entre sí, y la calibración M3 corrige con datos del mismo job.
+- M3 supone errores de lectura independientes por qubit y corrige solo la lectura. Las cifras mitigadas no tienen intervalo de confianza y no sustituyen a las brutas, que son las que deciden el veredicto.
+- Mide poblaciones, no entrelazamiento: la certificación por oscilaciones de paridad es [#104](https://github.com/clevervi/Umbral/issues/104).
 - Usa 5 qubits de 156 y profundidad 20 como máximo. No dice nada sobre la viabilidad de algoritmos criptográficos de tamaño real ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)).

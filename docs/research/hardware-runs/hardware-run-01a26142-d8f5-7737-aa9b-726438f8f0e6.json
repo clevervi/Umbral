@@ -1,0 +1,554 @@
+{
+  "analysis": null,
+  "backend": {
+    "name": "ibm_marrakesh",
+    "num_qubits": 156,
+    "processor_type": "Heron r2",
+    "simulator": false,
+    "version": "1.0.21"
+  },
+  "calibration": {
+    "last_update": "2026-12-10 17:39:47+00:00",
+    "qubits": {
+      "0": {
+        "readout_error": 0.0146484375,
+        "t1_s": 0.00016502722033400036,
+        "t2_s": 3.062583449710441e-05
+      },
+      "1": {
+        "readout_error": 0.017333984375,
+        "t1_s": 0.00021073505833935438,
+        "t2_s": 0.00016912106513570122
+      },
+      "2": {
+        "readout_error": 0.004638671875,
+        "t1_s": 0.0001990650650775185,
+        "t2_s": 0.0002655639198948434
+      },
+      "3": {
+        "readout_error": 0.004638671875,
+        "t1_s": 0.0003200747734301105,
+        "t2_s": 0.00019829362533688933
+      },
+      "4": {
+        "readout_error": 0.037109375,
+        "t1_s": 0.00013789685890774845,
+        "t2_s": 0.00012041772234090818
+      }
+    },
+    "source": "job.properties()",
+    "two_qubit_gate_errors": {
+      "cz_0_1": 0.0024590158072907153,
+      "cz_1_0": 0.0024590158072907153,
+      "cz_1_2": 0.0014413589686778638,
+      "cz_2_1": 0.0014413589686778638,
+      "cz_2_3": 0.002055797619283428,
+      "cz_3_2": 0.002055797619283428,
+      "cz_3_4": 0.002235957351414214,
+      "cz_4_3": 0.002235957351414214,
+      "rzz_0_1": 0.0030075351696818853,
+      "rzz_1_0": 0.0030075351696818853,
+      "rzz_1_2": 0.0018041028338950937,
+      "rzz_2_1": 0.0018041028338950937,
+      "rzz_2_3": 0.00419475307270839,
+      "rzz_3_2": 0.00419475307270839,
+      "rzz_3_4": 0.002267393459977729,
+      "rzz_4_3": 0.002267393459977729
+    }
+  },
+  "circuits": [
+    {
+      "depth": 8,
+      "layout": [
+        0,
+        1
+      ],
+      "mitigated": {
+        "distance": 2,
+        "evidence_class": "hardware_mitigated",
+        "method": "m3",
+        "metrics": {
+          "p_ideal": 1.0012985114002115,
+          "tvd": 0.029704200845140437
+        },
+        "mitigation_overhead": 1.1899153039130983,
+        "quasi_probabilities": {
+          "00": 0.5276760533656546,
+          "01": 0.002028147479485869,
+          "10": -0.003326658879697344,
+          "11": 0.47362245803455694
+        }
+      },
+      "name": "bell",
+      "num_clbits": 2,
+      "num_qubits": 2,
+      "ops": {
+        "cz": 1,
+        "measure": 2,
+        "rz": 6,
+        "sx": 3
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nc[0] = measure q[0];\nc[1] = measure q[1];\n",
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00": 0.5,
+          "11": 0.5
+        }
+      },
+      "result": {
+        "counts": {
+          "00": 525,
+          "01": 24,
+          "10": 10,
+          "11": 465
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[2] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nc[0] = measure $0;\nc[1] = measure $1;\n",
+      "validation": {
+        "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+        "metrics": {
+          "hellinger_fidelity": 0.9659082741797052,
+          "p_ideal": 0.966796875,
+          "p_ideal_ci95_high": 0.9761435630906761,
+          "p_ideal_ci95_low": 0.9539609698563387,
+          "shots": 1024.0,
+          "tvd": 0.0458984375,
+          "uniform_baseline": 0.5
+        },
+        "verdict": {
+          "detail": "P(ideal) = 0.967, IC95 [0.954, 0.976] > 0.5",
+          "max_error": 0.0458984375,
+          "status": "pass"
+        }
+      }
+    },
+    {
+      "depth": 12,
+      "layout": [
+        0,
+        1,
+        2
+      ],
+      "mitigated": {
+        "distance": 3,
+        "evidence_class": "hardware_mitigated",
+        "method": "m3",
+        "metrics": {
+          "p_ideal": 0.9968743820473531,
+          "tvd": 0.02187265810508865
+        },
+        "mitigation_overhead": 1.2410247761390774,
+        "quasi_probabilities": {
+          "000": 0.4882986917888275,
+          "001": 0.003159179637536057,
+          "010": -0.0034877016586267275,
+          "011": 0.0019627161383033976,
+          "100": 0.008175072070723533,
+          "101": -0.0051727528245800476,
+          "110": -0.0015108954107093725,
+          "111": 0.5085756902585257
+        }
+      },
+      "name": "ghz3",
+      "num_clbits": 3,
+      "num_qubits": 3,
+      "ops": {
+        "cz": 2,
+        "measure": 3,
+        "rz": 10,
+        "sx": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nbit[3] c;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\n",
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "000": 0.5,
+          "111": 0.5
+        }
+      },
+      "result": {
+        "counts": {
+          "000": 485,
+          "001": 4,
+          "010": 10,
+          "011": 10,
+          "100": 9,
+          "101": 8,
+          "110": 4,
+          "111": 494
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[3] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\ncz $1, $2;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\nc[0] = measure $0;\nc[1] = measure $1;\nc[2] = measure $2;\n",
+      "validation": {
+        "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+        "metrics": {
+          "hellinger_fidelity": 0.9560344874913601,
+          "p_ideal": 0.9560546875,
+          "p_ideal_ci95_high": 0.9669965281213927,
+          "p_ideal_ci95_low": 0.9417039256155445,
+          "shots": 1024.0,
+          "tvd": 0.0439453125,
+          "uniform_baseline": 0.25
+        },
+        "verdict": {
+          "detail": "P(ideal) = 0.956, IC95 [0.942, 0.967] > 0.5",
+          "max_error": 0.0439453125,
+          "status": "pass"
+        }
+      }
+    },
+    {
+      "depth": 20,
+      "layout": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "mitigated": {
+        "distance": 3,
+        "evidence_class": "hardware_mitigated",
+        "method": "m3",
+        "metrics": {
+          "p_ideal": 0.9859773001405101,
+          "tvd": 0.03593270373508621
+        },
+        "mitigation_overhead": 1.4067929791126577,
+        "quasi_probabilities": {
+          "00000": 0.5090354662703339,
+          "00001": -0.003478501816213144,
+          "00011": 0.005999194262049024,
+          "00111": 0.0017394229914225482,
+          "01000": -0.00376536143801595,
+          "01011": 0.000714485674117037,
+          "01111": 0.005813244895826518,
+          "10000": 0.007124039786586229,
+          "10110": 0.0008089323222801751,
+          "10111": -0.003991545266207377,
+          "11000": 0.0018076787424231818,
+          "11001": 0.0009489299760718219,
+          "11011": -0.0007617635684396561,
+          "11100": 0.0019413088139758033,
+          "11101": -0.0003502549646850273,
+          "11110": -0.0005271105517011533,
+          "11111": 0.47694183387017614
+        }
+      },
+      "name": "ghz5",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "cz": 4,
+        "measure": 5,
+        "rz": 18,
+        "sx": 9
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[2], q[3];\ncx q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 0.5,
+          "11111": 0.5
+        }
+      },
+      "result": {
+        "counts": {
+          "00000": 497,
+          "00001": 6,
+          "00011": 6,
+          "00111": 2,
+          "01000": 10,
+          "01011": 1,
+          "01111": 13,
+          "10000": 8,
+          "10110": 1,
+          "10111": 8,
+          "11000": 2,
+          "11001": 1,
+          "11011": 4,
+          "11100": 2,
+          "11101": 3,
+          "11110": 12,
+          "11111": 448
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\ncz $1, $2;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\nrz(pi/2) $3;\nsx $3;\nrz(pi/2) $3;\ncz $2, $3;\nrz(pi/2) $3;\nsx $3;\nrz(pi/2) $3;\nrz(pi/2) $4;\nsx $4;\nrz(pi/2) $4;\ncz $3, $4;\nrz(pi/2) $4;\nsx $4;\nrz(pi/2) $4;\nc[0] = measure $0;\nc[1] = measure $1;\nc[2] = measure $2;\nc[3] = measure $3;\nc[4] = measure $4;\n",
+      "validation": {
+        "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+        "metrics": {
+          "hellinger_fidelity": 0.9222308469705821,
+          "p_ideal": 0.9228515625,
+          "p_ideal_ci95_high": 0.937659845601157,
+          "p_ideal_ci95_low": 0.9048825451228125,
+          "shots": 1024.0,
+          "tvd": 0.0771484375,
+          "uniform_baseline": 0.0625
+        },
+        "verdict": {
+          "detail": "P(ideal) = 0.923, IC95 [0.905, 0.938] > 0.5",
+          "max_error": 0.0771484375,
+          "status": "pass"
+        }
+      }
+    }
+  ],
+  "cost_estimate": {
+    "circuits": 11,
+    "executions": 11264,
+    "method": "ibm-estimate-job-run-time",
+    "overhead_us": 2000000,
+    "per_execution_us": 350,
+    "seconds": 5.9424,
+    "shots": 1024
+  },
+  "evidence": {
+    "checks": {
+      "backend_matches": true,
+      "backend_physical": true,
+      "executed_timestamp": true,
+      "instance_matches": true,
+      "job_done": true,
+      "plan_verified": true,
+      "qpu_usage_positive": true
+    },
+    "class": "hardware_measured"
+  },
+  "execution": {
+    "initial_layout": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "max_circuits": 24,
+    "max_execution_time_s": 30,
+    "max_qubits": 5,
+    "options": {
+      "dynamical_decoupling": false,
+      "mode": "job",
+      "optimization_level": 1,
+      "primitive": "Sampler",
+      "twirling": false
+    },
+    "shots": 1024
+  },
+  "experiment_id": "ghz.v1",
+  "job": {
+    "error": null,
+    "id": "dcdf4qlorb1c738sc7k0",
+    "provider_status": "DONE",
+    "qpu_seconds": 5.0,
+    "tags": [
+      "umbral",
+      "umbral-run-01a26142-d8f5-7737-aa9b-726438f8f0e6",
+      "umbral-exp-ghz_sizes",
+      "umbral-shots-1024",
+      "umbral-backend-ibm_marrakesh",
+      "umbral-init-0.1.2.3.4",
+      "umbral-qubits-0.1.2.3.4",
+      "umbral-opt-prefix.m3"
+    ],
+    "timestamps": {
+      "created": "2026-12-10T18:41:46.958974Z",
+      "finished": "2026-12-10T18:41:55.427885Z",
+      "running": "2026-12-10T18:41:48.213317Z"
+    }
+  },
+  "params": {
+    "n": [
+      2,
+      3,
+      5
+    ]
+  },
+  "provider": {
+    "instance_fingerprint": "d8d546ce729d57e5",
+    "name": "ibm_quantum",
+    "plan": "open",
+    "pricing_type": "free",
+    "region": "us-east",
+    "usage_limit_seconds": 600.0,
+    "usage_remaining_seconds": 595.0
+  },
+  "readout_mitigation": {
+    "assignment": [
+      {
+        "p0_given_0": 0.998046875,
+        "p1_given_1": 0.984130859375,
+        "qubit": 0
+      },
+      {
+        "p0_given_0": 0.97314453125,
+        "p1_given_1": 0.974365234375,
+        "qubit": 1
+      },
+      {
+        "p0_given_0": 0.99853515625,
+        "p1_given_1": 0.989501953125,
+        "qubit": 2
+      },
+      {
+        "p0_given_0": 0.994140625,
+        "p1_given_1": 0.99267578125,
+        "qubit": 3
+      },
+      {
+        "p0_given_0": 0.9814453125,
+        "p1_given_1": 0.972900390625,
+        "qubit": 4
+      }
+    ],
+    "calibration": "balanced",
+    "circuits": [
+      {
+        "counts": {
+          "00000": 977,
+          "00001": 17,
+          "00010": 7,
+          "01000": 21,
+          "01001": 1,
+          "10000": 1
+        },
+        "name": "m3_cal_0",
+        "prepared": "00000"
+      },
+      {
+        "counts": {
+          "00001": 1,
+          "00101": 14,
+          "01101": 1,
+          "10001": 7,
+          "10100": 26,
+          "10101": 946,
+          "10110": 2,
+          "10111": 5,
+          "11101": 22
+        },
+        "name": "m3_cal_1",
+        "prepared": "10101"
+      },
+      {
+        "counts": {
+          "00010": 5,
+          "00100": 4,
+          "00110": 964,
+          "00111": 17,
+          "01110": 31,
+          "01111": 1,
+          "10110": 2
+        },
+        "name": "m3_cal_2",
+        "prepared": "00110"
+      },
+      {
+        "counts": {
+          "00011": 15,
+          "10001": 7,
+          "10010": 33,
+          "10011": 932,
+          "10111": 4,
+          "11010": 2,
+          "11011": 31
+        },
+        "name": "m3_cal_3",
+        "prepared": "10011"
+      },
+      {
+        "counts": {
+          "01000": 17,
+          "01001": 1,
+          "10000": 26,
+          "10001": 1,
+          "11000": 957,
+          "11001": 16,
+          "11010": 5,
+          "11100": 1
+        },
+        "name": "m3_cal_4",
+        "prepared": "11000"
+      },
+      {
+        "counts": {
+          "00001": 1,
+          "00101": 20,
+          "01001": 10,
+          "01100": 22,
+          "01101": 962,
+          "01111": 5,
+          "10101": 1,
+          "11101": 3
+        },
+        "name": "m3_cal_5",
+        "prepared": "01101"
+      },
+      {
+        "counts": {
+          "00110": 1,
+          "01110": 14,
+          "01111": 1,
+          "10100": 1,
+          "10110": 25,
+          "11010": 19,
+          "11100": 6,
+          "11110": 936,
+          "11111": 21
+        },
+        "name": "m3_cal_6",
+        "prepared": "11110"
+      },
+      {
+        "counts": {
+          "00001": 1,
+          "00011": 28,
+          "01001": 11,
+          "01010": 26,
+          "01011": 956,
+          "01111": 1,
+          "11011": 1
+        },
+        "name": "m3_cal_7",
+        "prepared": "01011"
+      }
+    ],
+    "implementation": "umbral.hardware.readout/1",
+    "method": "m3",
+    "notes": [],
+    "qubits": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "record_type": "hardware_run",
+  "run_id": "01a26142-d8f5-7737-aa9b-726438f8f0e6",
+  "schema_version": "2",
+  "software": {
+    "adapter": "ibm.v2",
+    "commit": "adf7e128a3cf54e9415f92ee3e29adf748aaaf29",
+    "python": "3.12.16",
+    "sdk": {
+      "qiskit": "2.6.3",
+      "qiskit-ibm-runtime": "0.52.1"
+    },
+    "umbral": "0.1.0.dev0"
+  },
+  "status": "done",
+  "timestamps": {
+    "account_checked": "2026-12-10T18:41:44.791096Z",
+    "finished": "2026-12-10T18:42:21.537389Z",
+    "prepared": "2026-12-10T18:41:40.597511Z",
+    "submitted": "2026-12-10T18:41:47.034292Z",
+    "validated": "2026-12-10T18:42:21.537389Z"
+  }
+}

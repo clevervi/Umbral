@@ -1,7 +1,8 @@
 """Registros de QPU publicados en ``docs/research/hardware-runs/`` (#88).
 
 Cada registro versionado debe ser un ``hardware_run`` válido (v1 o v2) y canónico, su evidencia
-y la validación de cada circuito deben poder recalcularse desde las cuentas, y el informe
+y la validación de cada circuito deben poder recalcularse desde las cuentas (y la mitigación M3,
+si la hay, desde las cuentas de calibración del mismo job), y el informe
 ``docs/research/hardware-runs.md`` debe citarlo. Así ninguna cifra publicada se separa de su
 registro. Los v1 se comprueban a través de su conversión a v2, que no inventa datos.
 """
@@ -20,8 +21,15 @@ from umbral.core.hardware_record import (
     loads_hardware_run,
     upgrade_hardware_run,
 )
+from umbral.hardware import lifecycle
 from umbral.hardware.experiments import reference_probabilities
 from umbral.hardware.lifecycle import experiment_for
+from umbral.hardware.readout import (
+    assignment_matrices,
+    balanced_preparations,
+    mitigate,
+    mitigated_metrics,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS_DIR = ROOT / "docs" / "research" / "hardware-runs"
@@ -88,6 +96,39 @@ def test_reference_and_validation_recompute_from_counts(path: Path) -> None:
             assert math.isclose(value, stored_validation["metrics"][name], rel_tol=1e-12)
     analysis = experiment.analyze([entry["result"]["counts"] for entry in record["circuits"]])
     assert (None if analysis is None else analysis.to_dict()) == record["analysis"]
+
+
+@pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)
+def test_mitigation_recomputes_from_calibration_counts(path: Path) -> None:
+    record = _load(path)
+    readout = record.get("readout_mitigation")
+    if readout is None:
+        pytest.skip("registro sin mitigación de lectura")
+    preparations = [c["prepared"] for c in readout["circuits"]]
+    assert preparations == list(balanced_preparations(len(readout["qubits"])))
+    matrices = assignment_matrices(preparations, [c["counts"] for c in readout["circuits"]])
+    assignment = zip(readout["assignment"], readout["qubits"], matrices, strict=True)
+    for stored, qubit, matrix in assignment:
+        assert stored["qubit"] == qubit
+        assert math.isclose(stored["p0_given_0"], matrix.p0_given_0, abs_tol=1e-12)
+        assert math.isclose(stored["p1_given_1"], matrix.p1_given_1, abs_tol=1e-12)
+    by_qubit = dict(zip(readout["qubits"], matrices, strict=True))
+    for entry, circuit in zip(record["circuits"], experiment_for(record).circuits(), strict=True):
+        stored = entry["mitigated"]
+        assert stored is not None, f"{entry['name']}: sin mitigar ({readout['notes']})"
+        clbits = lifecycle._clbit_qubits(circuit)  # pyright: ignore[reportPrivateUsage]
+        physical = [entry["layout"][q] for q in clbits]
+        result = mitigate(
+            entry["result"]["counts"], [by_qubit[q] for q in physical], distance=stored["distance"]
+        )
+        quasi = stored["quasi_probabilities"]
+        assert set(quasi) == set(result.quasi_probabilities)
+        for key, value in result.quasi_probabilities.items():
+            assert math.isclose(quasi[key], value, abs_tol=1e-9)
+        assert math.isclose(stored["mitigation_overhead"], result.mitigation_overhead, rel_tol=1e-9)
+        metrics = mitigated_metrics(result.quasi_probabilities, entry["reference"]["probabilities"])
+        for name, value in metrics.items():
+            assert math.isclose(stored["metrics"][name], value, abs_tol=1e-9)
 
 
 @pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)
