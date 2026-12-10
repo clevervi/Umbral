@@ -1,7 +1,7 @@
 # Ejecución manual en QPU física (UMBRAL-0012, #86). Única vía para enviar trabajos a hardware.
 #
 # - Solo workflow_dispatch: sin cron, sin pull_request ni pull_request_target.
-# - Inputs de lista cerrada (experimento, shots, acción); nunca un circuito arbitrario. Todos
+# - Inputs de lista cerrada (experimento, shots, mitigación, acción); nunca un circuito arbitrario. Todos
 #   pasan por env: y los valida `umbral qpu check-request` antes de pedir ninguna aprobación.
 #   Un experimento puede llevar varios circuitos, que viajan en un solo job (#96).
 # - El job `prepare` no recibe secretos. El job `qpu` usa el Environment `ibm-quantum-open`
@@ -32,6 +32,11 @@ on:
         type: choice
         options: ["256", "512", "1024"]
         default: "1024"
+      mitigation:
+        description: "Mitigación de lectura: none · m3 (calibración en el mismo job, más PUB y más tiempo de QPU)"
+        type: choice
+        options: [none, m3]
+        default: none
       backend:
         description: "Backend físico (opcional; vacío = el operativo con menor cola)"
         type: string
@@ -89,13 +94,14 @@ jobs:
           ACTION: ${{ inputs.action }}
           EXPERIMENT: ${{ inputs.experiment }}
           SHOTS: ${{ inputs.shots }}
+          MITIGATION: ${{ inputs.mitigation }}
           BACKEND: ${{ inputs.backend }}
           JOB_ID: ${{ inputs.job_id }}
           CONFIRM: ${{ inputs.confirm }}
         run: >-
           uv run --locked --no-sync umbral qpu --summary check-request
           --action "$ACTION" --experiment "$EXPERIMENT" --shots "$SHOTS"
-          --backend "$BACKEND" --job-id "$JOB_ID" --confirm "$CONFIRM"
+          --mitigation "$MITIGATION" --backend "$BACKEND" --job-id "$JOB_ID" --confirm "$CONFIRM"
 
   qpu:
     name: QPU física
@@ -135,10 +141,11 @@ jobs:
           IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
           EXPERIMENT: ${{ inputs.experiment }}
           SHOTS: ${{ inputs.shots }}
+          MITIGATION: ${{ inputs.mitigation }}
           BACKEND: ${{ inputs.backend }}
           CONFIRM: ${{ inputs.confirm }}
         run: |
-          args=(--summary submit --experiment "$EXPERIMENT" --shots "$SHOTS" --out qpu-runs --confirm "$CONFIRM")
+          args=(--summary submit --experiment "$EXPERIMENT" --shots "$SHOTS" --mitigation "$MITIGATION" --out qpu-runs --confirm "$CONFIRM")
           if [ -n "$BACKEND" ]; then
             args+=(--backend "$BACKEND")
           fi

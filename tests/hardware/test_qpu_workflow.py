@@ -18,6 +18,7 @@ from umbral.hardware import cli
 from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
 from umbral.hardware.experiments import EXPERIMENTS
 from umbral.hardware.limits import ALLOWED_SHOTS, execution_limits
+from umbral.hardware.readout import MITIGATION_CHOICES
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "qpu.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
@@ -111,6 +112,7 @@ def _request(*argv: str) -> tuple[int, str]:
 
 
 BASE = ("--experiment", "bell", "--shots", "1024")
+SIZES = ("--experiment", "ghz_sizes", "--shots", "1024")
 
 
 def test_check_request_accepts_valid_requests() -> None:
@@ -121,6 +123,25 @@ def test_check_request_accepts_valid_requests() -> None:
     assert _request("--action", "recover", *BASE, "--job-id", "d1abc-23_x")[0] == 0
     backend = ("--backend", "ibm_fez")
     assert _request("--action", "submit", *BASE, "--confirm", CONFIRMATION, *backend)[0] == 0
+
+
+def test_mitigation_input_matches_the_cli() -> None:
+    assert _options("mitigation") == list(MITIGATION_CHOICES)
+    assert TEXT.count("MITIGATION: ${{ inputs.mitigation }}") == 2
+    assert '--mitigation "$MITIGATION"' in CODE
+
+
+def test_check_request_counts_the_m3_calibration() -> None:
+    code, out = _request(
+        "--action", "submit", *SIZES, "--mitigation", "m3", "--confirm", CONFIRMATION
+    )
+    assert code == 0
+    assert "Mitigación de lectura: M3, 8 circuitos de calibración en el mismo job" in out
+    assert "Tiempo de QPU estimado: 5.94 s para 11264 ejecuciones" in out
+    assert (
+        "Mitigación de lectura: ninguna"
+        in _request("--action", "submit", *BASE, "--confirm", CONFIRMATION)[1]
+    )
 
 
 def test_check_request_shows_the_estimate() -> None:

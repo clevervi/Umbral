@@ -163,6 +163,58 @@
         }
       ]
     },
+    "readout_mitigation": {
+      "description": "Calibración de lectura M3 enviada en el mismo job (#101): un PUB por circuito de calibración, después de los del experimento. Opcional: null o ausente si no se pidió.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "implementation", "calibration", "qubits", "circuits", "assignment", "notes"],
+          "properties": {
+            "method": {"$ref": "#/$defs/nonEmptyString"},
+            "implementation": {"$ref": "#/$defs/nonEmptyString"},
+            "calibration": {"$ref": "#/$defs/nonEmptyString"},
+            "qubits": {"$ref": "#/$defs/layout", "description": "Qubits físicos calibrados: el carácter k de cada cadena preparada corresponde a qubits[k]. null hasta compilar."},
+            "circuits": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "prepared", "counts"],
+                "properties": {
+                  "name": {"$ref": "#/$defs/nonEmptyString"},
+                  "prepared": {"$ref": "#/$defs/bitstring"},
+                  "counts": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/counts"}]}
+                }
+              }
+            },
+            "assignment": {
+              "description": "P(medir 0 | preparado 0) y P(medir 1 | preparado 1) de cada qubit calibrado, en el orden de qubits.",
+              "oneOf": [
+                {"type": "null"},
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["qubit", "p0_given_0", "p1_given_1"],
+                    "properties": {
+                      "qubit": {"type": "integer", "minimum": 0},
+                      "p0_given_0": {"type": "number", "minimum": 0, "maximum": 1},
+                      "p1_given_1": {"type": "number", "minimum": 0, "maximum": 1}
+                    }
+                  }
+                }
+              ]
+            },
+            "notes": {"type": "array", "items": {"$ref": "#/$defs/nonEmptyString"}}
+          }
+        }
+      ]
+    },
     "analysis": {
       "description": "Veredicto del experimento completo, calculado con las cuentas de todos los circuitos; null si el experimento no lo define o aún no hay cuentas.",
       "oneOf": [{"type": "null"}, {"$ref": "#/$defs/validation"}]
@@ -279,7 +331,36 @@
             }
           ]
         },
-        "validation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/validation"}]}
+        "validation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/validation"}]},
+        "mitigated": {
+          "description": "Opcional (#101): versión mitigada de las cuentas; null si no se pidió mitigación o no se pudo aplicar (ver readout_mitigation.notes).",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/mitigated"}]
+        }
+      }
+    },
+    "mitigated": {
+      "description": "Clase hardware_mitigated: derivada de las cuentas en bruto con un modelo de error de lectura calibrado en el mismo job. Nunca sustituye a las cuentas y la validación no la usa.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_class", "method", "distance", "quasi_probabilities", "mitigation_overhead", "metrics"],
+      "properties": {
+        "evidence_class": {"const": "hardware_mitigated"},
+        "method": {"$ref": "#/$defs/nonEmptyString"},
+        "distance": {"type": "integer", "minimum": 0},
+        "quasi_probabilities": {
+          "description": "Cuasiprobabilidades de las cadenas observadas: suman 1 y pueden ser negativas o mayores que 1.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/bitstring"},
+          "additionalProperties": {"type": "number"}
+        },
+        "mitigation_overhead": {"type": "number", "minimum": 0},
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p_ideal", "tvd"],
+          "properties": {"p_ideal": {"type": "number"}, "tvd": {"type": "number", "minimum": 0}}
+        }
       }
     },
     "reference": {

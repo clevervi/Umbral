@@ -19,6 +19,10 @@ Reglas:
 - Cada job lleva etiquetas ``umbral-…`` con lo necesario para reconstruir el registro sin el
   artefacto: experimento, shots, backend, layout inicial compartido, qubits físicos medidos y
   ``run_id``.
+- Con ``mitigation="m3"`` los circuitos de calibración de lectura (:mod:`umbral.hardware.readout`)
+  viajan como PUB adicionales del mismo job, sobre los qubits físicos que miden los circuitos del
+  experimento; la validación usa siempre las cuentas en bruto y la versión mitigada se guarda
+  aparte, con clase ``hardware_mitigated``.
 - Antes de listar backends se comprueba el coste estimado del job (:mod:`umbral.hardware.cost`)
   contra el tope por job y la cuota restante menos la reserva; el registro guarda la estimación
   para compararla con lo facturado.
@@ -59,7 +63,7 @@ from umbral.core.hardware_record import (
     upgrade_hardware_run,
 )
 from umbral.core.seeding import new_run_id
-from umbral.engines.ir import Circuit
+from umbral.engines.ir import Circuit, Measure
 from umbral.engines.qasm import to_qasm3
 from umbral.hardware.cost import check_estimate, estimate_job
 from umbral.hardware.experiments import (
@@ -71,6 +75,18 @@ from umbral.hardware.experiments import (
     reference_probabilities,
 )
 from umbral.hardware.limits import execution_limits
+from umbral.hardware.readout import (
+    CALIBRATION_METHOD,
+    IMPLEMENTATION,
+    MITIGATED_CLASS,
+    MITIGATION_CHOICES,
+    MITIGATION_METHOD,
+    assignment_matrices,
+    balanced_preparations,
+    calibration_circuits,
+    mitigate,
+    mitigated_metrics,
+)
 
 __all__ = [
     "DEFAULT_POLL_INTERVAL_S",
@@ -151,10 +167,23 @@ def new_record(
     shots: int,
     session: Session,
     run_id: str | None = None,
+    mitigation: str = "none",
 ) -> Record:
-    """Registro ``prepared``: circuitos del lote, límites y referencias ideales; sin red."""
+    """Registro ``prepared``: circuitos del lote, límites y referencias ideales; sin red.
+
+    Con ``mitigation="m3"`` incluye la calibración de lectura prevista para el circuito más ancho;
+    tras compilar se rehace sobre los qubits físicos medidos de verdad.
+    """
+    if mitigation not in MITIGATION_CHOICES:
+        raise ValueError(f"mitigación {mitigation!r} no admitida; valores: {MITIGATION_CHOICES}")
     circuits = experiment.circuits()
     limits = execution_limits(shots)
+    readout = (
+        _readout_entry(max(c.num_qubits for c in circuits))
+        if mitigation == MITIGATION_METHOD
+        else None
+    )
+    pubs = len(circuits) + (len(readout["circuits"]) if readout else 0)
     return {
         "schema_version": HARDWARE_RUN_SCHEMA_VERSION,
         "record_type": "hardware_run",
@@ -183,7 +212,8 @@ def new_record(
         "circuits": [_circuit_entry(circuit) for circuit in circuits],
         "job": None,
         "calibration": None,
-        "cost_estimate": estimate_job(len(circuits), limits.shots).to_dict(),
+        "cost_estimate": estimate_job(pubs, limits.shots).to_dict(),
+        "readout_mitigation": readout,
         "analysis": None,
         "evidence": {"class": "unverified", "checks": None},
     }
@@ -207,7 +237,32 @@ def _circuit_entry(circuit: Circuit) -> dict[str, Any]:
         },
         "result": None,
         "validation": None,
+        "mitigated": None,
     }
+
+
+def _readout_entry(width: int, qubits: Sequence[int] | None = None) -> dict[str, Any]:
+    """Calibración balanceada de ``width`` qubits (``qubits``: los físicos, si ya se saben)."""
+    return {
+        "method": MITIGATION_METHOD,
+        "implementation": IMPLEMENTATION,
+        "calibration": CALIBRATION_METHOD,
+        "qubits": None if qubits is None else list(qubits),
+        "circuits": [
+            {"name": circuit.name, "prepared": prepared, "counts": None}
+            for circuit, prepared in zip(
+                calibration_circuits(width), balanced_preparations(width), strict=True
+            )
+        ],
+        "assignment": None,
+        "notes": [],
+    }
+
+
+def _pub_count(record: Mapping[str, Any]) -> int:
+    """PUB del job: circuitos del experimento más los de calibración de lectura."""
+    readout = cast("Mapping[str, Any] | None", record.get("readout_mitigation"))
+    return len(record["circuits"]) + (len(readout["circuits"]) if readout else 0)
 
 
 def experiment_for(record: Mapping[str, Any]) -> HardwareExperiment:
@@ -286,6 +341,94 @@ def _compile_batch(
     return tuple(compiled[i] for i in range(len(circuits))), shared
 
 
+def _compile_calibration(
+    provider: QPUProvider, record: Record, backend: BackendDescriptor
+) -> tuple[CompiledCircuit, ...]:
+    """Compila la calibración de lectura sobre los qubits físicos que miden los circuitos ya
+    compilados del registro, en ese orden. Sin mitigación devuelve una tupla vacía.
+
+    Raises:
+        ProviderError: un circuito de calibración no mide exactamente esos qubits.
+    """
+    if record.get("readout_mitigation") is None:
+        return ()
+    qubits = _measured_qubits(record)
+    record["readout_mitigation"] = _readout_entry(len(qubits), qubits)
+    compiled: list[CompiledCircuit] = []
+    for circuit in calibration_circuits(len(qubits)):
+        item = provider.compile(circuit, backend, qubits)
+        if list(item.layout) != qubits:
+            raise ProviderError(
+                provider.name,
+                f"la calibración {circuit.name} mide {list(item.layout)} en vez de {qubits}",
+            )
+        compiled.append(item)
+    return tuple(compiled)
+
+
+def _clbit_qubits(circuit: Circuit) -> list[int]:
+    """Qubit lógico que mide cada bit clásico (la última medida sobre ese bit).
+
+    Raises:
+        ValueError: algún bit clásico no se mide.
+    """
+    measured: dict[int, int] = {}
+    for instruction in circuit.instructions:
+        if isinstance(instruction, Measure):
+            measured[instruction.clbit] = instruction.qubit
+    if sorted(measured) != list(range(circuit.num_clbits)):
+        raise ValueError("no todos los bits clásicos se miden: no se puede mitigar")
+    return [measured[k] for k in range(circuit.num_clbits)]
+
+
+def _apply_readout(
+    record: Record, experiment: HardwareExperiment, counts: Sequence[Mapping[str, int]]
+) -> None:
+    """Guarda las cuentas de calibración, estima las matrices de asignación y añade a cada
+    circuito su versión mitigada. Lo que no se puede mitigar queda en ``notes``."""
+    readout = cast("dict[str, Any]", record["readout_mitigation"])
+    for entry, pub in zip(readout["circuits"], counts, strict=True):
+        entry["counts"] = dict(pub)
+    qubits = cast("list[int] | None", readout["qubits"])
+    try:
+        if qubits is None:
+            raise ValueError("no se saben los qubits físicos calibrados")
+        matrices = assignment_matrices([c["prepared"] for c in readout["circuits"]], counts)
+    except ValueError as exc:
+        readout["notes"] = [f"calibración no utilizable: {exc}"]
+        return
+    readout["assignment"] = [
+        {"qubit": q, "p0_given_0": m.p0_given_0, "p1_given_1": m.p1_given_1}
+        for q, m in zip(qubits, matrices, strict=True)
+    ]
+    by_qubit = dict(zip(qubits, matrices, strict=True))
+    notes: list[str] = []
+    for entry, circuit in zip(record["circuits"], experiment.circuits(), strict=True):
+        layout = cast("list[int] | None", entry["layout"])
+        try:
+            if layout is None:
+                raise ValueError("sin layout final (registro recuperado por ID)")
+            physical = [layout[q] for q in _clbit_qubits(circuit)]
+            missing = [q for q in physical if q not in by_qubit]
+            if missing:
+                raise ValueError(f"qubits {missing} sin calibrar")
+            result = mitigate(entry["result"]["counts"], [by_qubit[q] for q in physical])
+        except ValueError as exc:
+            notes.append(f"{entry['name']}: no se mitiga: {exc}")
+            continue
+        entry["mitigated"] = {
+            "evidence_class": MITIGATED_CLASS,
+            "method": MITIGATION_METHOD,
+            "distance": result.distance,
+            "quasi_probabilities": dict(result.quasi_probabilities),
+            "mitigation_overhead": result.mitigation_overhead,
+            "metrics": mitigated_metrics(
+                result.quasi_probabilities, entry["reference"]["probabilities"]
+            ),
+        }
+    readout["notes"] = notes
+
+
 def _measured_qubits(record: Mapping[str, Any]) -> list[int]:
     """Qubits físicos medidos por algún circuito: de los layouts del registro o, si se
     reconstruyó por ID, de las etiquetas del job."""
@@ -305,8 +448,17 @@ def job_tags(record: Mapping[str, Any], experiment: HardwareExperiment) -> list[
 
     ``init`` es el layout inicial compartido (qubit físico de cada qubit lógico del circuito más
     ancho) y ``qubits``, los qubits físicos que mide algún circuito, para la calibración.
+    ``final-prefix`` indica que el layout final de cada circuito es el prefijo de ``init`` (sin
+    enrutado), así que ``recover`` puede reconstruirlo. ``mit-m3`` marca la calibración de
+    lectura en el job.
     """
     initial = cast("list[int] | None", record["execution"]["initial_layout"]) or []
+    readout = record.get("readout_mitigation")
+    mitigation = [f"{TAG_PREFIX}-mit-{MITIGATION_METHOD}"] if readout else []
+    layouts = [cast("list[int] | None", c["layout"]) for c in record["circuits"]]
+    prefix = bool(initial) and all(
+        layout is not None and layout == initial[: len(layout)] for layout in layouts
+    )
     return [
         TAG_PREFIX,
         f"{TAG_PREFIX}-run-{record['run_id']}",
@@ -315,6 +467,8 @@ def job_tags(record: Mapping[str, Any], experiment: HardwareExperiment) -> list[
         f"{TAG_PREFIX}-backend-{record['backend']['name']}",
         f"{TAG_PREFIX}-init-{'.'.join(str(q) for q in initial)}",
         f"{TAG_PREFIX}-qubits-{'.'.join(str(q) for q in _measured_qubits(record))}",
+        *([f"{TAG_PREFIX}-final-prefix"] if prefix else []),
+        *mitigation,
     ]
 
 
@@ -359,18 +513,19 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     shots: int,
     out_dir: Path,
     backend_name: str | None = None,
+    mitigation: str = "none",
     on_submitted: Callable[[JobHandle], None] | None = None,
 ) -> tuple[Record, Path]:
     """Verifica la cuenta, elige backend, compila y envía. Vuelve sin esperar el resultado."""
     provider = session.provider
-    record = new_record(experiment, shots=shots, session=session)
+    record = new_record(experiment, shots=shots, session=session, mitigation=mitigation)
     path = save_record(record, record_path(out_dir, record["run_id"]))
 
     account = provider.verify_account()
     _apply_account(record, account, session.clock())
     save_record(record, path)
     limits = execution_limits(shots)
-    check_estimate(account, limits, estimate_job(len(record["circuits"]), limits.shots))
+    check_estimate(account, limits, estimate_job(_pub_count(record), limits.shots))
 
     circuits = experiment.circuits()
     widest = max(circuit.num_qubits for circuit in circuits)
@@ -379,10 +534,14 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     compiled, initial_layout = _compile_batch(provider, circuits, backend)
     _apply_backend(record, backend)
     _apply_compiled(record, compiled, initial_layout)
+    calibration = _compile_calibration(provider, record, backend)
+    estimate = estimate_job(_pub_count(record), limits.shots)
+    record["cost_estimate"] = estimate.to_dict()
     save_record(record, path)
+    check_estimate(account, limits, estimate)
 
     tags = job_tags(record, experiment)
-    handle = provider.submit(compiled, limits, tags)
+    handle = provider.submit((*compiled, *calibration), limits, tags)
     if on_submitted is not None:
         on_submitted(handle)
     record["status"] = "submitted"
@@ -447,11 +606,12 @@ def finalize(session: Session, record: Record, path: Path, *, account: AccountCh
     experiment = experiment_for(record)
     result = session.provider.fetch(job["id"], qubits=_measured_qubits(record))
     circuits = cast("list[dict[str, Any]]", record["circuits"])
-    if result.counts is not None and len(result.counts) != len(circuits):
+    expected = _pub_count(record)
+    if result.counts is not None and len(result.counts) != expected:
         raise ProviderError(
             session.provider.name,
             f"el job {job['id']} devolvió {len(result.counts)} resultados para "
-            f"{len(circuits)} circuitos",
+            f"{expected} circuitos",
         )
     backend = record["backend"]
     assessment = assess_evidence(
@@ -471,11 +631,14 @@ def finalize(session: Session, record: Record, path: Path, *, account: AccountCh
     if result.state in FINAL_JOB_STATES:
         record["timestamps"]["finished"] = now
     if result.state == "done" and result.counts:
-        validations = experiment.validate(result.counts)
-        for entry, counts, validation in zip(circuits, result.counts, validations, strict=True):
+        measured = result.counts[: len(circuits)]
+        validations = experiment.validate(measured)
+        for entry, counts, validation in zip(circuits, measured, validations, strict=True):
             entry["result"] = {"counts": dict(counts)}
             entry["validation"] = validation.to_dict()
-        analysis = experiment.analyze(result.counts)
+        if record.get("readout_mitigation") is not None:
+            _apply_readout(record, experiment, result.counts[len(circuits) :])
+        analysis = experiment.analyze(measured)
         record["analysis"] = None if analysis is None else analysis.to_dict()
         record["calibration"] = dict(result.calibration) or None
         record["timestamps"]["validated"] = now
@@ -516,9 +679,10 @@ def recover(
 ) -> tuple[Record, Path]:
     """Reconstruye el registro de un job con solo su ID (etiquetas ``umbral-…``) y lo recoge.
 
-    El circuito transpilado y el layout final de cada circuito no se pueden recuperar: quedan
-    ``null`` en el registro (salvo el layout de los jobs de un circuito enviados con v1). El
-    layout inicial compartido y los qubits medidos salen de las etiquetas.
+    El circuito transpilado de cada circuito no se puede recuperar y queda ``null``. El layout
+    final se reconstruye si el job lleva ``final-prefix`` (o ``layout``, en los jobs de un
+    circuito enviados con v1); si no, queda ``null`` y esos circuitos no se mitigan. El layout
+    inicial compartido y los qubits medidos salen de las etiquetas.
     """
     provider = session.provider
     account = provider.verify_account()
@@ -529,9 +693,24 @@ def recover(
             provider.name, f"el job {job_id} no lleva etiquetas de UMBRAL: no se puede reconstruir"
         )
     experiment = get_experiment(tags["exp"])
+    mitigation = tags.get("mit", "none")
+    if mitigation not in MITIGATION_CHOICES:
+        raise ProviderError(provider.name, f"el job {job_id} pide una mitigación desconocida")
     record = new_record(
-        experiment, shots=int(tags["shots"]), session=session, run_id=tags.get("run")
+        experiment,
+        shots=int(tags["shots"]),
+        session=session,
+        run_id=tags.get("run"),
+        mitigation=mitigation,
     )
+    if record["readout_mitigation"] is not None:
+        qubits = _layout(tags.get("qubits", ""))
+        if not qubits:
+            raise ProviderError(
+                provider.name, f"el job {job_id} lleva calibración M3 pero no sus qubits"
+            )
+        record["readout_mitigation"] = _readout_entry(len(qubits), qubits)
+        record["cost_estimate"] = estimate_job(_pub_count(record), int(tags["shots"])).to_dict()
     _apply_account(record, account, session.clock())
     widest = max(circuit.num_qubits for circuit in experiment.circuits())
     backends = provider.list_backends(min_qubits=widest)
@@ -546,6 +725,10 @@ def recover(
         record["execution"]["initial_layout"] = _layout(tags["init"])
     if tags.get("layout") and len(record["circuits"]) == 1:  # job enviado con el registro v1
         record["circuits"][0]["layout"] = _layout(tags["layout"])
+    initial = cast("list[int] | None", record["execution"]["initial_layout"])
+    if tags.get("final") == "prefix" and initial:
+        for entry in record["circuits"]:
+            entry["layout"] = initial[: entry["num_qubits"]]
     record["status"] = first.state
     record["job"] = {
         "id": job_id,

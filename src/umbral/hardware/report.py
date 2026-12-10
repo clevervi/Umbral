@@ -8,6 +8,10 @@ ni el identificador de la instancia: el registro no los contiene.
 Un job puede llevar varios circuitos: el informe da un resumen con una fila por circuito, el
 veredicto del experimento completo si lo hay, y después una sección por circuito con sus cuentas
 y su validación. Los registros v1 se convierten a v2 antes de escribirse.
+
+Con mitigación de lectura (#101), cada cifra mitigada aparece junto a la bruta, en su propia
+columna con la clase ``hardware_mitigated`` (o ``unverified`` si las cuentas no lo están), y una
+sección da las matrices de asignación calibradas en el mismo job.
 """
 
 from __future__ import annotations
@@ -20,10 +24,19 @@ from umbral.core.hardware_record import upgrade_hardware_run
 
 __all__ = ["render_report", "render_summary"]
 
-_LIMITATIONS = (
+_FIRST_LIMITATION = (
     "Una sola ejecución en un procesador concreto con su calibración del momento: no es "
-    "reproducible por semilla y puede cambiar entre ejecuciones.",
-    "Sin mitigación de errores, twirling ni desacoplamiento dinámico: son cuentas en bruto.",
+    "reproducible por semilla y puede cambiar entre ejecuciones."
+)
+_RAW_LIMITATION = (
+    "Sin mitigación de errores, twirling ni desacoplamiento dinámico: son cuentas en bruto."
+)
+_MITIGATION_LIMITATION = (
+    "Las cuentas y su validación son en bruto. Las cifras mitigadas con M3 van aparte: suponen "
+    "errores de lectura independientes por qubit, no corrigen errores de puertas y pueden dar "
+    "cuasiprobabilidades negativas. Sin twirling ni desacoplamiento dinámico."
+)
+_LIMITATIONS = (
     "Medir en la base computacional solo da poblaciones; no certifica entrelazamiento.",
     "Circuitos de pocos qubits: no dicen nada sobre la viabilidad de algoritmos criptográficos "
     "de tamaño real (UMBRAL-0008).",
@@ -49,6 +62,27 @@ def _measured_label(record: Mapping[str, Any]) -> str:
         if record["evidence"]["class"] == "hardware_measured"
         else "`unverified` (no citar como hardware)"
     )
+
+
+def _mitigated_label(record: Mapping[str, Any]) -> str:
+    return (
+        "`hardware_mitigated`"
+        if record["evidence"]["class"] == "hardware_measured"
+        else "`unverified` (mitigada; no citar como hardware)"
+    )
+
+
+def _readout(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    return cast("Mapping[str, Any] | None", record.get("readout_mitigation"))
+
+
+def _mitigated(circuit: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    return cast("Mapping[str, Any] | None", circuit.get("mitigated"))
+
+
+def _raw_metric(circuit: Mapping[str, Any], name: str) -> object:
+    validation = cast("Mapping[str, Any] | None", circuit["validation"])
+    return validation["metrics"].get(name) if validation else None
 
 
 def _circuits(record: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
@@ -119,6 +153,22 @@ def render_summary(record: Mapping[str, Any]) -> str:
         lines += [f"  - `{c['name']}`: {_verdict(c['validation'])}" for c in validated]
     if record["analysis"]:
         lines.append(f"- Veredicto del experimento: {_verdict(record['analysis'])}")
+    readout = _readout(record)
+    if readout:
+        lines.append(
+            f"- Mitigación de lectura: M3, {len(readout['circuits'])} circuitos de calibración "
+            "en el mismo job"
+        )
+        for circuit in circuits:
+            mitigated = _mitigated(circuit)
+            if mitigated:
+                raw = _fmt(_raw_metric(circuit, "p_ideal"))
+                lines.append(
+                    f"  - `{circuit['name']}`: P(ideal) bruta {raw} ({_measured_label(record)})"
+                    f" · mitigada {_fmt(mitigated['metrics']['p_ideal'])} "
+                    f"({_mitigated_label(record)})"
+                )
+        lines += [f"  - {note}" for note in readout["notes"]]
     return "\n".join(lines) + "\n"
 
 
@@ -128,18 +178,71 @@ def _counts_table(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list
     counts: Mapping[str, int] = cast("Mapping[str, int]", result["counts"]) if result else {}
     shots = sum(counts.values())
     keys = sorted(set(reference) | set(counts), key=lambda k: (-counts.get(k, 0), k))
+    mitigated = _mitigated(circuit)
+    quasi = cast("Mapping[str, float]", mitigated["quasi_probabilities"]) if mitigated else None
+    extra = f" Cuasiprobabilidad M3 — {_mitigated_label(record)} |" if quasi is not None else ""
     lines = [
         f"| Resultado (bit 0 a la izquierda) | Cuentas — {_measured_label(record)} | "
-        "Frecuencia medida | Probabilidad ideal — `simulated` |",
-        "|---|---:|---:|---:|",
+        f"Frecuencia medida |{extra} Probabilidad ideal — `simulated` |",
+        "|---|---:|---:|" + ("---:|" if quasi is not None else "") + "---:|",
     ]
     for key in keys:
         count = counts.get(key)
         freq = None if not shots or count is None else count / shots
+        column = f" {_fmt(quasi.get(key))} |" if quasi is not None else ""
         lines.append(
-            f"| `{key}` | {_fmt(count)} | {_fmt(freq)} | {_fmt(reference.get(key, 0.0))} |"
+            f"| `{key}` | {_fmt(count)} | {_fmt(freq)} |{column} {_fmt(reference.get(key, 0.0))} |"
         )
     return lines
+
+
+def _mitigation_section(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list[str]:
+    mitigated = _mitigated(circuit)
+    if not mitigated:
+        return []
+    metrics = cast("Mapping[str, float]", mitigated["metrics"])
+    return [
+        f"#### Mitigación de lectura de `{circuit['name']}` (M3)",
+        "",
+        f"| Métrica | Bruta — {_measured_label(record)} | Mitigada — {_mitigated_label(record)} |",
+        "|---|---:|---:|",
+        f"| `p_ideal` | {_fmt(_raw_metric(circuit, 'p_ideal'))} | {_fmt(metrics['p_ideal'])} |",
+        f"| `tvd` | {_fmt(_raw_metric(circuit, 'tvd'))} | {_fmt(metrics['tvd'])} |",
+        "",
+        f"Distancia de Hamming {mitigated['distance']}; sobrecoste de muestreo "
+        f"‖W⁻¹‖₁² = {_fmt(mitigated['mitigation_overhead'])}. El veredicto usa las cuentas en "
+        "bruto.",
+        "",
+    ]
+
+
+def _readout_section(record: Mapping[str, Any]) -> list[str]:
+    readout = _readout(record)
+    if not readout:
+        return []
+    lines = [
+        "## Calibración de lectura (M3, en el mismo job)",
+        "",
+        f"- Método `{readout['method']}` con calibración `{readout['calibration']}` "
+        f"({len(readout['circuits'])} circuitos), implementación `{readout['implementation']}`",
+        f"- Qubits físicos calibrados: {readout['qubits'] or '—'}",
+    ]
+    assignment = cast("Sequence[Mapping[str, Any]] | None", readout["assignment"])
+    if assignment:
+        lines += [
+            "",
+            f"| Qubit físico | P(0 \\| 0) — {_measured_label(record)} | P(1 \\| 1) | "
+            "Error de lectura medio |",
+            "|---:|---:|---:|---:|",
+        ]
+        for item in assignment:
+            error = 1 - (float(item["p0_given_0"]) + float(item["p1_given_1"])) / 2
+            lines.append(
+                f"| {item['qubit']} | {_fmt(item['p0_given_0'])} | {_fmt(item['p1_given_1'])} | "
+                f"{_fmt(error)} |"
+            )
+    lines += ["", *[f"- {note}" for note in readout["notes"]]]
+    return [*lines, ""] if readout["notes"] else lines
 
 
 def _validation_section(validation: Mapping[str, Any], heading: str) -> list[str]:
@@ -159,17 +262,25 @@ def _validation_section(validation: Mapping[str, Any], heading: str) -> list[str
 
 
 def _summary_table(record: Mapping[str, Any]) -> list[str]:
+    with_readout = _readout(record) is not None
+    extra = " P(ideal) mitigada (M3) |" if with_readout else ""
     lines = [
         "## Resumen por circuito",
         "",
-        "| # | Circuito | Qubits | Profundidad transpilada | Layout físico | Veredicto |",
-        "|---:|---|---:|---:|---|---|",
+        f"| # | Circuito | Qubits | Profundidad transpilada | Layout físico | Veredicto |{extra}",
+        "|---:|---|---:|---:|---|---|" + ("---:|" if with_readout else ""),
     ]
     for index, circuit in enumerate(_circuits(record)):
+        mitigated = _mitigated(circuit)
+        column = (
+            f" {_fmt(mitigated['metrics']['p_ideal'] if mitigated else None)} |"
+            if with_readout
+            else ""
+        )
         lines.append(
             f"| {index} | `{circuit['name']}` | {circuit['num_qubits']} | "
             f"{_fmt(circuit['depth'])} | {circuit['layout'] or '—'} | "
-            f"{_verdict(circuit['validation'])} |"
+            f"{_verdict(circuit['validation'])} |{column}"
         )
     return [*lines, ""]
 
@@ -193,7 +304,7 @@ def _circuit_section(
     validation = cast("Mapping[str, Any] | None", circuit["validation"])
     if validation:
         lines += _validation_section(validation, f"#### Validación de `{circuit['name']}`")
-    return lines
+    return lines + _mitigation_section(record, circuit)
 
 
 def render_report(record: Mapping[str, Any]) -> str:
@@ -277,6 +388,12 @@ def render_report(record: Mapping[str, Any]) -> str:
                 + ", ".join(f"`{name}` {_fmt(err)}" for name, err in sorted(gates.items())),
             ]
         lines.append("")
-    limitations = [*_LIMITATIONS, *([_BATCH_LIMITATION] if len(circuits) > 1 else [])]
+    lines += _readout_section(record)
+    limitations = [
+        _FIRST_LIMITATION,
+        _MITIGATION_LIMITATION if _readout(record) else _RAW_LIMITATION,
+        *_LIMITATIONS,
+        *([_BATCH_LIMITATION] if len(circuits) > 1 else []),
+    ]
     lines += ["## Limitaciones", "", *[f"- {text}" for text in limitations], ""]
     return "\n".join(lines) + "\n"

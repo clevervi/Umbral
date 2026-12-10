@@ -350,6 +350,8 @@ class FakeSampler:
         self.runs.append({"pubs": pubs, "shots": shots})
         job_id = f"job-{len(self._sdk.service_obj.jobs) + 1:03d}"
         counts = self._sdk.counts_le
+        if self._sdk.counts_fn is not None:
+            counts = [self._sdk.counts_fn(pub, shots) for pub in pubs]
         job = FakeJob(
             job_id,
             self._backend,
@@ -435,6 +437,8 @@ class FakeSdk:
             "10": 30,
             "01": 14,
         }
+        # Si se define, da las cuentas (little-endian) de cada PUB a partir del circuito enviado.
+        self.counts_fn: Callable[[Any, int | None], dict[str, int]] | None = None
         self.job_kwargs: dict[str, Any] = {}
         self.transpile_calls: list[dict[str, Any]] = []
 
