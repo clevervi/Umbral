@@ -1,7 +1,8 @@
-"""Esquema ``hardware_run.v1`` y sus invariantes (#83)."""
+"""Esquemas ``hardware_run`` v1 y v2 y sus invariantes (#83, #96)."""
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable
 from typing import Any
@@ -10,10 +11,13 @@ import pytest
 
 from umbral.core.hardware import EVIDENCE_CHECKS
 from umbral.core.hardware_record import (
+    HARDWARE_RUN_SCHEMA_VERSION,
+    SUPPORTED_SCHEMA_VERSIONS,
     HardwareRunValidationError,
     dumps_hardware_run,
     load_hardware_run_schema,
     loads_hardware_run,
+    upgrade_hardware_run,
     validate_hardware_run_dict,
 )
 
@@ -25,28 +29,49 @@ _PENDING: dict[str, Any] = {
     "backend": None,
     "job": None,
     "calibration": None,
-    "result": None,
-    "validation": None,
-    "circuit.transpiled_qasm3": None,
-    "circuit.layout": None,
-    "circuit.depth": None,
-    "circuit.ops": None,
+    "analysis": None,
+    "execution.initial_layout": None,
+    "circuits.0.result": None,
+    "circuits.0.validation": None,
+    "circuits.0.transpiled_qasm3": None,
+    "circuits.0.layout": None,
+    "circuits.0.depth": None,
+    "circuits.0.ops": None,
     "evidence.class": "unverified",
     "evidence.checks": None,
 }
 
+_UNVERIFIED: dict[str, Any] = {"evidence.class": "unverified", "evidence.checks": None}
 
-def test_schema_is_draft_2020_12_and_versioned() -> None:
-    schema = load_hardware_run_schema()
+
+def _two_circuits(record: dict[str, Any], name: str = "bell_b") -> dict[str, Any]:
+    """Añade un segundo circuito (copia del primero con otro nombre)."""
+    second = copy.deepcopy(record["circuits"][0])
+    second["name"] = name
+    record["circuits"].append(second)
+    return record
+
+
+@pytest.mark.parametrize("version", SUPPORTED_SCHEMA_VERSIONS)
+def test_schema_is_draft_2020_12_and_versioned(version: str) -> None:
+    schema = load_hardware_run_schema(version)
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
-    assert schema["properties"]["schema_version"] == {"const": "1"}
+    assert schema["properties"]["schema_version"] == {"const": version}
     assert schema["properties"]["backend"]["oneOf"][1]["properties"]["simulator"] == {
         "const": False
     }
 
 
-def test_schema_lists_exactly_the_evidence_checks() -> None:
-    schema = load_hardware_run_schema()
+def test_current_version_is_v2() -> None:
+    assert HARDWARE_RUN_SCHEMA_VERSION == "2"
+    assert load_hardware_run_schema() == load_hardware_run_schema("2")
+    with pytest.raises(ValueError, match="no admitida"):
+        load_hardware_run_schema("3")
+
+
+@pytest.mark.parametrize("version", SUPPORTED_SCHEMA_VERSIONS)
+def test_schema_lists_exactly_the_evidence_checks(version: str) -> None:
+    schema = load_hardware_run_schema(version)
     checks = schema["properties"]["evidence"]["properties"]["checks"]["oneOf"][1]
     assert tuple(checks["required"]) == EVIDENCE_CHECKS
 
@@ -69,14 +94,36 @@ def test_valid_unverified_done_record(make_record: RecordFactory) -> None:
 def test_valid_queued_record_after_timeout(make_record: RecordFactory) -> None:
     record = make_record(
         status="queued",
-        result=None,
-        validation=None,
         calibration=None,
         **{
+            "circuits.0.result": None,
+            "circuits.0.validation": None,
             "job.provider_status": "QUEUED",
-            "evidence.class": "unverified",
-            "evidence.checks": None,
+            **_UNVERIFIED,
         },
+    )
+    validate_hardware_run_dict(record)
+
+
+def test_valid_measured_batch_with_analysis(make_record: RecordFactory) -> None:
+    analysis = {
+        "criterion": "todos los circuitos pasan",
+        "metrics": {"circuits": 2.0},
+        "verdict": {"status": "pass", "detail": "2/2", "max_error": None},
+    }
+    record = _two_circuits(make_record(analysis=analysis))
+    validate_hardware_run_dict(record)
+
+
+def test_valid_done_record_without_counts(make_record: RecordFactory) -> None:
+    """Un job terminado cuyo proveedor no dio cuentas queda sin resultados y ``unverified``."""
+    record = make_record(
+        **{
+            "circuits.0.result": None,
+            "circuits.0.validation": None,
+            "evidence.class": "unverified",
+            "evidence.checks.job_done": False,
+        }
     )
     validate_hardware_run_dict(record)
 
@@ -85,18 +132,27 @@ def test_valid_queued_record_after_timeout(make_record: RecordFactory) -> None:
     ("changes", "message"),
     [
         ({"backend.simulator": True}, "backend"),
-        ({"schema_version": "2"}, "schema_version"),
+        ({"schema_version": "3"}, "schema_version"),
+        ({"schema_version": None}, "schema_version"),
         ({"record_type": "result"}, "record_type"),
         ({"status": "lost"}, "status"),
         ({"provider.instance_fingerprint": "crn:v1:bluemix"}, "instance_fingerprint"),
         ({"provider.api_key": "x"}, "provider"),
         ({"timestamps.prepared": "10/12/2026"}, "timestamps/prepared"),
-        ({"reference.evidence_class": "hardware_measured"}, "reference/evidence_class"),
-        ({"result.counts.00": -1}, "result"),
+        (
+            {"circuits.0.reference.evidence_class": "hardware_measured"},
+            "circuits/0/reference/evidence_class",
+        ),
+        ({"circuits.0.result.counts.00": -1}, "circuits/0/result"),
         ({"evidence.class": "simulated"}, "evidence/class"),
         ({"execution.shots": 0}, "execution/shots"),
+        ({"execution.max_circuits": 0}, "execution/max_circuits"),
+        ({"execution.initial_layout": [-1, 0]}, "execution/initial_layout"),
+        ({"circuits": []}, "circuits"),
+        ({"circuit": {}}, "circuit"),
+        ({"analysis": {"criterion": "x"}}, "analysis"),
         ({"job": None}, "job"),
-        ({"result": None}, "result"),
+        ({"circuits.0.result": None}, "circuits/0/result"),
         ({"provider": None}, "provider"),
         ({"status": "running"}, "status"),
         ({"evidence.checks.backend_physical": False}, "backend_physical"),
@@ -112,20 +168,44 @@ def test_schema_rejects(make_record: RecordFactory, changes: dict[str, Any], mes
 @pytest.mark.parametrize(
     ("changes", "message"),
     [
-        ({"reference.probabilities": {"000": 1.0}}, "reference/probabilities: claves"),
-        ({"reference.probabilities": {"00": 0.5, "11": 0.4}}, "no suma 1"),
-        ({"result.counts": {"000": 1024}}, "result/counts: claves"),
-        ({"result.counts": {"00": 1000}}, "no suma execution/shots"),
-        ({"execution.max_qubits": 1}, "max_qubits"),
-        ({"circuit.layout": [5]}, "layout"),
+        (
+            {"circuits.0.reference.probabilities": {"000": 1.0}},
+            "circuits/0/reference/probabilities: claves",
+        ),
+        ({"circuits.0.reference.probabilities": {"00": 0.5, "11": 0.4}}, "no suma 1"),
+        ({"circuits.0.result.counts": {"000": 1024}}, "circuits/0/result/counts: claves"),
+        ({"circuits.0.result.counts": {"00": 1000}}, "no suma execution/shots"),
+        ({"execution.max_qubits": 1}, "circuits/0/num_qubits supera execution/max_qubits"),
+        ({"circuits.0.layout": [5]}, "circuits/0/layout"),
+        ({"execution.initial_layout": [5]}, "execution/initial_layout"),
         ({"backend.num_qubits": 1}, "backend/num_qubits"),
         (
-            {"status": "submitted", "job": None, "evidence.class": "unverified", "result": None},
+            {
+                "status": "submitted",
+                "job": None,
+                "circuits.0.result": None,
+                "circuits.0.validation": None,
+                **_UNVERIFIED,
+            },
             "exige un job",
         ),
+        ({"evidence.class": "unverified"}, "evidence/class no corresponde"),
         (
-            {"evidence.class": "unverified"},
-            "evidence/class no corresponde",
+            {"circuits.0.result": None, "evidence.class": "unverified"} | _UNVERIFIED,
+            "circuits/0/validation exige circuits/0/result",
+        ),
+        (
+            {
+                "circuits.0.result": None,
+                "circuits.0.validation": None,
+                "analysis": {
+                    "criterion": "c",
+                    "metrics": {},
+                    "verdict": {"status": "pass", "detail": "d", "max_error": None},
+                },
+                **_UNVERIFIED,
+            },
+            "analysis exige",
         ),
     ],
 )
@@ -137,8 +217,84 @@ def test_invariants_reject(
     assert any(message in error for error in info.value.errors), info.value.errors
 
 
-def test_round_trip_is_canonical(make_record: RecordFactory) -> None:
+def test_batch_invariants(make_record: RecordFactory) -> None:
+    too_many = _two_circuits(make_record(**{"execution.max_circuits": 1}))
+    repeated = _two_circuits(make_record(), name="ghz2")
+    partial = _two_circuits(make_record(**_UNVERIFIED))
+    partial["circuits"][1].update(result=None, validation=None)
+    for record, message in (
+        (too_many, "max_circuits"),
+        (repeated, "repetidos"),
+        (partial, "de unos circuitos y de otros no"),
+    ):
+        with pytest.raises(HardwareRunValidationError) as info:
+            validate_hardware_run_dict(record)
+        assert any(message in error for error in info.value.errors), info.value.errors
+
+
+# --- Registros v1 (los ya publicados) ---------------------------------------------------------
+
+
+def test_valid_v1_records(make_record_v1: RecordFactory) -> None:
+    validate_hardware_run_dict(make_record_v1())
+    validate_hardware_run_dict(
+        make_record_v1(
+            status="prepared",
+            provider=None,
+            backend=None,
+            job=None,
+            calibration=None,
+            result=None,
+            validation=None,
+            **{"circuit.layout": None, **_UNVERIFIED},
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"reference.probabilities": {"000": 1.0}}, "reference/probabilities: claves"),
+        ({"result.counts": {"00": 1000}}, "result/counts no suma execution/shots"),
+        ({"circuit.layout": [5]}, "circuit/layout"),
+        ({"backend.num_qubits": 1}, "backend/num_qubits menor que circuit/num_qubits"),
+        ({"circuits": []}, "circuits"),
+        ({"evidence.class": "unverified"}, "evidence/class no corresponde"),
+    ],
+)
+def test_v1_is_still_checked(
+    make_record_v1: RecordFactory, changes: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(HardwareRunValidationError) as info:
+        validate_hardware_run_dict(make_record_v1(**changes))
+    assert any(message in error for error in info.value.errors), info.value.errors
+
+
+def test_upgrade_v1_is_a_batch_of_one(
+    make_record_v1: RecordFactory, make_record: RecordFactory
+) -> None:
+    original = make_record_v1()
+    upgraded = upgrade_hardware_run(original)
+    assert upgraded == make_record(
+        **{"execution.max_circuits": 1, "execution.initial_layout": None}
+    )
+    assert original == make_record_v1()  # no modifica la entrada
+
+
+def test_upgrade_v2_returns_a_validated_copy(make_record: RecordFactory) -> None:
     record = make_record()
+    upgraded = upgrade_hardware_run(record)
+    assert upgraded == record
+    assert upgraded is not record
+    upgraded["circuits"][0]["name"] = "otro"
+    assert record["circuits"][0]["name"] == "ghz2"
+    with pytest.raises(HardwareRunValidationError):
+        upgrade_hardware_run(make_record(**{"backend.simulator": True}))
+
+
+@pytest.mark.parametrize("factory", ["make_record", "make_record_v1"])
+def test_round_trip_is_canonical(factory: str, request: pytest.FixtureRequest) -> None:
+    record = request.getfixturevalue(factory)()
     text = dumps_hardware_run(record)
     assert text.endswith("\n")
     assert loads_hardware_run(text) == record
@@ -154,7 +310,7 @@ def test_dumps_validates_before_writing(make_record: RecordFactory) -> None:
 
 def test_dumps_rejects_nan(make_record: RecordFactory) -> None:
     with pytest.raises(ValueError, match="JSON"):
-        dumps_hardware_run(make_record(**{"validation.metrics.tvd": float("nan")}))
+        dumps_hardware_run(make_record(**{"circuits.0.validation.metrics.tvd": float("nan")}))
 
 
 @pytest.mark.parametrize("token", ["NaN", "Infinity", "-Infinity"])

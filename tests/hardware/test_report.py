@@ -1,7 +1,8 @@
-"""Informe Markdown de registros de hardware (#87)."""
+"""Informe Markdown de registros de hardware (#87, #96)."""
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Callable
 from typing import Any
 
@@ -46,21 +47,19 @@ def test_prepared_report_has_reference_only(make_record: RecordFactory) -> None:
         backend=None,
         job=None,
         calibration=None,
-        result=None,
-        validation=None,
+        **{"circuits.0.result": None, "circuits.0.validation": None},
         **{"evidence.class": "unverified", "evidence.checks": None},
     )
     text = render_report(record)
     assert "- Job remoto: —" in text
     assert "| `00` | — | — | 0.5 |" in text
-    assert "## Validación" not in text
+    assert "Validación" not in text
 
 
 def test_summary_of_pending_job_explains_recovery(make_record: RecordFactory) -> None:
     record = make_record(
         status="queued",
-        result=None,
-        validation=None,
+        **{"circuits.0.result": None, "circuits.0.validation": None},
         calibration=None,
         **{"evidence.class": "unverified", "evidence.checks": None},
     )
@@ -73,8 +72,7 @@ def test_summary_of_pending_job_explains_recovery(make_record: RecordFactory) ->
 def test_summary_of_submitted_job_points_to_collect(make_record: RecordFactory) -> None:
     record = make_record(
         status="submitted",
-        result=None,
-        validation=None,
+        **{"circuits.0.result": None, "circuits.0.validation": None},
         calibration=None,
         **{"evidence.class": "unverified", "evidence.checks": None},
     )
@@ -96,8 +94,7 @@ def test_report_without_provider_has_no_quota(make_record: RecordFactory) -> Non
             provider=None,
             backend=None,
             job=None,
-            result=None,
-            validation=None,
+            **{"circuits.0.result": None, "circuits.0.validation": None},
             calibration=None,
             **{"evidence.class": "unverified", "evidence.checks": None},
         )
@@ -121,3 +118,56 @@ def test_report_has_no_instance_identifier(make_record: RecordFactory) -> None:
     assert "crn:" not in text
     assert CRN not in text
     assert "0123456789abcdef" in text  # solo la huella
+
+
+def test_report_has_summary_table_and_circuit_section(make_record: RecordFactory) -> None:
+    text = render_report(make_record())
+    assert "## Resumen por circuito" in text
+    assert "| 0 | `ghz2` | 2 | 4 | [5, 6] | `pass` — ok |" in text
+    assert "### 0 · `ghz2` (2 qubits)" in text
+    assert "#### Validación de `ghz2`" in text
+    assert "- Circuitos en el job: 1 (un PUB cada uno) · shots por circuito: 1024" in text
+    assert "- Layout inicial compartido: [5, 6]" in text
+    assert "no son independientes" not in text
+
+
+def _batch(make_record: RecordFactory, **changes: Any) -> dict[str, Any]:
+    record = make_record(**changes)
+    second = copy.deepcopy(record["circuits"][0])
+    second["name"] = "ghz2_b"
+    second["validation"]["verdict"] = {"status": "fail", "detail": "malo", "max_error": 0.4}
+    record["circuits"].append(second)
+    return record
+
+
+def test_batch_report_lists_every_circuit(make_record: RecordFactory) -> None:
+    analysis = {
+        "criterion": "criterio del lote",
+        "metrics": {"fidelity": 0.61},
+        "verdict": {"status": "pass", "detail": "F > 0.5", "max_error": None},
+    }
+    record = _batch(make_record, analysis=analysis)
+    text = render_report(record)
+    assert "# Ejecución en QPU: lote de 2 circuitos (ghz.v1)" in text
+    assert "| 1 | `ghz2_b` | 2 | 4 | [5, 6] | `fail` — malo |" in text
+    assert "### 1 · `ghz2_b` (2 qubits)" in text
+    assert "## Veredicto del experimento" in text
+    assert "Criterio: criterio del lote" in text
+    assert "| `fidelity` | 0.61 |" in text
+    assert "no son independientes" in text
+    summary = render_summary(record)
+    assert "### UMBRAL · QPU · lote de 2 circuitos (ghz.v1)" in summary
+    assert "- Circuitos en el job: 2" in summary
+    assert "  - `ghz2`: `pass` — ok" in summary
+    assert "  - `ghz2_b`: `fail` — malo" in summary
+    assert "- Veredicto del experimento: `pass` — F > 0.5" in summary
+
+
+def test_v1_record_renders_like_its_v2_upgrade(
+    make_record_v1: RecordFactory, make_record: RecordFactory
+) -> None:
+    v1 = make_record_v1()
+    v2 = make_record(**{"execution.max_circuits": 1, "execution.initial_layout": None})
+    assert render_report(v1) == render_report(v2)
+    assert render_summary(v1) == render_summary(v2)
+    assert "| `00` | 500 | 0.4883 | 0.5 |" in render_report(v1)

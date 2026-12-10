@@ -36,7 +36,7 @@ Todo desde **Actions → qpu → Run workflow**, rama `main`. Cada ejecución pi
 1. **Comprobar la cuenta** (no envía nada): `action = check-account`. El resumen del run debe mostrar plan `open` (`free`), región `us-east`, la cuota restante y los backends físicos con su cola.
 2. **Enviar el primer experimento**: `action = submit`, `experiment = bell`, `shots = 1024`, `confirm = EJECUTAR EN QPU`. El resumen muestra el ID del job en cuanto IBM lo acepta, y el artefacto `qpu-submitted-<run>` guarda el registro antes de esperar. Después el workflow espera hasta 40 minutos.
 3. **Si la cola tarda más**: el run termina en verde con el job `queued` o `running`. Lanza `action = recover` con ese `job_id` cuando quieras recogerlo.
-4. **Resultado**: el artefacto `qpu-run-<run>` contiene el registro `hardware-run-<run_id>.json` (`hardware_run.v1`) y su informe `.md`. La evidencia es `hardware_measured` solo si se cumplen las 7 comprobaciones de procedencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)).
+4. **Resultado**: el artefacto `qpu-run-<run>` contiene el registro `hardware-run-<run_id>.json` (`hardware_run.v2`, con un bloque por circuito) y su informe `.md`. La evidencia es `hardware_measured` solo si se cumplen las 7 comprobaciones de procedencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)).
 5. **Publicación**: el registro se copia a [`docs/research/hardware-runs/`](../research/hardware-runs/) y se añade su fila a [ejecuciones en QPU](../research/hardware-runs.md), con enlace al run. `tests/hardware/test_published_runs.py` comprueba que cada registro es válido, que su validación se recalcula igual desde las cuentas y que el informe lo cita. La primera ejecución ([#88](https://github.com/clevervi/Umbral/issues/88)) se publicó así el 2026-12-10.
 
 Los artefactos se conservan 30 días. El registro nunca contiene la API key ni el CRN: la instancia aparece como huella SHA-256 de 16 caracteres.
@@ -48,8 +48,9 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | Control | Valor |
 |---|---|
 | Plan e instancia | `plan == open`, `pricing_type == free`, CRN de `us-east`, instancia activa = configurada; nunca selección automática de instancia |
-| Experimentos | Lista cerrada: `bell`, `ghz3`, `ghz5` (≤ 5 qubits) |
-| Shots | 256, 512 o 1024 |
+| Experimentos | Lista cerrada: `bell`, `ghz3`, `ghz5` y `ghz_sizes` (GHZ de 2, 3 y 5 qubits en un job); ≤ 5 qubits por circuito |
+| Circuitos por job | ≤ 24, un PUB cada uno; el tope de tiempo y la cuota son del job completo |
+| Shots | 256, 512 o 1024 por circuito |
 | Tiempo de QPU por job | ≤ 30 s (`max_execution_time`; IBM cancela el job si lo supera) |
 | Cuota mínima restante para enviar | 60 s |
 | Modo | Job suelto, sin sesiones; sin twirling ni desacoplamiento dinámico |

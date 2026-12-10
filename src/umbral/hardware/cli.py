@@ -48,6 +48,7 @@ from umbral.hardware.lifecycle import (
 from umbral.hardware.limits import (
     ALLOWED_SHOTS,
     DEFAULT_SHOTS,
+    MAX_CIRCUITS,
     MAX_EXECUTION_TIME_S,
     MAX_QUBITS,
     MIN_REMAINING_SECONDS,
@@ -233,8 +234,9 @@ def _status(session: Session, out: _Out) -> int:
         out.line(ibm.NOT_CONFIGURED_MESSAGE)
     out.line(f"experimentos permitidos: {', '.join(EXPERIMENTS)}")
     out.line(
-        f"límites: shots {ALLOWED_SHOTS}, ≤ {MAX_QUBITS} qubits, ≤ {MAX_EXECUTION_TIME_S} s de "
-        f"QPU por job, cuota mínima restante {MIN_REMAINING_SECONDS} s"
+        f"límites: shots {ALLOWED_SHOTS}, ≤ {MAX_QUBITS} qubits, ≤ {MAX_CIRCUITS} circuitos y "
+        f"≤ {MAX_EXECUTION_TIME_S} s de QPU por job, cuota mínima restante "
+        f"{MIN_REMAINING_SECONDS} s"
     )
     out.summary(f"### UMBRAL · QPU\n\n- Proveedor `{session.provider.name}`: `{status}`")
     return 0
@@ -339,14 +341,17 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         )
         return EXIT_USAGE
     experiment = get_experiment(args.experiment)
+    count = len(experiment.batch)
     lines = [
         "### UMBRAL · QPU · petición",
         "",
         f"- Acción: `{args.action}`",
-        f"- Experimento: `{experiment.key}` ({experiment.description}), {args.shots} shots",
+        f"- Experimento: `{experiment.key}` ({experiment.description}), {count} "
+        f"{'circuito' if count == 1 else 'circuitos'} en un job, {args.shots} shots por circuito",
         f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
-        f"- Límites: ≤ {MAX_QUBITS} qubits, ≤ {MAX_EXECUTION_TIME_S} s de QPU por job, cuota "
-        f"mínima restante {MIN_REMAINING_SECONDS} s; solo Open Plan gratuito en us-east",
+        f"- Límites: ≤ {MAX_QUBITS} qubits, ≤ {MAX_CIRCUITS} circuitos y ≤ "
+        f"{MAX_EXECUTION_TIME_S} s de QPU por job, cuota mínima restante "
+        f"{MIN_REMAINING_SECONDS} s; solo Open Plan gratuito en us-east",
     ]
     if args.action == "recover":
         lines.append(f"- Job a recuperar: `{args.job_id}`")

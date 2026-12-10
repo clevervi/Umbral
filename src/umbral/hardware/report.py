@@ -1,18 +1,22 @@
-"""Informe Markdown de un registro ``hardware_run.v1`` (#87).
+"""Informe Markdown de un registro ``hardware_run`` (#87, #96).
 
 El informe separa siempre lo medido en hardware de la referencia simulada, en columnas con su
 clase de evidencia (METHODOLOGY §2). Si la evidencia no está verificada, la columna medida se
 etiqueta ``unverified`` y el informe lo dice antes que cualquier cifra. No incluye credenciales
 ni el identificador de la instancia: el registro no los contiene.
+
+Un job puede llevar varios circuitos: el informe da un resumen con una fila por circuito, el
+veredicto del experimento completo si lo hay, y después una sección por circuito con sus cuentas
+y su validación. Los registros v1 se convierten a v2 antes de escribirse.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 from umbral.core.hardware import EVIDENCE_CHECKS
-from umbral.core.hardware_record import validate_hardware_run_dict
+from umbral.core.hardware_record import upgrade_hardware_run
 
 __all__ = ["render_report", "render_summary"]
 
@@ -23,6 +27,11 @@ _LIMITATIONS = (
     "Medir en la base computacional solo da poblaciones; no certifica entrelazamiento.",
     "Circuitos de pocos qubits: no dicen nada sobre la viabilidad de algoritmos criptográficos "
     "de tamaño real (UMBRAL-0008).",
+)
+
+_BATCH_LIMITATION = (
+    "Los circuitos de un mismo job comparten calibración, qubits físicos y ventana de "
+    "ejecución: sus resultados no son independientes entre sí."
 )
 
 
@@ -42,18 +51,37 @@ def _measured_label(record: Mapping[str, Any]) -> str:
     )
 
 
+def _circuits(record: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
+    return cast("Sequence[Mapping[str, Any]]", record["circuits"])
+
+
+def _title(record: Mapping[str, Any]) -> str:
+    circuits = _circuits(record)
+    name = circuits[0]["name"] if len(circuits) == 1 else f"lote de {len(circuits)} circuitos"
+    return f"{name} ({record['experiment_id']})"
+
+
+def _verdict(validation: Mapping[str, Any] | None) -> str:
+    if not validation:
+        return "—"
+    verdict = validation["verdict"]
+    return f"`{verdict['status']}` — {verdict['detail']}"
+
+
 def render_summary(record: Mapping[str, Any]) -> str:
     """Resumen corto para ``GITHUB_STEP_SUMMARY`` o la consola: estado, job y siguiente paso."""
-    validate_hardware_run_dict(record)
+    record = upgrade_hardware_run(record)
     job = cast("Mapping[str, Any] | None", record["job"])
     backend = cast("Mapping[str, Any] | None", record["backend"])
+    circuits = _circuits(record)
     lines = [
-        f"### UMBRAL · QPU · {record['circuit']['name']} ({record['experiment_id']})",
+        f"### UMBRAL · QPU · {_title(record)}",
         "",
         f"- Estado: `{record['status']}`",
         f"- Evidencia: {_measured_label(record)}",
         f"- Backend: `{backend['name']}`" if backend else "- Backend: —",
         f"- Job remoto: `{job['id']}`" if job else "- Job remoto: — (no enviado)",
+        f"- Circuitos en el job: {len(circuits)}",
         f"- run_id: `{record['run_id']}`",
     ]
     if record["status"] == "submitted" and job:
@@ -67,15 +95,20 @@ def render_summary(record: Mapping[str, Any]) -> str:
             "- Pendiente: lanza `qpu.yml` con `action=recover` y "
             f"`job_id={job['id']}` para recoger el resultado."
         )
-    if record["validation"]:
-        verdict = record["validation"]["verdict"]
-        lines.append(f"- Veredicto: `{verdict['status']}` — {verdict['detail']}")
+    validated = [c for c in circuits if c["validation"]]
+    if len(circuits) == 1 and validated:
+        lines.append(f"- Veredicto: {_verdict(validated[0]['validation'])}")
+    elif validated:
+        lines.append("- Veredictos:")
+        lines += [f"  - `{c['name']}`: {_verdict(c['validation'])}" for c in validated]
+    if record["analysis"]:
+        lines.append(f"- Veredicto del experimento: {_verdict(record['analysis'])}")
     return "\n".join(lines) + "\n"
 
 
-def _counts_table(record: Mapping[str, Any]) -> list[str]:
-    reference = cast("Mapping[str, float]", record["reference"]["probabilities"])
-    result = cast("Mapping[str, Any] | None", record["result"])
+def _counts_table(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list[str]:
+    reference = cast("Mapping[str, float]", circuit["reference"]["probabilities"])
+    result = cast("Mapping[str, Any] | None", circuit["result"])
     counts: Mapping[str, int] = cast("Mapping[str, int]", result["counts"]) if result else {}
     shots = sum(counts.values())
     keys = sorted(set(reference) | set(counts), key=lambda k: (-counts.get(k, 0), k))
@@ -93,17 +126,71 @@ def _counts_table(record: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _validation_section(validation: Mapping[str, Any], heading: str) -> list[str]:
+    verdict = validation["verdict"]
+    return [
+        heading,
+        "",
+        f"Criterio: {validation['criterion']}",
+        "",
+        "| Métrica | Valor |",
+        "|---|---:|",
+        *[f"| `{k}` | {_fmt(v)} |" for k, v in sorted(validation["metrics"].items())],
+        "",
+        f"Veredicto: **{verdict['status']}** — {verdict['detail']}",
+        "",
+    ]
+
+
+def _summary_table(record: Mapping[str, Any]) -> list[str]:
+    lines = [
+        "## Resumen por circuito",
+        "",
+        "| # | Circuito | Qubits | Profundidad transpilada | Layout físico | Veredicto |",
+        "|---:|---|---:|---:|---|---|",
+    ]
+    for index, circuit in enumerate(_circuits(record)):
+        lines.append(
+            f"| {index} | `{circuit['name']}` | {circuit['num_qubits']} | "
+            f"{_fmt(circuit['depth'])} | {circuit['layout'] or '—'} | "
+            f"{_verdict(circuit['validation'])} |"
+        )
+    return [*lines, ""]
+
+
+def _circuit_section(
+    record: Mapping[str, Any], index: int, circuit: Mapping[str, Any]
+) -> list[str]:
+    lines = [
+        f"### {index} · `{circuit['name']}` ({circuit['num_qubits']} qubits)",
+        "",
+        f"- Profundidad transpilada {_fmt(circuit['depth'])}, layout físico "
+        f"{circuit['layout'] or '—'}",
+        f"- Puertas transpiladas: {circuit['ops'] or '—'}",
+        "",
+        *_counts_table(record, circuit),
+        "",
+        f"Referencia: motor `{circuit['reference']['engine']}` v"
+        f"{circuit['reference']['engine_version']} (simulación exacta).",
+        "",
+    ]
+    validation = cast("Mapping[str, Any] | None", circuit["validation"])
+    if validation:
+        lines += _validation_section(validation, f"#### Validación de `{circuit['name']}`")
+    return lines
+
+
 def render_report(record: Mapping[str, Any]) -> str:
     """Informe completo de una ejecución, validado antes de escribirse."""
-    validate_hardware_run_dict(record)
+    record = upgrade_hardware_run(record)
     provider = cast("Mapping[str, Any] | None", record["provider"])
     backend = cast("Mapping[str, Any] | None", record["backend"])
     job = cast("Mapping[str, Any] | None", record["job"])
-    circuit = cast("Mapping[str, Any]", record["circuit"])
+    circuits = _circuits(record)
     execution = cast("Mapping[str, Any]", record["execution"])
     software = cast("Mapping[str, Any]", record["software"])
     lines = [
-        f"# Ejecución en QPU: {circuit['name']} ({record['experiment_id']})",
+        f"# Ejecución en QPU: {_title(record)}",
         "",
         f"**Evidencia: {_measured_label(record)}** · estado `{record['status']}` · "
         f"run_id `{record['run_id']}`",
@@ -134,43 +221,21 @@ def render_report(record: Mapping[str, Any]) -> str:
         f"{_fmt(provider['usage_limit_seconds'])} s (no descuenta este job)"
         if provider
         else "- Cuota de QPU: —",
-        f"- Shots: {execution['shots']} · tiempo máximo de QPU por job: "
+        f"- Circuitos en el job: {len(circuits)} (un PUB cada uno) · shots por circuito: "
+        f"{execution['shots']} · tiempo máximo de QPU del job: "
         f"{execution['max_execution_time_s']} s",
-        f"- Circuito: {circuit['num_qubits']} qubits, profundidad transpilada "
-        f"{_fmt(circuit['depth'])}, layout físico {circuit['layout'] or '—'}",
-        f"- Puertas transpiladas: {circuit['ops'] or '—'}",
+        f"- Layout inicial compartido: {execution['initial_layout'] or '—'}",
         f"- Software: umbral {software['umbral']}, adaptador {software['adapter']}, "
         f"Python {software['python']}, SDK {dict(software['sdk'])}, commit "
         f"{software['commit'] or '—'}",
     ]
-    lines += [
-        "## Ejecución",
-        "",
-        *bullets,
-        "",
-        "## Resultados",
-        "",
-        *_counts_table(record),
-        "",
-        f"Referencia: motor `{record['reference']['engine']}` v"
-        f"{record['reference']['engine_version']} (simulación exacta).",
-        "",
-    ]
-    validation = cast("Mapping[str, Any] | None", record["validation"])
-    if validation:
-        verdict = validation["verdict"]
-        lines += [
-            "## Validación",
-            "",
-            f"Criterio: {validation['criterion']}",
-            "",
-            "| Métrica | Valor |",
-            "|---|---:|",
-            *[f"| `{k}` | {_fmt(v)} |" for k, v in sorted(validation["metrics"].items())],
-            "",
-            f"Veredicto: **{verdict['status']}** — {verdict['detail']}",
-            "",
-        ]
+    lines += ["## Ejecución", "", *bullets, "", *_summary_table(record)]
+    analysis = cast("Mapping[str, Any] | None", record["analysis"])
+    if analysis:
+        lines += _validation_section(analysis, "## Veredicto del experimento")
+    lines += ["## Resultados por circuito", ""]
+    for index, circuit in enumerate(circuits):
+        lines += _circuit_section(record, index, circuit)
     calibration = cast("Mapping[str, Any] | None", record["calibration"])
     if calibration and calibration.get("qubits"):
         lines += [
@@ -195,5 +260,6 @@ def render_report(record: Mapping[str, Any]) -> str:
                 + ", ".join(f"`{name}` {_fmt(err)}" for name, err in sorted(gates.items())),
             ]
         lines.append("")
-    lines += ["## Limitaciones", "", *[f"- {text}" for text in _LIMITATIONS], ""]
+    limitations = [*_LIMITATIONS, *([_BATCH_LIMITATION] if len(circuits) > 1 else [])]
+    lines += ["## Limitaciones", "", *[f"- {text}" for text in limitations], ""]
     return "\n".join(lines) + "\n"

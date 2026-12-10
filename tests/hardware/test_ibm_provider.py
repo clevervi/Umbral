@@ -35,6 +35,13 @@ def _bell_measured() -> Circuit:
     return CircuitBuilder(2, 2, name="bell").h(0).cx(0, 1).measure(0, 0).measure(1, 1).build()
 
 
+def _ghz3_measured() -> Circuit:
+    builder = CircuitBuilder(3, 3, name="ghz3").h(0).cx(0, 1).cx(1, 2)
+    for q in range(3):
+        builder.measure(q, q)
+    return builder.build()
+
+
 def _provider(env: dict[str, str], sdk: Any) -> IBMQuantumProvider:
     return IBMQuantumProvider(environ=env, sdk=sdk, clock=lambda: "2026-12-10T12:00:02Z")
 
@@ -294,15 +301,36 @@ def test_compile_records_original_and_transpiled(ibm_env: dict[str, str], fake_s
     compiled = provider.compile(_bell_measured(), backend)
     assert compiled.backend == backend.name
     assert compiled.layout == (10, 11)
+    assert compiled.initial_layout == (10, 11)
     assert compiled.num_clbits == 2
     assert compiled.original_qasm3.startswith("OPENQASM 3.0;")
+
+
+def test_compile_passes_the_initial_layout(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend, (4, 3))
+    assert fake_sdk.transpile_calls[-1] == {"circuit": "bell", "initial_layout": (4, 3)}
+    assert compiled.initial_layout == (4, 3)
+    assert compiled.layout == (4, 3)
+
+
+@pytest.mark.parametrize("layout", [(1,), (1, 1), (1, -1), (1, 5)])
+def test_compile_rejects_invalid_initial_layout(
+    ibm_env: dict[str, str], fake_sdk: Any, layout: tuple[int, ...]
+) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    with pytest.raises(BackendSelectionError, match="layout inicial"):
+        provider.compile(_bell_measured(), backend, layout)
+    assert fake_sdk.transpile_calls == []
 
 
 def test_submit_sets_limits_and_disables_extras(ibm_env: dict[str, str], fake_sdk: Any) -> None:
     provider = _verified(ibm_env, fake_sdk)
     (backend, *_) = provider.list_backends()
     compiled = provider.compile(_bell_measured(), backend)
-    handle = provider.submit(compiled, execution_limits(512), ["umbral-exp-bell"])
+    handle = provider.submit([compiled], execution_limits(512), ["umbral-exp-bell"])
     assert handle.job_id == "job-001"
     assert handle.backend == backend.name
     assert handle.submitted_at == "2026-12-10T12:00:02Z"
@@ -317,13 +345,51 @@ def test_submit_sets_limits_and_disables_extras(ibm_env: dict[str, str], fake_sd
     assert sampler.runs == [{"pubs": [compiled.payload], "shots": 512}]
 
 
+def test_submit_sends_one_job_with_one_pub_per_circuit(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    batch = [
+        provider.compile(_ghz3_measured(), backend),
+        provider.compile(_bell_measured(), backend),
+    ]
+    handle = provider.submit(batch, execution_limits(256), ["umbral"])
+    (sampler,) = fake_sdk.samplers
+    assert sampler.runs == [{"pubs": [c.payload for c in batch], "shots": 256}]
+    assert sampler.options.max_execution_time == 30  # tope del job completo
+    assert handle.backend == backend.name
+    assert list(fake_sdk.service_obj.jobs) == [handle.job_id]
+
+
+def test_submit_rejects_empty_and_oversized_batches(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    with pytest.raises(ProviderError, match="no tiene circuitos"):
+        provider.submit([], execution_limits(), [])
+    limits = dataclasses.replace(execution_limits(), max_circuits=2)
+    with pytest.raises(PlanNotAllowedError, match="3 circuitos superan el límite de 2"):
+        provider.submit([compiled] * 3, limits, [])
+    assert fake_sdk.samplers == []
+
+
+def test_submit_rejects_batches_across_backends(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    first, second, *_ = provider.list_backends()
+    batch = [provider.compile(_bell_measured(), first), provider.compile(_bell_measured(), second)]
+    with pytest.raises(BackendSelectionError, match="mismo backend"):
+        provider.submit(batch, execution_limits(), [])
+    assert fake_sdk.samplers == []
+
+
 def test_submit_requires_verified_account(ibm_env: dict[str, str], fake_sdk: Any) -> None:
     verified = _verified(ibm_env, fake_sdk)
     (backend, *_) = verified.list_backends()
     compiled = verified.compile(_bell_measured(), backend)
     fresh = _provider(ibm_env, fake_sdk)
     with pytest.raises(PlanNotAllowedError):
-        fresh.submit(compiled, execution_limits(), [])
+        fresh.submit([compiled], execution_limits(), [])
     assert fake_sdk.samplers == []
 
 
@@ -333,7 +399,7 @@ def test_submit_aborts_without_enough_quota(ibm_env: dict[str, str], fake_sdk: A
     (backend, *_) = provider.list_backends()
     compiled = provider.compile(_bell_measured(), backend)
     with pytest.raises(QuotaError, match="59"):
-        provider.submit(compiled, execution_limits(), [])
+        provider.submit([compiled], execution_limits(), [])
     assert fake_sdk.samplers == []
 
 
@@ -346,8 +412,9 @@ def test_submit_rejects_circuits_over_the_qubit_limit(
     for q in range(6):
         builder.measure(q, q)
     compiled = provider.compile(builder.build(), backend)
+    small = provider.compile(_bell_measured(), backend)
     with pytest.raises(PlanNotAllowedError, match="6 qubits"):
-        provider.submit(compiled, execution_limits(), [])
+        provider.submit([small, compiled], execution_limits(), [])
     assert fake_sdk.samplers == []
 
 
@@ -356,7 +423,7 @@ def test_submit_failure_is_redacted(ibm_env: dict[str, str], fake_sdk: Any) -> N
     provider = _verified(ibm_env, fake_sdk)
     (backend, *_) = provider.list_backends()
     with pytest.raises(ProviderError) as info:
-        provider.submit(provider.compile(_bell_measured(), backend), execution_limits(), [])
+        provider.submit([provider.compile(_bell_measured(), backend)], execution_limits(), [])
     assert API_KEY not in str(info.value)
 
 
@@ -366,7 +433,7 @@ def test_submit_failure_is_redacted(ibm_env: dict[str, str], fake_sdk: Any) -> N
 def _submitted(env: dict[str, str], sdk: Any) -> tuple[IBMQuantumProvider, str, str]:
     provider = _verified(env, sdk)
     (backend, *_) = provider.list_backends()
-    handle = provider.submit(provider.compile(_bell_measured(), backend), execution_limits(), [])
+    handle = provider.submit([provider.compile(_bell_measured(), backend)], execution_limits(), [])
     return provider, handle.job_id, backend.name
 
 
@@ -410,7 +477,8 @@ def test_fetch_done_result_is_big_endian_with_provenance(
     fake_sdk.counts_le = {"01": 600, "10": 424}  # Qiskit: bit clásico 0 a la derecha
     provider, job_id, backend = _submitted(ibm_env, fake_sdk)
     result = provider.fetch(job_id, qubits=(10, 11))
-    assert dict(result.counts or {}) == {"10": 600, "01": 424}
+    assert result.counts is not None
+    assert [dict(pub) for pub in result.counts] == [{"10": 600, "01": 424}]
     assert result.backend == backend
     assert not result.backend_is_simulator
     assert not result.backend_is_local
@@ -423,6 +491,21 @@ def test_fetch_done_result_is_big_endian_with_provenance(
     assert calibration["two_qubit_gate_errors"] == {"cz_10_11": 0.004}
     assessment = assess_evidence(result, account=provider.account, expected_backend=backend)
     assert assessment.evidence_class == "hardware_measured"
+
+
+def test_fetch_returns_counts_of_each_pub_in_order(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["DONE"]}
+    fake_sdk.counts_le = [{"001": 7, "110": 3}, {"01": 10}]
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    batch = [
+        provider.compile(_ghz3_measured(), backend),
+        provider.compile(_bell_measured(), backend),
+    ]
+    job_id = provider.submit(batch, execution_limits(), []).job_id
+    result = provider.fetch(job_id)
+    assert result.counts is not None
+    assert [dict(pub) for pub in result.counts] == [{"100": 7, "011": 3}, {"10": 10}]
 
 
 def test_fetch_prefers_qpu_charge_time(ibm_env: dict[str, str], fake_sdk: Any) -> None:

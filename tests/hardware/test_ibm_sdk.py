@@ -19,6 +19,7 @@ from umbral.hardware.ibm import (
     _is_local,  # pyright: ignore[reportPrivateUsage]
     _is_simulator,  # pyright: ignore[reportPrivateUsage]
 )
+from umbral.research.entanglement import ghz_circuit
 
 pytest.importorskip("qiskit_ibm_runtime")
 
@@ -59,6 +60,33 @@ def test_transpiled_counts_are_big_endian(builder: CircuitBuilder, expected: str
     sampler = importlib.import_module("qiskit.primitives").StatevectorSampler(seed=7)
     counts = sampler.run([transpiled.payload], shots=32).result()[0].join_data().get_counts()
     assert _big_endian(counts) == {expected: 32}
+
+
+def test_initial_layout_is_reported_and_can_be_imposed() -> None:
+    """El prefijo del layout inicial del circuito más ancho se impone al más estrecho (#96)."""
+    sdk = QiskitIBMSdk()
+    backend = _fake_backend()
+    wide = sdk.transpile(ghz_circuit(3), backend)
+    assert len(wide.initial_layout) == 3
+    assert len(set(wide.initial_layout)) == 3
+    narrow = sdk.transpile(ghz_circuit(2), backend, wide.initial_layout[:2])
+    assert narrow.initial_layout == wide.initial_layout[:2]
+    assert narrow.layout == wide.initial_layout[:2]  # GHZ en cadena: sin enrutado
+
+
+def test_one_job_with_several_pubs_keeps_their_order() -> None:
+    """Varios PUB en un ``run``: un resultado por PUB, en el orden de envío y big-endian."""
+    sdk = QiskitIBMSdk()
+    backend = _fake_backend()
+    circuits = [
+        CircuitBuilder(3, 3).x(0).measure(0, 0).measure(1, 1).measure(2, 2).build(),
+        CircuitBuilder(2, 2).x(1).measure(0, 0).measure(1, 1).build(),
+    ]
+    payloads = [sdk.transpile(c, backend).payload for c in circuits]
+    sampler = importlib.import_module("qiskit.primitives").StatevectorSampler(seed=7)
+    result = sampler.run(payloads, shots=16).result()
+    counts = [_big_endian(pub.join_data().get_counts()) for pub in result]
+    assert counts == [{"100": 16}, {"01": 16}]
 
 
 def test_sampler_accepts_the_options_submit_sets() -> None:
