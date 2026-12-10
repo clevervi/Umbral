@@ -1,19 +1,22 @@
-"""Suite de conformidad de motores (#31), parametrizada por cada motor disponible.
+"""Suite de conformidad de motores (#31), parametrizada por motor, método y precisión.
 
 En CI corre con el motor de referencia; el workflow manual ``conformance.yml`` la corre con
 todos los extras instalados, de modo que cada adaptador nuevo (#32 a #36) entra solo al
-registrarse en ``default_registry()``. Tolerancias en ``umbral.engines.conformance.TOLERANCES``
-y tests χ² con alpha = ``ALPHA``.
+registrarse en ``default_registry()``. Cada método que declara un motor se prueba por separado
+(#33: statevector, MPS y stabilizer de Aer); el método ``stabilizer`` solo recibe circuitos
+Clifford. Tolerancias en ``umbral.engines.conformance.TOLERANCES`` y tests χ² con
+alpha = ``ALPHA``.
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from typing import NamedTuple
 
 import pytest
 
-from umbral.core.contracts import EngineAdapter, EngineOptions, Precision
+from umbral.core.contracts import EngineOptions, EngineOutput, Method, Precision
 from umbral.engines.base import default_registry
 from umbral.engines.conformance import (
     ALPHA,
@@ -24,7 +27,7 @@ from umbral.engines.conformance import (
     ghz,
     random_clifford,
 )
-from umbral.engines.ir import CircuitBuilder
+from umbral.engines.ir import Circuit, CircuitBuilder
 from umbral.engines.reference import ReferenceEngine
 
 REGISTRY = default_registry()
@@ -33,40 +36,51 @@ CASES = canonical_cases()
 SHOTS = 20_000
 
 
-def _pairs() -> list[tuple[str, Precision]]:
-    out: list[tuple[str, Precision]] = []
+class Config(NamedTuple):
+    engine: str
+    method: Method
+    precision: Precision
+
+    def __str__(self) -> str:
+        return f"{self.engine}-{self.method}-{self.precision}"
+
+
+def _configs(*, all_precisions: bool) -> list[Config]:
+    """Combinaciones motor x método x precisión. Sin ``all_precisions``, solo la mejor
+    precisión de cada motor (para los tests que no dependen de ella)."""
+    out: list[Config] = []
     for name in ENGINES:
         cap = REGISTRY.create(name).capabilities({})
-        out.extend((name, p) for p in sorted(cap.precisions))
+        best: Precision = "complex128" if "complex128" in cap.precisions else "complex64"
+        precisions: list[Precision] = sorted(cap.precisions) if all_precisions else [best]
+        for method in sorted(cap.methods):
+            # El método stabilizer es exacto: la precisión no cambia nada.
+            chosen: list[Precision] = [best] if method == "stabilizer" else precisions
+            out.extend(Config(name, method, precision) for precision in chosen)
     return out
 
 
-PAIRS = _pairs()
+ALL = _configs(all_precisions=True)
+BEST = _configs(all_precisions=False)
 
 
-def _engine(name: str) -> EngineAdapter:
-    return REGISTRY.create(name)
-
-
-def _opts(engine: EngineAdapter, precision: Precision, shots: int | None = None) -> EngineOptions:
-    method = sorted(engine.capabilities({}).methods)[0]
-    return EngineOptions(method, precision, shots)
-
-
-def _best_precision(engine: EngineAdapter) -> Precision:
-    precisions = engine.capabilities({}).precisions
-    return "complex128" if "complex128" in precisions else "complex64"
+def _execute(
+    config: Config, circuit: Circuit, shots: int | None = None, seed: int = 0
+) -> EngineOutput:
+    engine = REGISTRY.create(config.engine)
+    return engine.run(circuit, EngineOptions(config.method, config.precision, shots), seed)
 
 
 def _max_error(got: Mapping[str, float], expected: Mapping[str, float]) -> float:
     return max(abs(got.get(k, 0.0) - expected.get(k, 0.0)) for k in set(got) | set(expected))
 
 
-def _supports(engine: EngineAdapter, case: ConformanceCase) -> bool:
-    cap = engine.capabilities({})
-    hint = cap.max_qubits_hint
-    fits = hint is None or case.circuit.num_qubits <= hint
-    return fits and (not cap.clifford_only or case.circuit.is_clifford)
+def _skip_unless_supported(config: Config, circuit: Circuit) -> None:
+    cap = REGISTRY.create(config.engine).capabilities({})
+    if cap.max_qubits_hint is not None and circuit.num_qubits > cap.max_qubits_hint:
+        pytest.skip(f"{config} admite hasta {cap.max_qubits_hint} qubits")
+    if (cap.clifford_only or config.method == "stabilizer") and not circuit.is_clifford:
+        pytest.skip(f"{config} solo admite circuitos Clifford")
 
 
 def test_reference_engine_is_always_available() -> None:
@@ -74,31 +88,26 @@ def test_reference_engine_is_always_available() -> None:
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c.name)
-@pytest.mark.parametrize(("engine_name", "precision"), PAIRS)
-def test_exact_distribution(engine_name: str, precision: Precision, case: ConformanceCase) -> None:
-    engine = _engine(engine_name)
-    if not _supports(engine, case):
-        pytest.skip(f"{engine_name} no admite {case.name}")
-    out = engine.run(case.circuit, _opts(engine, precision), seed=0)
+@pytest.mark.parametrize("config", ALL, ids=str)
+def test_exact_distribution(config: Config, case: ConformanceCase) -> None:
+    _skip_unless_supported(config, case.circuit)
+    out = _execute(config, case.circuit)
     assert out.probabilities is not None
     err = _max_error(out.probabilities, case.expected)
-    assert err <= TOLERANCES[precision], f"{case.name}: error {err:.2e}"
+    assert err <= TOLERANCES[config.precision], f"{case.name}: error {err:.2e}"
 
 
 @pytest.mark.parametrize("seed", range(8))
-@pytest.mark.parametrize(("engine_name", "precision"), PAIRS)
-def test_random_clifford_matches_reference(
-    engine_name: str, precision: Precision, seed: int
-) -> None:
+@pytest.mark.parametrize("config", ALL, ids=str)
+def test_random_clifford_matches_reference(config: Config, seed: int) -> None:
     """Estados estabilizadores: probabilidades 0 o 1/2ᵏ e iguales a las del motor de referencia."""
-    engine = _engine(engine_name)
     n = 2 + seed % 5
     circuit = random_clifford(n, depth=12 * n, seed=seed)
-    got = engine.run(circuit, _opts(engine, precision), seed=0).probabilities
+    got = _execute(config, circuit).probabilities
     ref = ReferenceEngine().run(circuit, EngineOptions("statevector"), seed=0).probabilities
     assert got is not None
     assert ref is not None
-    tol = TOLERANCES[precision]
+    tol = TOLERANCES[config.precision]
     assert _max_error(got, ref) <= tol
     support = [p for p in ref.values() if p > tol]
     k = round(math.log2(len(support)))
@@ -117,32 +126,29 @@ _SAMPLED = ("bell", "ghz-3", "qft-3-5", "grover-3-5")
 
 
 @pytest.mark.parametrize("case", [c for c in CASES if c.name in _SAMPLED], ids=lambda c: c.name)
-@pytest.mark.parametrize("engine_name", ENGINES)
-def test_shots_follow_distribution(engine_name: str, case: ConformanceCase) -> None:
-    engine = _engine(engine_name)
-    if not _supports(engine, case):
-        pytest.skip(f"{engine_name} no admite {case.name}")
-    out = engine.run(case.circuit, _opts(engine, _best_precision(engine), SHOTS), seed=31)
+@pytest.mark.parametrize("config", BEST, ids=str)
+def test_shots_follow_distribution(config: Config, case: ConformanceCase) -> None:
+    _skip_unless_supported(config, case.circuit)
+    out = _execute(config, case.circuit, shots=SHOTS, seed=31)
     assert out.counts is not None
     assert sum(out.counts.values()) == SHOTS
     pvalue = chi_square_pvalue(out.counts, case.expected)
     assert pvalue > ALPHA, f"{case.name}: p = {pvalue:.2e}"
 
 
-@pytest.mark.parametrize("engine_name", ENGINES)
-def test_shots_are_reproducible_per_seed(engine_name: str) -> None:
-    engine = _engine(engine_name)
-    opts = _opts(engine, _best_precision(engine), 1000)
+@pytest.mark.parametrize("config", BEST, ids=str)
+def test_shots_are_reproducible_per_seed(config: Config) -> None:
     circuit = ghz(3)
-    assert engine.run(circuit, opts, seed=5).counts == engine.run(circuit, opts, seed=5).counts
+    a = _execute(config, circuit, shots=1000, seed=5)
+    b = _execute(config, circuit, shots=1000, seed=5)
+    assert a.counts == b.counts
 
 
-@pytest.mark.parametrize("engine_name", ENGINES)
-def test_measurements_select_and_order_clbits(engine_name: str) -> None:
+@pytest.mark.parametrize("config", BEST, ids=str)
+def test_measurements_select_and_order_clbits(config: Config) -> None:
     """GHZ(3) midiendo q2 -> c0 y q0 -> c1, más X en q1 que no se mide."""
-    engine = _engine(engine_name)
     circuit = CircuitBuilder(3, 2).h(0).cx(0, 2).x(1).measure(2, 0).measure(0, 1).build()
-    precision = _best_precision(engine)
-    out = engine.run(circuit, _opts(engine, precision), seed=0)
+    out = _execute(config, circuit)
     assert out.probabilities is not None
-    assert _max_error(out.probabilities, {"00": 0.5, "11": 0.5}) <= TOLERANCES[precision]
+    expected = {"00": 0.5, "11": 0.5}
+    assert _max_error(out.probabilities, expected) <= TOLERANCES[config.precision]

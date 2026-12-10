@@ -15,7 +15,12 @@ from umbral.core.contracts import EngineOutput
 from umbral.engines.base import UnsupportedCircuitError
 from umbral.engines.ir import Circuit, Measure, Reset
 
-__all__ = ["ZERO_CUTOFF", "check_terminal_measurements", "output_from_amplitudes"]
+__all__ = [
+    "ZERO_CUTOFF",
+    "check_terminal_measurements",
+    "output_from_amplitudes",
+    "output_from_probabilities",
+]
 
 ZERO_CUTOFF = 1e-15
 """Probabilidades por debajo de este valor se omiten de la salida (ruido de redondeo)."""
@@ -77,6 +82,18 @@ def output_from_amplitudes(
     """Salida big-endian a partir del vector de estado final (índice con el qubit 0 como bit más
     significativo). Con ``shots`` muestrea con ``numpy.random.default_rng(seed)``."""
     probs: NDArray[np.float64] = np.abs(amplitudes.astype(np.complex128)) ** 2
+    return output_from_probabilities(circuit, probs, shots, seed)
+
+
+def output_from_probabilities(
+    circuit: Circuit,
+    probabilities: NDArray[np.floating],
+    shots: int | None,
+    seed: int,
+) -> EngineOutput:
+    """Como :func:`output_from_amplitudes`, a partir de las probabilidades de los 2ⁿ estados
+    base (big-endian). Se renormalizan en float64 para absorber el redondeo de complex64."""
+    probs: NDArray[np.float64] = np.clip(probabilities.astype(np.float64), 0.0, None)
     probs /= probs.sum()
     width, probs = _register_view(circuit, probs)
     if shots is None:

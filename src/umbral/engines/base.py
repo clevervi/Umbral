@@ -304,6 +304,7 @@ def default_registry() -> EngineRegistry:
     return EngineRegistry(
         [
             RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine"),
+            RegistryEntry("aer", "umbral.engines.aer:AerEngine", requires=("qiskit", "qiskit_aer")),
             RegistryEntry("qsim", "umbral.engines.qsim:QsimEngine", requires=("cirq", "qsimcirq")),
         ]
     )
