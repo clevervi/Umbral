@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -117,3 +118,20 @@ def test_report_main_reads_cells(tmp_path: Path) -> None:
     out = tmp_path / "report.md"
     assert install_matrix.main(["report", str(tmp_path), "--output", str(out)]) == 0
     assert "| stim | 3.13 | ok |" in out.read_text(encoding="utf-8")
+
+
+def test_pyproject_extras_match_verified_versions() -> None:
+    """Las cotas inferiores de los extras (UMBRAL-0010) son las versiones verificadas en #12."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    extras: dict[str, list[str]] = pyproject["project"]["optional-dependencies"]
+    verified = {
+        name: version
+        for specs in install_matrix.ENGINE_SPECS.values()
+        for name, _, version in (spec.partition("==") for spec in specs)
+        if version
+    }
+    assert set(extras) == {"qsim", "aer", "stim", "tn"}
+    for reqs in extras.values():
+        for req in reqs:
+            name, _, lower = req.partition(">=")
+            assert verified.get(name) == lower, req

@@ -1,5 +1,6 @@
 # Higiene del repositorio y validación del paquete (#18).
-# La matriz de versiones de Python y el resto del CI completo llegan en #19.
+# Matriz de Python en los extremos del rango soportado (UMBRAL-0010); el resto del CI completo
+# llega en #19. Los extras de motores se prueban en install-matrix.yml, no en cada PR.
 name: ci
 
 on:
@@ -40,11 +41,15 @@ jobs:
         run: python3 scripts/check_links.py
 
   package:
-    name: Paquete (lock, lint, tipos, tests)
+    name: Paquete (lock, lint, tipos, tests) / Python ${{ matrix.python }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,7 +58,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
           enable-cache: false
 
       - name: Instalación reproducible

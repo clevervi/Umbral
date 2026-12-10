@@ -73,7 +73,16 @@ Tolerancia del GHZ: 1e-9 en doble precisión. qsim (`QSimSimulator`) y `stim.Tab
 
 | Motor | 3.12 | 3.13 | 3.14 | Run |
 |---|---|---|---|---|
-| — | pendiente | pendiente | pendiente | — |
+| cirq-core 1.7.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| qsimcirq 0.22.1 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| qiskit 2.6.3 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| qiskit-aer 0.18.4 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| stim 1.16.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| quimb 1.16.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| cotengra 0.8.4 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+| cudaq 0.17.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+
+«ok» = la celda instaló el motor y el GHZ cumplió la tolerancia (job en verde, 2026-12-10). Tiempos, tamaños y licencias por celda están en el resumen y los artefactos del run (14 días). Conclusiones aplicadas en [UMBRAL-0010](../decisions/UMBRAL-0010-version-de-python-y-extras.md).
 
 **Observación preliminar (fuera de GitHub Actions, pendiente de confirmar en el run):** `cudaq` 0.17.0 instala en Linux x86-64 `cupy-cuda13x` y paquetes `nvidia-*` (cuBLAS, cuSOLVER, cuSPARSE, cuRAND, NVRTC, runtime CUDA) que declaran `LicenseRef-NVIDIA-Proprietary`, aunque el código de CUDA-Q sea Apache-2.0. El informe del workflow lista estas licencias no OSI por motor. Es un dato a considerar en [#36](https://github.com/clevervi/Umbral/issues/36) y [#14](https://github.com/clevervi/Umbral/issues/14).
 
