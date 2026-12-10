@@ -12,4 +12,14 @@ updates:
         patterns: ["*"]
     commit-message:
       prefix: ci
-  # El ecosistema Python (uv) se añade junto con pyproject.toml en #18.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      dev:
+        dependency-type: development
+    commit-message:
+      prefix: build
