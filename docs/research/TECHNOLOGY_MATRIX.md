@@ -61,9 +61,21 @@ Decisión en [#16](https://github.com/clevervi/Umbral/issues/16). FN-DSA (FIPS 2
 | Artefactos | Retención configurable por artefacto (máx. 90 días en repos públicos) | `retention-days` explícito y bajo |
 | Runners autoalojados | GitHub anunció y luego pospuso un cargo por minuto (dic. 2025) | Excluidos: además violan "no depender de infraestructura privada" |
 
-## 5. Verificación empírica (pendiente)
+## 5. Verificación empírica
 
 Esta sección se rellenará con resultados enlazados a runs reales por [#11](https://github.com/clevervi/Umbral/issues/11), [#12](https://github.com/clevervi/Umbral/issues/12) y [#13](https://github.com/clevervi/Umbral/issues/13). Hasta entonces, todas las celdas "Doc" deben leerse como no verificadas.
+
+### 5.1 Matriz de instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12))
+
+Workflow manual [`install-matrix.yml`](../../.github/workflows/install-matrix.yml): matriz {motor} x {Python 3.12, 3.13, 3.14} en `ubuntu-latest`. Cada celda crea un entorno aislado con `uv`, instala el motor con las versiones de la §1 ([`install_matrix.py`](../../scripts/install_matrix.py)), mide tiempo de instalación, tamaño del entorno y tiempo de import, y ejecuta un GHZ de 3 qubits ([`engine_smoke.py`](../../scripts/engine_smoke.py)) que debe dar {000: 0.5, 111: 0.5}. El job final publica la tabla en el resumen del run; cada celda guarda su JSON (con versión y licencia declarada de todas las dependencias) y su log de instalación como artefacto durante 14 días.
+
+Tolerancia del GHZ: 1e-9 en doble precisión. qsim (`QSimSimulator`) y `stim.TableauSimulator.state_vector()` trabajan en complex64, así que para ellos se exige 1e-6 (precisión de float32).
+
+| Motor | 3.12 | 3.13 | 3.14 | Run |
+|---|---|---|---|---|
+| — | pendiente | pendiente | pendiente | — |
+
+**Observación preliminar (fuera de GitHub Actions, pendiente de confirmar en el run):** `cudaq` 0.17.0 instala en Linux x86-64 `cupy-cuda13x` y paquetes `nvidia-*` (cuBLAS, cuSOLVER, cuSPARSE, cuRAND, NVRTC, runtime CUDA) que declaran `LicenseRef-NVIDIA-Proprietary`, aunque el código de CUDA-Q sea Apache-2.0. El informe del workflow lista estas licencias no OSI por motor. Es un dato a considerar en [#36](https://github.com/clevervi/Umbral/issues/36) y [#14](https://github.com/clevervi/Umbral/issues/14).
 
 ## Fuentes
 
