@@ -53,8 +53,30 @@ Los experimentos criptográficos usan exclusivamente instancias de juguete y dat
 
 ## Configuración del repositorio (propietario)
 
-Ajustes que no pueden versionarse en archivos y que el propietario debe aplicar (seguimiento en [#20](https://github.com/clevervi/Umbral/issues/20)):
+Ajustes que no pueden versionarse en archivos y que aplica el propietario ([#20](https://github.com/clevervi/Umbral/issues/20)). Protección de `main` y seguridad verificadas por la API el 2026-12-10; los ajustes de Actions los confirmó el propietario.
 
-- Ruleset en `main`: PR obligatorio, checks requeridos, sin force-push.
-- *Settings → Actions → General*: permisos de workflow por defecto **Read**; aprobación requerida para workflows de forks de colaboradores nuevos. Habilitar "Allow GitHub Actions to create pull requests" solo cuando se implemente [#57](https://github.com/clevervi/Umbral/issues/57); nunca "approve".
-- *Settings → Code security*: Dependabot alerts y security updates, Private vulnerability reporting.
+### Protección de `main` (regla clásica de rama)
+
+| Ajuste | Valor |
+|---|---|
+| PR obligatorio | Sí, con 0 aprobaciones (proyecto de un solo mantenedor; la revisión humana es el propio merge) |
+| Checks requeridos | `Lint (Ruff)`, `Tipos (Pyright)`, `Tests / Python 3.12`, `Tests / Python 3.14`, `Auditoría de workflows y enlaces` |
+| Rama al día antes de fusionar | Sí |
+| Sin excepciones para administradores | Sí: un push directo a `main` se rechaza también para el propietario |
+| Force push / borrado de `main` | Prohibidos |
+| Historial lineal | No requerido (los PR se fusionan con squash) |
+
+Si se renombra un job de `ci.yml`, hay que actualizar la lista de checks requeridos en el mismo cambio; si no, los PR quedan bloqueados esperando un check que ya no existe.
+
+### Actions
+
+- *Settings → Actions → General → Workflow permissions*: **Read repository contents**. Los workflows piden permisos de escritura solo por job y de forma explícita (UMBRAL-0005).
+- Aprobación requerida para workflows de forks de colaboradores nuevos.
+- **"Allow GitHub Actions to create and approve pull requests": desactivado.** Se activará solo la parte de *crear* PR cuando se implemente [#57](https://github.com/clevervi/Umbral/issues/57) (`autotune.yml`), nunca la de aprobar; los PR del optimizador se fusionan siempre a mano (UMBRAL-0007).
+- Auto-merge del repositorio: desactivado.
+
+### Seguridad
+
+- Dependabot alerts y Dependabot security updates: activados.
+- Private vulnerability reporting: activado (ver [SECURITY.md](SECURITY.md)).
+- Secret scanning y push protection: activados.
