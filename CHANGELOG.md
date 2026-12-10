@@ -9,4 +9,5 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - Registros de decisión UMBRAL-0001 a UMBRAL-0009.
 - Plantillas de Issues y PR, Dependabot y workflow de higiene `ci.yml` (auditoría de workflows).
 - Paquete `umbral` instalable con `uv` (`uv_build`, layout `src/`), CLI `umbral --version`, configuración de Ruff, Pyright y pytest, y job `package` en CI ([#18](https://github.com/clevervi/Umbral/issues/18)).
+- Sonda de entorno del runner: `scripts/probe_runner.py` (solo stdlib), workflow manual `probe.yml` e informe `docs/research/runner-probe.md` ([#11](https://github.com/clevervi/Umbral/issues/11)).
 - Labels, Milestones M0–M9 y 65 Issues (10 Epics + 55 tareas) en GitHub.

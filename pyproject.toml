@@ -41,7 +41,7 @@ required-version = ">=0.13.13"
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "scripts"]
 # docs/ contiene pseudocódigo ilustrativo, no código ejecutable.
 extend-exclude = ["docs"]
 
@@ -53,10 +53,12 @@ ignore = ["PLR2004"]
 "tests/**" = ["S101", "S603", "PLR0913"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
+# Los scripts de scripts/ son autónomos (solo stdlib); sus tests los importan directamente.
+extraPaths = ["scripts"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
-strict = ["src"]
+strict = ["src", "scripts"]
 
 [tool.pytest.ini_options]
 minversion = "9.0"

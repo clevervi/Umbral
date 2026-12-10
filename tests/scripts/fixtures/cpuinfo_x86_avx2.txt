@@ -1,0 +1,19 @@
+processor	: 0
+vendor_id	: AuthenticAMD
+model name	: AMD EPYC 7763 64-Core Processor
+flags		: fpu sse sse2 avx fma avx2 bmi2
+
+processor	: 1
+vendor_id	: AuthenticAMD
+model name	: AMD EPYC 7763 64-Core Processor
+flags		: fpu sse sse2 avx fma avx2 bmi2
+
+processor	: 2
+vendor_id	: AuthenticAMD
+model name	: AMD EPYC 7763 64-Core Processor
+flags		: fpu sse sse2 avx fma avx2 bmi2
+
+processor	: 3
+vendor_id	: AuthenticAMD
+model name	: AMD EPYC 7763 64-Core Processor
+flags		: fpu sse sse2 avx fma avx2 bmi2
