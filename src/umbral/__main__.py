@@ -6,6 +6,7 @@ Por ahora solo expone ``--version``; los subcomandos (list, validate, run) llega
 from __future__ import annotations
 
 import argparse
+import os  # fallo intencional de Ruff (F401) para #19; se revierte en el siguiente commit
 from collections.abc import Sequence
 
 from umbral import __version__
