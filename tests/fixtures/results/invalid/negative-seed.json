@@ -1,0 +1,55 @@
+{
+  "schema_version": "1",
+  "run_id": "ghz-20261210-0001",
+  "experiment_id": "ghz.v1",
+  "result_kind": "simulated",
+  "evidence_class": "simulated",
+  "params": {
+    "n_qubits": 3,
+    "shots": null
+  },
+  "seeds": {
+    "root": -1,
+    "repetitions": [
+      11,
+      12,
+      13
+    ]
+  },
+  "environment": {
+    "python": "3.12.3",
+    "runner": {
+      "ImageOS": "ubuntu24",
+      "vcpus": 4
+    }
+  },
+  "engine": {
+    "name": "qiskit-aer",
+    "version": "0.18.4",
+    "method": "statevector",
+    "precision": "complex128"
+  },
+  "selection_reason": "statevector exacto para n <= 20",
+  "metrics": [
+    {
+      "wall_s": 0.012,
+      "peak_rss_bytes": 104857600
+    },
+    {
+      "wall_s": 0.011,
+      "peak_rss_bytes": 104857600
+    },
+    {
+      "wall_s": 0.013,
+      "peak_rss_bytes": 104857600
+    }
+  ],
+  "summary": {
+    "wall_s_median": 0.012
+  },
+  "verdict": {
+    "status": "pass",
+    "detail": "GHZ: {000: 0.5, 111: 0.5}",
+    "max_error": 1.1e-16
+  }
+}
