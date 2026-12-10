@@ -88,7 +88,7 @@ El camino crítico anterior (optimización de simuladores: #37 → #48 → #49 �
 
 ## 3. Siguiente tarea ejecutable
 
-**[#38 — Aritmética modular](https://github.com/clevervi/Umbral/issues/38)**, base de la progresión criptográfica: desbloquea [#39](https://github.com/clevervi/Umbral/issues/39) (QPE y Shor pequeño), y con ella [#89](https://github.com/clevervi/Umbral/issues/89) (QFT/QPE en QPU) y [#90](https://github.com/clevervi/Umbral/issues/90) (logaritmo discreto sintético). También sin dependencias abiertas: [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
+**[#39 — QPE y Shor pequeño](https://github.com/clevervi/Umbral/issues/39)**: con los oráculos de [#38](https://github.com/clevervi/Umbral/issues/38) ya disponibles, desbloquea [#89](https://github.com/clevervi/Umbral/issues/89) (QFT/QPE en QPU) y [#90](https://github.com/clevervi/Umbral/issues/90) (logaritmo discreto sintético). También sin dependencias abiertas: [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
 
 ## 4. Issues por milestone
 

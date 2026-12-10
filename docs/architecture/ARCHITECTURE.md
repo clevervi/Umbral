@@ -84,7 +84,7 @@ flowchart TB
 |---|---|---|
 | `umbral.core` | Contratos (incluido `QPUProvider` y `hardware_run.v1`), registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema`, `psutil` |
 | `umbral.engines` | IR ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)), OpenQASM, adaptadores, detección de capacidades, selección de backend | `core`, NumPy; cada motor solo dentro de su adaptador y con import perezoso |
-| `umbral.research` | Definición de experimentos y su validación matemática | `core`, `engines.ir` (nunca un motor concreto ni un proveedor de QPU) |
+| `umbral.research` | Definición de experimentos, su validación matemática y oráculos clásicos exactos (`research.arithmetic`: aritmética modular, fracciones continuas y F_p) | `core`, `engines.ir` (nunca un motor concreto ni un proveedor de QPU) |
 | `umbral.hardware` | Proveedores de QPU, barrera económica, ciclo de vida de jobs remotos, validación frente a la referencia, informes y CLI `umbral qpu` | `core`, `engines.ir`, `engines.reference`, `research`; cada SDK de proveedor solo dentro de su módulo y con import perezoso |
 | `umbral.benchmarking` | Medición, estadística, comparación, historial | `core`, `engines` (vía registro) |
 | `umbral.optimization` | Espacios de búsqueda, buscadores, base de conocimiento | `core`, `benchmarking` |
