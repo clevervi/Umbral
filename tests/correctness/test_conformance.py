@@ -53,6 +53,11 @@ def _opts(engine: EngineAdapter, precision: Precision, shots: int | None = None)
     return EngineOptions(method, precision, shots)
 
 
+def _best_precision(engine: EngineAdapter) -> Precision:
+    precisions = engine.capabilities({}).precisions
+    return "complex128" if "complex128" in precisions else "complex64"
+
+
 def _max_error(got: Mapping[str, float], expected: Mapping[str, float]) -> float:
     return max(abs(got.get(k, 0.0) - expected.get(k, 0.0)) for k in set(got) | set(expected))
 
@@ -117,7 +122,7 @@ def test_shots_follow_distribution(engine_name: str, case: ConformanceCase) -> N
     engine = _engine(engine_name)
     if not _supports(engine, case):
         pytest.skip(f"{engine_name} no admite {case.name}")
-    out = engine.run(case.circuit, _opts(engine, "complex128", SHOTS), seed=31)
+    out = engine.run(case.circuit, _opts(engine, _best_precision(engine), SHOTS), seed=31)
     assert out.counts is not None
     assert sum(out.counts.values()) == SHOTS
     pvalue = chi_square_pvalue(out.counts, case.expected)
@@ -127,7 +132,7 @@ def test_shots_follow_distribution(engine_name: str, case: ConformanceCase) -> N
 @pytest.mark.parametrize("engine_name", ENGINES)
 def test_shots_are_reproducible_per_seed(engine_name: str) -> None:
     engine = _engine(engine_name)
-    opts = _opts(engine, "complex128", 1000)
+    opts = _opts(engine, _best_precision(engine), 1000)
     circuit = ghz(3)
     assert engine.run(circuit, opts, seed=5).counts == engine.run(circuit, opts, seed=5).counts
 
@@ -137,6 +142,7 @@ def test_measurements_select_and_order_clbits(engine_name: str) -> None:
     """GHZ(3) midiendo q2 -> c0 y q0 -> c1, más X en q1 que no se mide."""
     engine = _engine(engine_name)
     circuit = CircuitBuilder(3, 2).h(0).cx(0, 2).x(1).measure(2, 0).measure(0, 1).build()
-    out = engine.run(circuit, _opts(engine, "complex128"), seed=0)
+    precision = _best_precision(engine)
+    out = engine.run(circuit, _opts(engine, precision), seed=0)
     assert out.probabilities is not None
-    assert _max_error(out.probabilities, {"00": 0.5, "11": 0.5}) <= TOLERANCES["complex128"]
+    assert _max_error(out.probabilities, {"00": 0.5, "11": 0.5}) <= TOLERANCES[precision]
