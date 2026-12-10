@@ -40,7 +40,7 @@ Es la única opción que permite afirmar algo sobre hardware real sin riesgo de 
 
 ## Consecuencias
 - Nuevos paquetes `umbral.hardware` y `umbral.research`, extra `ibm` (`qiskit-ibm-runtime`) y esquema `hardware_run.v1` ([#83](https://github.com/clevervi/Umbral/issues/83)–[#87](https://github.com/clevervi/Umbral/issues/87)).
-- El propietario debe crear el Environment y sus secretos y autorizar cada ejecución ([docs/operations/qpu-activation.md](../operations/qpu-activation.md), [#88](https://github.com/clevervi/Umbral/issues/88)). Claude no lanza trabajos de QPU ni pide la clave.
+- El propietario debe crear el Environment y sus secretos y autorizar cada ejecución ([docs/operations/qpu-activation.md](../operations/qpu-activation.md), [#88](https://github.com/clevervi/Umbral/issues/88)). Ningún proceso automático lanza trabajos de QPU ni pide la clave.
 - Con ~10 minutos al mes, cada envío cuenta: sin reintentos automáticos, experimentos pequeños y shots limitados (256/512/1024).
 - La optimización de simuladores (M5–M7) pasa a ser trabajo auxiliar y baja de prioridad; el nuevo camino crítico es el de M10 ([RESEARCH_ROADMAP §2](../roadmap/RESEARCH_ROADMAP.md#2-dependencias-entre-epics)).
 - Los resultados de hardware nunca se mezclan con los simulados en una tabla sin columnas etiquetadas.

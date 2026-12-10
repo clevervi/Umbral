@@ -1,6 +1,6 @@
 # Activación de la QPU física (IBM Quantum Open Plan)
 
-Procedimiento para el propietario del repositorio ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md), [#86](https://github.com/clevervi/Umbral/issues/86), [#88](https://github.com/clevervi/Umbral/issues/88)). Solo la persona propietaria crea la credencial y la guarda en GitHub: **nunca se comparte en un chat, un Issue, un PR ni un commit**, y nadie (tampoco Claude) la pide.
+Procedimiento para el propietario del repositorio ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md), [#86](https://github.com/clevervi/Umbral/issues/86), [#88](https://github.com/clevervi/Umbral/issues/88)). Solo la persona propietaria crea la credencial y la guarda en GitHub: **nunca se comparte en un chat, un Issue, un PR ni un commit**, y nadie la pide.
 
 Sin este procedimiento todo sigue funcionando: el CI no necesita la credencial y `umbral qpu status` indica `not_configured`.
 
