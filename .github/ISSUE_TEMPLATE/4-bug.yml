@@ -1,0 +1,27 @@
+name: Bug
+description: Comportamiento incorrecto, resultado erróneo o fallo de workflow
+title: "[Bug] "
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué ocurre y qué se esperaba
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: Enlace al run de GitHub Actions o al resultado (run_id)
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproducción
+      description: Experimento, parámetros, semilla, commit.
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Entorno registrado
+      render: json

@@ -1,0 +1,11 @@
+# Changelog
+
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado [SemVer](https://semver.org/lang/es/) a partir de la primera release ([#65](https://github.com/clevervi/Umbral/issues/65)).
+
+## [Sin publicar]
+
+### Añadido
+- Planificación inicial: arquitectura, matriz tecnológica, fundamentos científicos, metodología y roadmap.
+- Registros de decisión UMBRAL-0001 a UMBRAL-0009.
+- Plantillas de Issues y PR, Dependabot y workflow de higiene `ci.yml` (auditoría de workflows).
+- Labels, Milestones M0–M9 y 65 Issues (10 Epics + 55 tareas) en GitHub.
