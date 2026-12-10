@@ -77,7 +77,11 @@
             "pricing_type": {"$ref": "#/$defs/nonEmptyString"},
             "region": {"$ref": "#/$defs/nonEmptyString"},
             "instance_fingerprint": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
-            "usage_remaining_seconds": {"type": "number", "minimum": 0},
+            "usage_remaining_seconds": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Cuota restante leída al verificar la cuenta, antes de enviar el job: no descuenta el job de este registro."
+            },
             "usage_limit_seconds": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]}
           }
         }

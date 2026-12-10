@@ -133,7 +133,8 @@ class ProviderError(HardwareError):
 @dataclass(frozen=True, slots=True)
 class AccountCheck:
     """Cuenta verificada por la barrera económica. ``instance_fingerprint`` sustituye al
-    identificador de la instancia, que no se publica."""
+    identificador de la instancia, que no se publica. ``usage_remaining_seconds`` es la cuota
+    en el momento de la verificación, antes de enviar ningún job."""
 
     provider: str
     plan: str
