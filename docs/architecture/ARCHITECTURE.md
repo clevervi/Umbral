@@ -111,6 +111,7 @@ Adaptadores registrados en `default_registry()`:
 | Motor | Módulo | Extra | Métodos | Precisión | Parámetros optimizables |
 |---|---|---|---|---|---|
 | `reference` | [`umbral.engines.reference`](../../src/umbral/engines/reference.py) | — | statevector | complex64, complex128 | — |
+| `aer` | [`umbral.engines.aer`](../../src/umbral/engines/aer.py) ([#33](https://github.com/clevervi/Umbral/issues/33)) | `aer` | statevector, mps, stabilizer (solo Clifford: si no, `UnsupportedCircuitError`) | complex64, complex128 | — |
 | `qsim` | [`umbral.engines.qsim`](../../src/umbral/engines/qsim.py) ([#32](https://github.com/clevervi/Umbral/issues/32)) | `qsim` | statevector | complex64 | `cpu_threads`, `max_fused_gate_size` (`TUNABLE_PARAMETERS`) |
 
 Los motores statevector comparten [`umbral.engines.statevector`](../../src/umbral/engines/statevector.py): solo calculan amplitudes, y ese módulo resuelve resets iniciales, medidas terminales, la proyección sobre bits clásicos y el muestreo con la semilla.
