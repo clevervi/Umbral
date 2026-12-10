@@ -14,8 +14,10 @@
 La fuente de verdad es **GitHub Actions**. Ejecutar en local es opcional y nunca sustituye la evidencia de CI. Si quieres reproducir los checks de CI en local (opcional), con `uv` instalado:
 
 ```bash
-uv sync --locked
+uv sync --locked            # añade --extra qsim|aer|stim|tn para instalar motores
 ```
+
+Versiones de Python soportadas: 3.12 a 3.14 ([UMBRAL-0010](docs/decisions/UMBRAL-0010-version-de-python-y-extras.md)).
 
 ```bash
 uv run ruff check && uv run ruff format --check && uv run pyright && uv run pytest

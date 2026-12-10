@@ -11,4 +11,5 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 - Paquete `umbral` instalable con `uv` (`uv_build`, layout `src/`), CLI `umbral --version`, configuración de Ruff, Pyright y pytest, y job `package` en CI ([#18](https://github.com/clevervi/Umbral/issues/18)).
 - Sonda de entorno del runner: `scripts/probe_runner.py` (solo stdlib), workflow manual `probe.yml` e informe `docs/research/runner-probe.md` ([#11](https://github.com/clevervi/Umbral/issues/11)).
 - Matriz de instalación de motores: workflow manual `install-matrix.yml`, `scripts/install_matrix.py` y prueba GHZ por motor `scripts/engine_smoke.py` ([#12](https://github.com/clevervi/Umbral/issues/12)).
+- UMBRAL-0010: Python 3.12–3.14 (CI de PR en 3.12 y 3.14) y extras `qsim`, `aer`, `stim`, `tn` probados en entorno limpio por `install-matrix` ([#14](https://github.com/clevervi/Umbral/issues/14)).
 - Labels, Milestones M0–M9 y 65 Issues (10 Epics + 55 tareas) en GitHub.

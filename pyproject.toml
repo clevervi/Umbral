@@ -5,15 +5,26 @@ description = "Laboratorio reproducible de investigación en simulación cuánti
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-# Provisional hasta la decisión de #14 (versión de Python soportada).
+# UMBRAL-0010: Python 3.12 a 3.14, verificado con la matriz de instalación (#12).
 requires-python = ">=3.12"
 dependencies = []
 classifiers = [
     "Development Status :: 1 - Planning",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Physics",
 ]
+
+# Motores como extras opcionales (UMBRAL-0004, UMBRAL-0010). Cotas inferiores en las versiones
+# verificadas por #12; las exactas viven en uv.lock. CUDA-Q no tiene extra hasta que #36 lo justifique.
+[project.optional-dependencies]
+qsim = ["cirq-core>=1.7.0", "qsimcirq>=0.22.1"]
+aer = ["qiskit>=2.6.3", "qiskit-aer>=0.18.4"]
+stim = ["stim>=1.16.0"]
+tn = ["quimb>=1.16.0", "cotengra>=0.8.4"]
 
 [project.urls]
 Repository = "https://github.com/clevervi/Umbral"

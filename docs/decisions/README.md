@@ -6,13 +6,14 @@ Las decisiones arquitectónicas se registran como `UMBRAL-NNNN-titulo-corto.md` 
 |---|---|---|
 | [UMBRAL-0001](UMBRAL-0001-registro-de-decisiones.md) | Registrar decisiones como UMBRAL-NNNN | Aceptada |
 | [UMBRAL-0002](UMBRAL-0002-monolito-modular.md) | Monolito modular con adaptadores | Aceptada |
-| [UMBRAL-0003](UMBRAL-0003-toolchain-python.md) | Toolchain: Python, uv, Ruff, Pyright, pytest, Hypothesis | Aceptada (versión de Python pendiente de #14) |
+| [UMBRAL-0003](UMBRAL-0003-toolchain-python.md) | Toolchain: Python, uv, Ruff, Pyright, pytest, Hypothesis | Aceptada (versión de Python fijada en UMBRAL-0010) |
 | [UMBRAL-0004](UMBRAL-0004-motores-como-adaptadores-opcionales.md) | Motores como adaptadores y extras opcionales | Aceptada |
 | [UMBRAL-0005](UMBRAL-0005-github-actions-y-permisos.md) | GitHub Actions como única infraestructura y modelo de permisos | Aceptada |
 | [UMBRAL-0006](UMBRAL-0006-contrato-de-resultados.md) | Contrato de resultados con JSON Schema versionado | Aceptada |
 | [UMBRAL-0007](UMBRAL-0007-autoevolucion-controlada.md) | Autoevolución controlada mediante PR | Aceptada |
 | [UMBRAL-0008](UMBRAL-0008-alcance-cientifico-y-etica.md) | Alcance científico y límites éticos | Aceptada |
 | [UMBRAL-0009](UMBRAL-0009-licencia.md) | Licencia Apache-2.0 | Propuesta (requiere confirmación del propietario) |
+| [UMBRAL-0010](UMBRAL-0010-version-de-python-y-extras.md) | Versiones de Python soportadas y estrategia de extras | Aceptada |
 
 ## Plantilla
 
