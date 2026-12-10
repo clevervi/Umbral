@@ -1,0 +1,66 @@
+name: Investigación
+description: Pregunta técnica o científica que debe resolverse con evidencia antes de implementar
+title: "[Research] "
+labels: ["type:research", "status:needs-research"]
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objetivo
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexto técnico
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Alcance y exclusiones
+      value: |
+        **Incluye:**
+        **Excluye:**
+    validations:
+      required: true
+  - type: textarea
+    id: deliverables
+    attributes:
+      label: Requisitos y entregables
+    validations:
+      required: true
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Pregunta de investigación e hipótesis
+      description: Hipótesis falsable y el criterio que la refutaría (ver docs/methodology/METHODOLOGY.md).
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Criterios de aceptación
+      description: Verificables. Una casilla por criterio.
+      value: |
+        - [ ] 
+        - [ ] Ejecución verificada en GitHub Actions (enlace al run en el PR)
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Pruebas requeridas
+    validations:
+      required: true
+  - type: textarea
+    id: deps
+    attributes:
+      label: Dependencias y bloqueos
+      description: "Issues que bloquean este (regístralos también como relación «blocked by»)."
+      placeholder: "Bloqueado por #"
+  - type: textarea
+    id: refs
+    attributes:
+      label: Referencias
+      description: Fuentes primarias con DOI/arXiv/URL y fecha de consulta.
