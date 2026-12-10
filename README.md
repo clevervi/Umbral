@@ -43,7 +43,7 @@ Laboratorio público y reproducible para investigar computación cuántica **en 
 | [M1 — Gobernanza y estructura](https://github.com/clevervi/Umbral/milestone/2) | CI completo y protección de `main` listos; seguridad automatizada pendiente ([#22](https://github.com/clevervi/Umbral/issues/22)) |
 | [M2 — Core y contratos](https://github.com/clevervi/Umbral/milestone/3) | Contratos, esquema `result.v1` y semillas listos; catálogo y CLI pendientes |
 | [M3 — Motores](https://github.com/clevervi/Umbral/milestone/4) | IR, motor de referencia, suite de conformidad, qsim y Qiskit Aer listos; Stim y quimb pendientes (auxiliares) |
-| [M10 — Hardware cuántico físico](https://github.com/clevervi/Umbral/milestone/11) | Contrato `QPUProvider`, adaptador IBM con barrera económica, ciclo de vida del job, `qpu.yml` y Bell/GHZ implementados; varios circuitos por job, estimación de coste antes del envío y mitigación de lectura M3; tres ejecuciones `hardware_measured` publicadas ([ejecuciones](docs/research/hardware-runs.md)); siguiente: QFT/QPE en QPU ([#89](https://github.com/clevervi/Umbral/issues/89)) |
+| [M10 — Hardware cuántico físico](https://github.com/clevervi/Umbral/milestone/11) | Contrato `QPUProvider`, adaptador IBM con barrera económica, ciclo de vida del job, `qpu.yml` y Bell/GHZ implementados; varios circuitos por job, estimación de coste antes del envío, mitigación de lectura M3 y hasta 4096 shots por circuito; cuatro ejecuciones `hardware_measured` publicadas ([ejecuciones](docs/research/hardware-runs.md)); siguiente: QFT/QPE en QPU ([#89](https://github.com/clevervi/Umbral/issues/89)) |
 | M4–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
 
 ## Licencia
