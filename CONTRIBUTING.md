@@ -11,7 +11,17 @@
 
 ## Dónde se ejecutan las pruebas
 
-La fuente de verdad es **GitHub Actions**. Ejecutar en local es opcional y nunca sustituye la evidencia de CI. Los experimentos costosos se lanzan con `workflow_dispatch` (ver [ARCHITECTURE §Automatización](docs/architecture/ARCHITECTURE.md#7-automatización-github-actions-y-permisos)).
+La fuente de verdad es **GitHub Actions**. Ejecutar en local es opcional y nunca sustituye la evidencia de CI. Si quieres reproducir los checks de CI en local (opcional), con `uv` instalado:
+
+```bash
+uv sync --locked
+```
+
+```bash
+uv run ruff check && uv run ruff format --check && uv run pyright && uv run pytest
+```
+
+Los experimentos costosos se lanzan con `workflow_dispatch` (ver [ARCHITECTURE §Automatización](docs/architecture/ARCHITECTURE.md#7-automatización-github-actions-y-permisos)).
 
 ## Labels
 

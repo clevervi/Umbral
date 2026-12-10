@@ -2,7 +2,7 @@
 
 Laboratorio público y reproducible para investigar computación cuántica (simulación), criptografía y optimización computacional. Todo se ejecuta en infraestructura pública gratuita (GitHub Actions).
 
-> **Estado: planificación completada, implementación sin empezar.** Aún no hay código ejecutable. El trabajo se sigue en los [Issues](https://github.com/clevervi/Umbral/issues) y los [Milestones](https://github.com/clevervi/Umbral/milestones).
+> **Estado: planificación completada; paquete base creado ([#18](https://github.com/clevervi/Umbral/issues/18)).** Aún no hay experimentos ejecutables. El trabajo se sigue en los [Issues](https://github.com/clevervi/Umbral/issues) y los [Milestones](https://github.com/clevervi/Umbral/milestones).
 
 ## Qué es y qué no es
 
@@ -37,7 +37,7 @@ Laboratorio público y reproducible para investigar computación cuántica (simu
 | Milestone | Estado |
 |---|---|
 | [M0 — Investigación y especificación](https://github.com/clevervi/Umbral/milestone/1) | Investigación documental hecha; verificación empírica pendiente |
-| [M1 — Gobernanza y estructura](https://github.com/clevervi/Umbral/milestone/2) | Plantillas, políticas y CI de higiene listos; paquete pendiente ([#18](https://github.com/clevervi/Umbral/issues/18)) |
+| [M1 — Gobernanza y estructura](https://github.com/clevervi/Umbral/milestone/2) | Plantillas, políticas, CI y paquete base listos; CI completo pendiente ([#19](https://github.com/clevervi/Umbral/issues/19)) |
 | M2–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
 
 ## Licencia

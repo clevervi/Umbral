@@ -14,6 +14,14 @@ LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _ignored(rel: Path) -> bool:
+    """Ignora directorios ocultos (.git, .venv, cachés) salvo .github, y node_modules."""
+    return any(
+        (part.startswith(".") and part != ".github") or part == "node_modules"
+        for part in rel.parts[:-1]
+    )
+
+
 def broken_links(md: Path) -> list[str]:
     errors: list[str] = []
     text = md.read_text(encoding="utf-8")
@@ -27,7 +35,7 @@ def broken_links(md: Path) -> list[str]:
 
 
 def main() -> int:
-    files = [p for p in ROOT.rglob("*.md") if ".git" not in p.parts]
+    files = [p for p in ROOT.rglob("*.md") if not _ignored(p.relative_to(ROOT))]
     errors = [e for f in files for e in broken_links(f)]
     print("\n".join(errors) or f"OK: {len(files)} archivos Markdown sin enlaces relativos rotos")
     return 1 if errors else 0

@@ -1,0 +1,65 @@
+[project]
+name = "umbral"
+version = "0.1.0.dev0"
+description = "Laboratorio reproducible de investigación en simulación cuántica, criptografía y optimización computacional."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+# Provisional hasta la decisión de #14 (versión de Python soportada).
+requires-python = ">=3.12"
+dependencies = []
+classifiers = [
+    "Development Status :: 1 - Planning",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.urls]
+Repository = "https://github.com/clevervi/Umbral"
+Issues = "https://github.com/clevervi/Umbral/issues"
+
+[project.scripts]
+umbral = "umbral.__main__:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170",
+    "pyright>=1.1.414",
+    "pytest>=9.2",
+    "ruff>=0.17.6",
+]
+
+[build-system]
+# uv_build: backend del mismo proyecto que uv (UMBRAL-0003), sin dependencias,
+# suficiente para un paquete Python puro con layout src/.
+requires = ["uv_build>=0.13.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv]
+required-version = ">=0.13.13"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# docs/ contiene pseudocódigo ilustrativo, no código ejecutable.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF", "PT", "N", "S", "C4", "PL"]
+ignore = ["PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "PLR0913"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+strict = ["src"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
+xfail_strict = true
