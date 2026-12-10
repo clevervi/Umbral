@@ -82,6 +82,7 @@ Cada afirmación en docs, informes y PRs lleva una de estas etiquetas (campo `ev
 - [ ] Criterios de aceptación del Issue cumplidos.
 - [ ] Unitarias + integración; propiedades cuando haya invariantes; validación matemática con casos conocidos cuando haya cálculo.
 - [ ] Ruff y Pyright sin errores.
+- [ ] Cobertura de ramas cuando el Issue la exija: `ci.yml` mide la del paquete con `coverage` y aplica el umbral del módulo con `--include` (p. ej. ≥ 95 % en `umbral.research.arithmetic`, [#38](https://github.com/clevervi/Umbral/issues/38)).
 - [ ] Instalación con `uv sync --locked` en CI.
 - [ ] Ejecución real en GitHub Actions enlazada en el PR.
 - [ ] Documentación de una sola fuente actualizada.
