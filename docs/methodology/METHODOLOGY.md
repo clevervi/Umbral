@@ -77,7 +77,7 @@ Además, `result_kind` separa **simulated** / **theoretical** / **hardware**. Lo
 - [ ] Documentación de una sola fuente actualizada.
 - [ ] Revisión humana.
 
-**Tolerancias numéricas por defecto:** `atol = 1e-10` (complex128), `atol = 1e-5` (complex64). Tests estadísticos con α = 1e-4 para mantener baja la tasa de fallos espurios en CI.
+**Tolerancias numéricas por defecto:** `atol = 1e-10` (complex128), `atol = 1e-5` (complex64). Tests estadísticos con α = 1e-4 para mantener baja la tasa de fallos espurios en CI. La suite de conformidad de motores ([#31](https://github.com/clevervi/Umbral/issues/31)) los aplica desde [`umbral.engines.conformance`](../../src/umbral/engines/conformance.py) (`TOLERANCES`, `ALPHA`, test χ² de Pearson) sobre Bell, GHZ(n), QFT sobre estados base, QFT² (que comprueba las fases), Grover n=3 con iteración óptima y circuitos Clifford aleatorios; corre en cada PR con el motor de referencia y con todos los extras en el workflow manual `conformance.yml`.
 
 ## 6. Comparabilidad y prohibiciones
 
