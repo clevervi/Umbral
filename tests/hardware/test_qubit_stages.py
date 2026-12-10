@@ -45,7 +45,8 @@ def _param(name: str, value: Any, unit: str = "") -> dict[str, Any]:
 
 def test_stages_and_prediction_ceiling() -> None:
     assert MAX_QUBITS == 5
-    assert QUBIT_STAGES == (5,)
+    assert QUBIT_STAGES == (5, 8)
+    assert list(QUBIT_STAGES) == sorted(set(QUBIT_STAGES))
     assert PREDICT_MAX_QUBITS == 12
     assert all(stage <= PREDICT_MAX_QUBITS for stage in QUBIT_STAGES)
 
@@ -53,8 +54,12 @@ def test_stages_and_prediction_ceiling() -> None:
 def test_execution_limits_only_accept_approved_stages() -> None:
     assert execution_limits(1024).max_qubits == MAX_QUBITS
     assert execution_limits(1024, max_qubits=5).max_qubits == 5
-    with pytest.raises(PlanNotAllowedError, match=r"8 qubits no es una etapa aprobada \(5\)"):
-        execution_limits(1024, max_qubits=8)
+    assert execution_limits(4096, max_qubits=8).max_qubits == 8
+    for cap in (6, 9):
+        with pytest.raises(
+            PlanNotAllowedError, match=rf"{cap} qubits no es una etapa aprobada \(5, 8\)"
+        ):
+            execution_limits(1024, max_qubits=cap)
 
 
 def test_check_shots_without_stage() -> None:
@@ -67,20 +72,29 @@ def test_check_shots_without_stage() -> None:
 
 def test_lists_are_split_by_stage() -> None:
     assert all(e.approved for e in EXPERIMENTS.values())
-    assert CANDIDATES
     assert not any(e.approved for e in CANDIDATES.values())
     assert set(PREDICTABLE) == set(EXPERIMENTS) | set(CANDIDATES)
     assert not set(EXPERIMENTS) & set(CANDIDATES)
-    assert {e.max_qubits for e in EXPERIMENTS.values()} == {5}
+    assert {e.max_qubits for e in EXPERIMENTS.values()} == {5, 8}
+    assert not CANDIDATES  # ghz8 se aprobó; la próxima etapa traerá los suyos
 
 
-def test_ghz8_is_a_prediction_only_candidate() -> None:
-    ghz8 = CANDIDATES["ghz8"]
+def test_ghz8_is_approved_in_the_eight_qubit_stage() -> None:
+    ghz8 = EXPERIMENTS["ghz8"]
+    assert ghz8.approved
     assert ghz8.max_qubits == 8
     assert [c.num_qubits for c in ghz8.circuits()] == [8]
+    assert get_experiment("ghz8") is ghz8
     assert get_predictable("ghz8") is ghz8
+    assert execution_limits(4096, max_qubits=ghz8.max_qubits).max_qubits == 8
+
+
+def test_a_candidate_is_prediction_only(candidate: HardwareExperiment) -> None:
+    assert not candidate.approved
+    assert list(experiments.CANDIDATES.items()) == [("ghz9", candidate)]
+    assert get_predictable("ghz9") is candidate
     with pytest.raises(ValueError, match="no permitido"):
-        get_experiment("ghz8")
+        get_experiment("ghz9")
     with pytest.raises(ValueError, match="no admitido en predict"):
         get_predictable("shor")
 
@@ -115,10 +129,10 @@ def test_experiment_cap_must_be_predictable(cap: int) -> None:
         )
 
 
-def test_registry_rejects_an_experiment_in_the_wrong_list() -> None:
+def test_registry_rejects_an_experiment_in_the_wrong_list(candidate: HardwareExperiment) -> None:
     registry = experiments._registry  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(ValueError, match="incoherente"):
-        registry(approved=True, ghz8=CANDIDATES["ghz8"])
+        registry(approved=True, ghz9=candidate)
     with pytest.raises(ValueError, match="incoherente"):
         registry(approved=False, bell=EXPERIMENTS["bell"])
     with pytest.raises(ValueError, match="incoherente"):
@@ -131,13 +145,13 @@ def _session(env: dict[str, str], sdk: Any) -> Session:
 
 
 def test_a_candidate_is_never_submitted(
-    ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+    ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path, candidate: HardwareExperiment
 ) -> None:
     session = _session(ibm_env, fake_sdk)
-    with pytest.raises(PlanNotAllowedError, match="no es una etapa aprobada"):
-        new_record(CANDIDATES["ghz8"], shots=1024, session=session)
-    with pytest.raises(PlanNotAllowedError, match="no es una etapa aprobada"):
-        submit(session, CANDIDATES["ghz8"], shots=1024, out_dir=tmp_path)
+    with pytest.raises(PlanNotAllowedError, match="9 qubits no es una etapa aprobada"):
+        new_record(candidate, shots=1024, session=session)
+    with pytest.raises(PlanNotAllowedError, match="9 qubits no es una etapa aprobada"):
+        submit(session, candidate, shots=1024, out_dir=tmp_path)
     assert list(tmp_path.iterdir()) == []
     assert fake_sdk.samplers == []
     assert fake_sdk.service_calls == []
@@ -146,6 +160,18 @@ def test_a_candidate_is_never_submitted(
 def test_record_keeps_the_experiment_cap(ibm_env: dict[str, str], fake_sdk: Any) -> None:
     record = new_record(EXPERIMENTS["bell"], shots=256, session=_session(ibm_env, fake_sdk))
     assert record["execution"]["max_qubits"] == 5
+
+
+def test_ghz8_is_submitted_in_its_stage(
+    ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    session = _session(ibm_env, fake_sdk)
+    record, _ = submit(session, EXPERIMENTS["ghz8"], shots=4096, out_dir=tmp_path)
+    assert record["execution"]["max_qubits"] == 8
+    assert record["status"] == "submitted"
+    (circuit,) = record["circuits"]
+    assert len(circuit["layout"]) == 8
+    assert len(fake_sdk.samplers) == 1
 
 
 # --- Calibración de ruido (formato BackendProperties.to_dict) ---------------------------------

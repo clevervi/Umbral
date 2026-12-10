@@ -74,11 +74,13 @@ no lo indica."""
 MAX_QUBITS: Final = 5
 """Tope de qubits de un experimento que no declara otro: la primera etapa (#102)."""
 
-QUBIT_STAGES: Final[tuple[int, ...]] = (MAX_QUBITS,)
+QUBIT_STAGES: Final[tuple[int, ...]] = (MAX_QUBITS, 8)
 """Topes de qubits aprobados para enviar a la QPU, por etapas (#102). Cada experimento declara
 el suyo (``HardwareExperiment.max_qubits``) y solo puede enviarse si está en esta lista. Una
 etapa nueva entra en su propio PR, con la predicción con ruido (``umbral qpu predict``) del
-experimento que la usa enlazada en el PR."""
+experimento que la usa publicada en ``docs/research/noise-predictions/``; un test exige que cada
+etapa por encima de la primera tenga la suya. La etapa de 8 qubits (``ghz8``) se aprobó con la
+predicción del run 48648764998 en ``ibm_marrakesh``."""
 
 PREDICT_MAX_QUBITS: Final = 12
 """Qubits que puede tener un experimento para predecirlo con ruido (:mod:`umbral.hardware.noise`):

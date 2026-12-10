@@ -23,7 +23,7 @@ from umbral.core.hardware import PlanNotAllowedError, ProviderError
 from umbral.core.prediction_record import loads_noise_prediction
 from umbral.hardware.calibration import noise_calibration
 from umbral.hardware.cli import main
-from umbral.hardware.experiments import CANDIDATES, EXPERIMENTS
+from umbral.hardware.experiments import EXPERIMENTS, HardwareExperiment
 from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider
 from umbral.hardware.lifecycle import Session
 from umbral.hardware.noise import (
@@ -209,12 +209,12 @@ def session(ibm_env: dict[str, str], fake_sdk: Any) -> Session:
 
 
 def test_predict_ghz8_without_submitting(session: Session, fake_sdk: Any, tmp_path: Path) -> None:
-    record, path = predict(session, CANDIDATES["ghz8"], shots=4096, out_dir=tmp_path)
+    record, path = predict(session, EXPERIMENTS["ghz8"], shots=4096, out_dir=tmp_path)
     assert fake_sdk.samplers == []  # ningún job: ni Sampler ni cuota
     assert path.name == f"noise-prediction-{record['run_id']}.json"
     assert load_prediction(path) == record
     assert record["evidence"] == {"class": "simulated"}
-    assert record["execution"]["stage_approved"] is False
+    assert record["execution"]["stage_approved"] is True
     assert record["execution"]["max_qubits"] == 8
     assert record["backend"]["name"] == "ibm_free"
     assert record["provider"]["plan"] == "open"
@@ -258,7 +258,7 @@ def test_predict_rejects_extended_shots_before_any_network(
     session: Session, fake_sdk: Any, tmp_path: Path
 ) -> None:
     with pytest.raises(PlanNotAllowedError, match="8192 shots"):
-        predict(session, CANDIDATES["ghz8"], shots=8192, out_dir=tmp_path)
+        predict(session, EXPERIMENTS["ghz8"], shots=8192, out_dir=tmp_path)
     assert fake_sdk.service_calls == []
     assert list(tmp_path.iterdir()) == []
 
@@ -267,7 +267,7 @@ def test_predict_fails_without_calibration(session: Session, fake_sdk: Any, tmp_
     for backend in fake_sdk.service_obj.backend_list:
         backend.props = "none"
     with pytest.raises(ProviderError, match="no publica calibración"):
-        predict(session, CANDIDATES["ghz8"], shots=1024, out_dir=tmp_path)
+        predict(session, EXPERIMENTS["ghz8"], shots=1024, out_dir=tmp_path)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -281,23 +281,24 @@ def _cli(argv: list[str], env: dict[str, str], session: Session) -> tuple[int, s
 
 
 def test_cli_predict_writes_record_report_and_summary(
-    session: Session, ibm_env: dict[str, str], tmp_path: Path
+    session: Session, ibm_env: dict[str, str], tmp_path: Path, candidate: HardwareExperiment
 ) -> None:
     summary = tmp_path / "summary.md"
     outputs = tmp_path / "outputs.txt"
     env = {**ibm_env, "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_OUTPUT": str(outputs)}
-    argv = ["--summary", "predict", "--experiment", "ghz8", "--shots", "1024"]
+    argv = ["--summary", "predict", "--experiment", candidate.key, "--shots", "1024"]
     code, out = _cli([*argv, "--out", str(tmp_path / "runs")], env, session)
     assert code == 0
     (path,) = (tmp_path / "runs").glob("noise-prediction-*.json")
     assert path.with_suffix(".md").exists()
-    assert "ghz8: pass — P(ideal) = " in out
+    assert "ghz9: pass — P(ideal) = " in out
     assert "(simulated)" in out
     assert ibm_env["IBM_QUANTUM_API_KEY"] not in out + path.read_text(encoding="utf-8")
+    assert load_prediction(path)["execution"]["stage_approved"] is False
     text = summary.read_text(encoding="utf-8")
-    assert "predicción con ruido · `ghz8`" in text
+    assert "predicción con ruido · `ghz9`" in text
     assert "no se envió ningún job" in text
-    assert "candidato de la etapa de 8 qubits" in text
+    assert "candidato de la etapa de 9 qubits, aún no aprobada (solo predict)" in text
     assert f"record={path}" in outputs.read_text(encoding="utf-8")
 
 
@@ -309,7 +310,7 @@ def test_cli_predict_rejects_backend_names(
 
 
 def test_report_marks_everything_as_simulated(session: Session, tmp_path: Path) -> None:
-    record, path = predict(session, CANDIDATES["ghz8"], shots=4096, out_dir=tmp_path)
+    record, path = predict(session, EXPERIMENTS["ghz8"], shots=4096, out_dir=tmp_path)
     report = render_prediction_report(loads_noise_prediction(path.read_text(encoding="utf-8")))
     assert report.startswith("# Predicción con ruido: `ghz8` (ghz.v1)")
     assert "no una medida en hardware" in report
@@ -318,6 +319,7 @@ def test_report_marks_everything_as_simulated(session: Session, tmp_path: Path) 
     assert "resultados más, todos en el registro JSON" in report  # 256 resultados, 16 visibles
     assert "| `cz` | [10, 11] |" in report
     assert "tiende a ser optimista" in report
+    assert "etapa aprobada de 8 qubits (se puede enviar)" in report
     summary = render_prediction_summary(record)
     assert "`ghz8` (8 qubits): `pass`" in summary
 

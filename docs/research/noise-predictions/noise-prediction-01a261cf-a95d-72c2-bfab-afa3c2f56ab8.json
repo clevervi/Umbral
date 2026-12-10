@@ -1,0 +1,922 @@
+{
+  "backend": {
+    "name": "ibm_marrakesh",
+    "num_qubits": 156,
+    "processor_type": "Heron r2",
+    "simulator": false,
+    "version": "1.0.21"
+  },
+  "calibration": {
+    "gates": [
+      {
+        "error": 0.0004155603988921964,
+        "gate": "id",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0002131685308557928,
+        "gate": "id",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.0003137646902047803,
+        "gate": "id",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.00028637579133106796,
+        "gate": "id",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0004791689455671741,
+        "gate": "id",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0164794921875,
+        "gate": "measure_2",
+        "length_s": 1.884e-06,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0096435546875,
+        "gate": "measure_2",
+        "length_s": 1.884e-06,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.00439453125,
+        "gate": "measure_2",
+        "length_s": 1.884e-06,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.01220703125,
+        "gate": "measure_2",
+        "length_s": 1.884e-06,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0224609375,
+        "gate": "measure_2",
+        "length_s": 1.884e-06,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.7200000000000002e-06,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.7200000000000002e-06,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.7200000000000002e-06,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.7200000000000002e-06,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.7200000000000002e-06,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.9200000000000003e-06,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0004155603988921964,
+        "gate": "rx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0002131685308557928,
+        "gate": "rx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.0003137646902047803,
+        "gate": "rx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.00028637579133106796,
+        "gate": "rx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0004791689455671741,
+        "gate": "rx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0004155603988921964,
+        "gate": "sx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0002131685308557928,
+        "gate": "sx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.0003137646902047803,
+        "gate": "sx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.00028637579133106796,
+        "gate": "sx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0004791689455671741,
+        "gate": "sx",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0004155603988921964,
+        "gate": "x",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0002131685308557928,
+        "gate": "x",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.0003137646902047803,
+        "gate": "x",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.00028637579133106796,
+        "gate": "x",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0004791689455671741,
+        "gate": "x",
+        "length_s": 3.6000000000000005e-08,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0004155603988921964,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          0
+        ]
+      },
+      {
+        "error": 0.0002131685308557928,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          1
+        ]
+      },
+      {
+        "error": 0.0003137646902047803,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          2
+        ]
+      },
+      {
+        "error": 0.00028637579133106796,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          3
+        ]
+      },
+      {
+        "error": 0.0004791689455671741,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          4
+        ]
+      },
+      {
+        "error": 0.0024590158072907153,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          0,
+          1
+        ]
+      },
+      {
+        "error": 0.0024590158072907153,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          1,
+          0
+        ]
+      },
+      {
+        "error": 0.0014413589686778638,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          1,
+          2
+        ]
+      },
+      {
+        "error": 0.0014413589686778638,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          2,
+          1
+        ]
+      },
+      {
+        "error": 0.002055797619283428,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          2,
+          3
+        ]
+      },
+      {
+        "error": 0.002055797619283428,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          3,
+          2
+        ]
+      },
+      {
+        "error": 0.002235957351414214,
+        "gate": "cz",
+        "length_s": 8e-08,
+        "qubits": [
+          3,
+          4
+        ]
+      },
+      {
+        "error": 0.002235957351414214,
+        "gate": "cz",
+        "length_s": 8e-08,
+        "qubits": [
+          4,
+          3
+        ]
+      },
+      {
+        "error": 0.0030075351696818853,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          0,
+          1
+        ]
+      },
+      {
+        "error": 0.0030075351696818853,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          1,
+          0
+        ]
+      },
+      {
+        "error": 0.0018041028338950937,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          1,
+          2
+        ]
+      },
+      {
+        "error": 0.0018041028338950937,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          2,
+          1
+        ]
+      },
+      {
+        "error": 0.00419475307270839,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          2,
+          3
+        ]
+      },
+      {
+        "error": 0.00419475307270839,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          3,
+          2
+        ]
+      },
+      {
+        "error": 0.002267393459977729,
+        "gate": "rzz",
+        "length_s": 8e-08,
+        "qubits": [
+          3,
+          4
+        ]
+      },
+      {
+        "error": 0.002267393459977729,
+        "gate": "rzz",
+        "length_s": 8e-08,
+        "qubits": [
+          4,
+          3
+        ]
+      }
+    ],
+    "last_update": "2026-12-10 18:20:11+00:00",
+    "qubits": {
+      "0": {
+        "prob_meas0_prep1": 0.02587890625,
+        "prob_meas1_prep0": 0.00341796875,
+        "readout_error": 0.0146484375,
+        "readout_length_s": 2.684e-06,
+        "t1_s": 0.00016502722033400036,
+        "t2_s": 3.062583449710441e-05
+      },
+      "1": {
+        "prob_meas0_prep1": 0.01806640625,
+        "prob_meas1_prep0": 0.0166015625,
+        "readout_error": 0.017333984375,
+        "readout_length_s": 2.684e-06,
+        "t1_s": 0.00021073505833935435,
+        "t2_s": 0.00016912106513570122
+      },
+      "2": {
+        "prob_meas0_prep1": 0.005859375,
+        "prob_meas1_prep0": 0.00341796875,
+        "readout_error": 0.004638671875,
+        "readout_length_s": 2.684e-06,
+        "t1_s": 0.00019906506507751847,
+        "t2_s": 0.0002655639198948434
+      },
+      "3": {
+        "prob_meas0_prep1": 0.0048828125,
+        "prob_meas1_prep0": 0.00439453125,
+        "readout_error": 0.004638671875,
+        "readout_length_s": 2.684e-06,
+        "t1_s": 0.0003200747734301105,
+        "t2_s": 0.00019829362533688933
+      },
+      "4": {
+        "prob_meas0_prep1": 0.065673828125,
+        "prob_meas1_prep0": 0.008544921875,
+        "readout_error": 0.037109375,
+        "readout_length_s": 2.684e-06,
+        "t1_s": 0.00013789685890774845,
+        "t2_s": 0.00012041772234090818
+      }
+    },
+    "source": "backend.properties()"
+  },
+  "circuits": [
+    {
+      "active_qubits": [
+        0,
+        1
+      ],
+      "depth": 8,
+      "layout": [
+        0,
+        1
+      ],
+      "name": "bell",
+      "num_clbits": 2,
+      "num_qubits": 2,
+      "ops": {
+        "cz": 1,
+        "measure": 2,
+        "rz": 6,
+        "sx": 3
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nc[0] = measure q[0];\nc[1] = measure q[1];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00": 2006,
+          "01": 89,
+          "10": 46,
+          "11": 1955
+        },
+        "probabilities": {
+          "00": 0.48971942802304347,
+          "01": 0.021816633665696493,
+          "10": 0.011200412921105646,
+          "11": 0.4772635253901543
+        },
+        "validation": {
+          "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+          "metrics": {
+            "hellinger_fidelity": 0.9670009350843729,
+            "p_ideal": 0.967041015625,
+            "p_ideal_ci95_high": 0.9720856974974474,
+            "p_ideal_ci95_low": 0.9611211199926455,
+            "shots": 4096.0,
+            "tvd": 0.032958984375,
+            "uniform_baseline": 0.5
+          },
+          "verdict": {
+            "detail": "P(ideal) = 0.967, IC95 [0.961, 0.972] > 0.5",
+            "max_error": 0.032958984375,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00": 0.5,
+          "11": 0.5
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[2] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nc[0] = measure $0;\nc[1] = measure $1;\n"
+    },
+    {
+      "active_qubits": [
+        0,
+        1,
+        2
+      ],
+      "depth": 12,
+      "layout": [
+        0,
+        1,
+        2
+      ],
+      "name": "ghz3",
+      "num_clbits": 3,
+      "num_qubits": 3,
+      "ops": {
+        "cz": 2,
+        "measure": 3,
+        "rz": 10,
+        "sx": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[3] q;\nbit[3] c;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "000": 1994,
+          "001": 10,
+          "010": 35,
+          "011": 56,
+          "100": 11,
+          "101": 37,
+          "110": 14,
+          "111": 1939
+        },
+        "probabilities": {
+          "000": 0.48697206506674784,
+          "001": 0.0024260312160367856,
+          "010": 0.008487131786732155,
+          "011": 0.013650833619223262,
+          "100": 0.0026376873459186723,
+          "101": 0.009039457137409227,
+          "110": 0.0034051820467151054,
+          "111": 0.4733816117812169
+        },
+        "validation": {
+          "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+          "metrics": {
+            "hellinger_fidelity": 0.9601581316782385,
+            "p_ideal": 0.960205078125,
+            "p_ideal_ci95_high": 0.9657729635204937,
+            "p_ideal_ci95_low": 0.9537747892075905,
+            "shots": 4096.0,
+            "tvd": 0.039794921875,
+            "uniform_baseline": 0.25
+          },
+          "verdict": {
+            "detail": "P(ideal) = 0.960, IC95 [0.954, 0.966] > 0.5",
+            "max_error": 0.039794921875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "000": 0.5,
+          "111": 0.5
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[3] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\ncz $1, $2;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\nc[0] = measure $0;\nc[1] = measure $1;\nc[2] = measure $2;\n"
+    },
+    {
+      "active_qubits": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "depth": 20,
+      "layout": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "name": "ghz5",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "cz": 4,
+        "measure": 5,
+        "rz": 18,
+        "sx": 9
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\nh q[0];\ncx q[0], q[1];\ncx q[1], q[2];\ncx q[2], q[3];\ncx q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 1959,
+          "00001": 20,
+          "00010": 10,
+          "00011": 4,
+          "00100": 8,
+          "00111": 4,
+          "01000": 34,
+          "01110": 4,
+          "01111": 52,
+          "10000": 11,
+          "10110": 3,
+          "10111": 34,
+          "11000": 4,
+          "11010": 1,
+          "11011": 12,
+          "11100": 4,
+          "11101": 10,
+          "11110": 130,
+          "11111": 1792
+        },
+        "probabilities": {
+          "00000": 0.4782585340437676,
+          "00001": 0.004893272474926799,
+          "00010": 0.0024321753077011527,
+          "00011": 0.0008387058472138755,
+          "00100": 0.0019141645472585632,
+          "00101": 2.5024593704156295e-05,
+          "00110": 7.878239012474718e-05,
+          "00111": 0.0009574370780881176,
+          "01000": 0.008264332357853088,
+          "01001": 8.504412193488062e-05,
+          "01010": 4.822370212774274e-05,
+          "01011": 0.00010010132294818703,
+          "01100": 6.375099786450434e-05,
+          "01101": 7.245058838461093e-05,
+          "01110": 0.0009116445755435757,
+          "01111": 0.012592417739298823,
+          "10000": 0.002543439337262601,
+          "10001": 2.6346802357573182e-05,
+          "10010": 1.7044040666762673e-05,
+          "10011": 6.124293940244058e-05,
+          "10100": 3.0525390928551266e-05,
+          "10101": 4.790148240972132e-05,
+          "10110": 0.0006041940489075353,
+          "10111": 0.00834645044139271,
+          "11000": 0.0008767635852051919,
+          "11001": 2.5949451849269167e-05,
+          "11010": 0.00021996821371961483,
+          "11011": 0.002979371679372059,
+          "11100": 0.0010704890094094376,
+          "11101": 0.0025051509257312237,
+          "11110": 0.03166375543457456,
+          "11111": 0.4374453455280703
+        },
+        "validation": {
+          "criterion": "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no certifica entrelazamiento.",
+          "metrics": {
+            "hellinger_fidelity": 0.9153174577626911,
+            "p_ideal": 0.915771484375,
+            "p_ideal_ci95_high": 0.9238921830478289,
+            "p_ideal_ci95_low": 0.9068716487271989,
+            "shots": 4096.0,
+            "tvd": 0.084228515625,
+            "uniform_baseline": 0.0625
+          },
+          "verdict": {
+            "detail": "P(ideal) = 0.916, IC95 [0.907, 0.924] > 0.5",
+            "max_error": 0.084228515625,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 0.5,
+          "11111": 0.5
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\nrz(pi/2) $0;\nsx $0;\nrz(pi/2) $0;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\ncz $0, $1;\nrz(pi/2) $1;\nsx $1;\nrz(pi/2) $1;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\ncz $1, $2;\nrz(pi/2) $2;\nsx $2;\nrz(pi/2) $2;\nrz(pi/2) $3;\nsx $3;\nrz(pi/2) $3;\ncz $2, $3;\nrz(pi/2) $3;\nsx $3;\nrz(pi/2) $3;\nrz(pi/2) $4;\nsx $4;\nrz(pi/2) $4;\ncz $3, $4;\nrz(pi/2) $4;\nsx $4;\nrz(pi/2) $4;\nc[0] = measure $0;\nc[1] = measure $1;\nc[2] = measure $2;\nc[3] = measure $3;\nc[4] = measure $4;\n"
+    }
+  ],
+  "evidence": {
+    "class": "simulated"
+  },
+  "execution": {
+    "initial_layout": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "max_qubits": 5,
+    "options": {
+      "dynamical_decoupling": false,
+      "mode": "job",
+      "optimization_level": 1,
+      "primitive": "Sampler",
+      "twirling": false
+    },
+    "shots": 4096,
+    "stage_approved": true
+  },
+  "experiment": "ghz_sizes",
+  "experiment_id": "ghz.v1",
+  "model": {
+    "components": [
+      "thermal_relaxation",
+      "depolarizing",
+      "readout"
+    ],
+    "method": "density_matrix",
+    "notes": [],
+    "simulator": "qiskit-aer"
+  },
+  "params": {
+    "n": [
+      2,
+      3,
+      5
+    ]
+  },
+  "provider": {
+    "instance_fingerprint": "d8d546ce729d57e5",
+    "name": "ibm_quantum",
+    "plan": "open",
+    "pricing_type": "free",
+    "region": "us-east",
+    "usage_limit_seconds": 600.0,
+    "usage_remaining_seconds": 576.0
+  },
+  "record_type": "noise_prediction",
+  "run_id": "01a261cf-a95d-72c2-bfab-afa3c2f56ab8",
+  "schema_version": "1",
+  "software": {
+    "adapter": "ibm.v2",
+    "commit": "d5305e2a96fdf636f4d762f22f30107461f9464c",
+    "python": "3.12.16",
+    "sdk": {
+      "qiskit": "2.6.3",
+      "qiskit-aer": "0.18.4",
+      "qiskit-ibm-runtime": "0.52.1",
+      "qiskit_qasm3_import": "0.6.0"
+    },
+    "umbral": "0.1.0.dev0"
+  },
+  "timestamps": {
+    "account_checked": "2026-12-10T21:15:24.964903Z",
+    "calibrated": "2026-12-10T21:15:28.735120Z",
+    "predicted": "2026-12-10T21:15:28.989357Z",
+    "prepared": "2026-12-10T21:15:18.205871Z"
+  }
+}

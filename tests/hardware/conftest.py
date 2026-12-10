@@ -5,13 +5,18 @@ from __future__ import annotations
 import copy
 import re
 from collections.abc import Callable
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
 
 from umbral.engines.qasm import to_qasm3
+from umbral.hardware import cli, experiments
+from umbral.hardware.experiments import BatchCircuit, HardwareExperiment
 from umbral.hardware.ibm import Transpiled
+from umbral.hardware.validation import validate_ghz
+from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
+from umbral.research.entanglement import ghz_circuit
 
 type RecordFactory = Callable[..., dict[str, Any]]
 
@@ -582,3 +587,24 @@ def ibm_env() -> dict[str, str]:
 def fakes() -> SimpleNamespace:
     """Clases de los dobles, para pruebas que construyen backends o jobs propios."""
     return SimpleNamespace(FakeBackend=FakeBackend, FakeSdkBackend=FakeSdkBackend, FakeJob=FakeJob)
+
+
+@pytest.fixture
+def candidate(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
+    """Candidato de una etapa sin aprobar (GHZ de 9 qubits), inyectado en las listas de
+    experimentos y en la CLI. Desde que ``ghz8`` se aprobó no hay candidatos reales, y las
+    pruebas de «solo predict» necesitan uno."""
+    ghz9 = HardwareExperiment(
+        key="ghz9",
+        experiment_id=GHZ_ID,
+        params={"n": 9},
+        description="GHZ de 9 qubits (candidato de prueba, solo predict)",
+        batch=(BatchCircuit(build=lambda: ghz_circuit(9), validator=validate_ghz),),
+        max_qubits=9,
+    )
+    candidates = MappingProxyType({"ghz9": ghz9})
+    predictable = MappingProxyType({**experiments.EXPERIMENTS, **candidates})
+    monkeypatch.setattr(experiments, "CANDIDATES", candidates)
+    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
+    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
+    return ghz9

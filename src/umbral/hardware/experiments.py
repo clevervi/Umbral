@@ -12,7 +12,8 @@ cuentas de todo el lote en un veredicto de experimento.
 Cada experimento declara su tope de qubits (#102). :data:`EXPERIMENTS` solo admite topes de
 etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATES` son
 experimentos de una etapa aún no aprobada, que solo se pueden predecir con ruido
-(``umbral qpu predict``) hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción.
+(``umbral qpu predict``) hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción
+publicada. Hoy no hay ninguno: ``ghz8`` pasó a la etapa de 8 qubits.
 """
 
 from __future__ import annotations
@@ -215,15 +216,13 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             description="GHZ de 2, 3 y 5 qubits en un solo job (3 circuitos, layout compartido)",
             batch=tuple(_ghz_item(n) for n in _GHZ_SIZES),
         ),
+        "ghz8": _ghz("ghz8", 8, "GHZ de 8 qubits", max_qubits=8),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
-    approved=False,
-    ghz8=_ghz("ghz8", 8, "GHZ de 8 qubits (etapa de 8 qubits, solo predict)", max_qubits=8),
-)
-"""Experimentos de etapas aún no aprobadas: solo admiten ``predict`` (#102)."""
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
+"""Experimentos de etapas aún no aprobadas: solo admiten ``predict`` (#102). Hoy vacía."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}

@@ -47,7 +47,7 @@ Los artefactos se conservan 30 días. El registro nunca contiene la API key ni e
 
 El artefacto `qpu-run-<run>` contiene `noise-prediction-<run_id>.json` (registro [`noise_prediction.v1`](../../src/umbral/core/schemas/noise_prediction.v1.schema.json)) y su informe `.md`. Para cada circuito dan la distribución predicha, las cuentas esperadas con los shots elegidos y el veredicto que daría su criterio de validación. Todo es clase `simulated`: sirve para decidir si un experimento dará señal, no como resultado de hardware.
 
-Para subir una etapa de qubits (p. ej. 8 para `ghz8`): lanza `predict` con el candidato, revisa el veredicto predicho y abre un PR que añada la etapa a `QUBIT_STAGES` y pase el candidato a `EXPERIMENTS`, con el enlace al run de la predicción. Solo después `submit` lo admite.
+Para subir una etapa de qubits: lanza `predict` con el candidato, revisa el veredicto predicho y abre un PR que añada la etapa a `QUBIT_STAGES`, pase el candidato a `EXPERIMENTS` y publique el registro de la predicción en [predicciones con ruido](../research/noise-predictions.md), con el enlace al run. Solo después `submit` lo admite. Así se aprobó la etapa de 8 qubits para `ghz8`, con la predicción del run 48648764998 en `ibm_marrakesh`.
 
 ## 4. Límites y barrera económica
 
@@ -56,20 +56,20 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | Control | Valor |
 |---|---|
 | Plan e instancia | `plan == open`, `pricing_type == free`, CRN de `us-east`, instancia activa = configurada; nunca selección automática de instancia |
-| Experimentos | Lista cerrada: `bell`, `ghz3`, `ghz5` y `ghz_sizes` (GHZ de 2, 3 y 5 qubits en un job). Cada experimento declara su tope de qubits y solo se envía si es una etapa aprobada; hoy la única es 5 ([#102](https://github.com/clevervi/Umbral/issues/102)) |
-| Candidatos | `ghz8` (etapa de 8 qubits, sin aprobar): solo `action = predict`; `submit` lo rechaza con código 4 |
+| Experimentos | Lista cerrada: `bell`, `ghz3`, `ghz5`, `ghz_sizes` (GHZ de 2, 3 y 5 qubits en un job) y `ghz8`. Cada experimento declara su tope de qubits y solo se envía si es una etapa aprobada: hoy 5 y 8 (`ghz8`) ([#102](https://github.com/clevervi/Umbral/issues/102)) |
+| Candidatos | Ninguno. Un candidato de una etapa sin aprobar solo admite `action = predict`; `submit` lo rechaza con código 4 |
 | Circuitos por job | ≤ 24, un PUB cada uno; el tope de tiempo y la cuota son del job completo |
 | Shots | 256, 512, 1024, 2048 o 4096 por circuito (los que ofrece `qpu.yml`). 8192 y 16 384 solo si todos los circuitos del experimento están marcados para ello en [`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py) (`BatchCircuit.max_shots`), en un PR revisado; hoy ninguno lo está ([#97](https://github.com/clevervi/Umbral/issues/97)) |
 | Ejecuciones por job | ≤ 65 536 (PUB · shots, con los de calibración M3), p. ej. 16 circuitos de 4096 shots. Con la fórmula de IBM son ≈ 24,9 s: deja unos 5 s de margen bajo el tope de 30 s por si los circuitos duran más de lo que supone la fórmula ([#97](https://github.com/clevervi/Umbral/issues/97)) |
 | Tiempo de QPU por job | ≤ 30 s (`max_execution_time`; IBM cancela el job si lo supera) |
 | Cuota mínima restante para enviar | 60 s |
 | Coste estimado del job | Fórmula de IBM: 2 s + 350 µs × circuitos × shots ([`umbral.hardware.cost`](../../src/umbral/hardware/cost.py)). Debe caber en 30 s y en la cuota restante menos 60 s; si no, `submit` aborta antes de listar backends y el adaptador lo comprueba otra vez antes de crear el `Sampler` |
-| Mitigación de lectura | `mitigation = none` (por defecto) o `m3`: añade al mismo job 2^(⌊log₂ n⌋ + 1) circuitos de calibración sobre los n qubits medidos (4 para `bell`, 8 para `ghz5` o `ghz_sizes`), con los mismos shots. Cuentan como PUB en el coste, en el límite de 24 por job y en el tope de 30 s ([#101](https://github.com/clevervi/Umbral/issues/101)) |
+| Mitigación de lectura | `mitigation = none` (por defecto) o `m3`: añade al mismo job 2^(⌊log₂ n⌋ + 1) circuitos de calibración sobre los n qubits medidos (4 para `bell`, 8 para `ghz5` o `ghz_sizes`, 16 para `ghz8`), con los mismos shots. Cuentan como PUB en el coste, en el límite de 24 por job y en el tope de 30 s ([#101](https://github.com/clevervi/Umbral/issues/101)) |
 | Modo | Job suelto, sin sesiones; sin twirling ni desacoplamiento dinámico |
 | Reintentos de envío | Ninguno |
 | Ejecuciones programadas o automáticas | Ninguna |
 
-`check-request` muestra la estimación sin red y rechaza con código 4 un `submit` que supere los shots del experimento, el tope de ejecuciones o el tope de tiempo por job; `prepare` y `submit` vuelven a comprobarlo antes de guardar el registro. La cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s, 3,08 s, 5,94 s y 17,77 s, y IBM facturó 2 s, 3 s, 5 s y 14 s ([ejecuciones en QPU](../research/hardware-runs.md)). Con 4096 shots, `ghz_sizes` se estima en 6,30 s, y con `m3`, en 17,77 s. Con `m3`, `ghz_sizes` a 1024 shots pasa de 3 a 11 PUB y la estimación sube de 3,08 s a 5,94 s.
+`check-request` muestra la estimación sin red y rechaza con código 4 un `submit` que supere los shots del experimento, el tope de ejecuciones o el tope de tiempo por job; `prepare` y `submit` vuelven a comprobarlo antes de guardar el registro. La cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s, 3,08 s, 5,94 s y 17,77 s, y IBM facturó 2 s, 3 s, 5 s y 14 s ([ejecuciones en QPU](../research/hardware-runs.md)). Con 4096 shots, `ghz_sizes` se estima en 6,30 s, y con `m3`, en 17,77 s. Con `m3`, `ghz_sizes` a 1024 shots pasa de 3 a 11 PUB y la estimación sube de 3,08 s a 5,94 s. `ghz8` con 4096 shots se estima en 3,43 s; con `m3` y 4096 shots tendría 69 632 ejecuciones y se rechaza, y con `m3` y 2048 shots se estima en 14,19 s.
 
 Con `mitigation = m3`, el informe pone cada cifra mitigada (clase `hardware_mitigated`) en su propia columna, junto a la cifra en bruto y nunca en su lugar. También muestra la tabla de calibración de lectura por qubit. El veredicto y la clase del registro siguen saliendo de las cuentas en bruto ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)).
 
