@@ -6,15 +6,18 @@ estructurales y se comprueban línea a línea. actionlint y zizmor lo auditan ad
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import re
 from pathlib import Path
 
 import pytest
 
+from umbral.core.hardware import ExecutionLimits
+from umbral.hardware import cli
 from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
 from umbral.hardware.experiments import EXPERIMENTS
-from umbral.hardware.limits import ALLOWED_SHOTS
+from umbral.hardware.limits import ALLOWED_SHOTS, execution_limits
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "qpu.yml"
 TEXT = WORKFLOW.read_text(encoding="utf-8")
@@ -118,6 +121,27 @@ def test_check_request_accepts_valid_requests() -> None:
     assert _request("--action", "recover", *BASE, "--job-id", "d1abc-23_x")[0] == 0
     backend = ("--backend", "ibm_fez")
     assert _request("--action", "submit", *BASE, "--confirm", CONFIRMATION, *backend)[0] == 0
+
+
+def test_check_request_shows_the_estimate() -> None:
+    code, out = _request(
+        "--action", "check-account", "--experiment", "ghz_sizes", "--shots", "1024"
+    )
+    assert code == 0
+    assert "Tiempo de QPU estimado: 3.08 s para 3072 ejecuciones" in out
+
+
+def test_check_request_rejects_a_submit_over_the_job_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    def tight(shots: int) -> ExecutionLimits:
+        return dataclasses.replace(execution_limits(shots), max_execution_time_s=2)
+
+    monkeypatch.setattr(cli, "execution_limits", tight)
+    code, out = _request("--action", "submit", *BASE, "--confirm", CONFIRMATION)
+    assert code == 4
+    assert "petición rechazada: [umbral] el job estimado (2.36 s para 1024 ejecuciones)" in out
+    assert "supera el tope de 2 s" in out
+    # Solo submit gasta cuota: las demás acciones no se rechazan por la estimación.
+    assert _request("--action", "check-account", *BASE)[0] == 0
 
 
 @pytest.mark.parametrize(

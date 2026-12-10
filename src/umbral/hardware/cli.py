@@ -30,8 +30,9 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, TextIO
 
-from umbral.core.hardware import HardwareError, JobHandle
+from umbral.core.hardware import HardwareError, JobHandle, PlanNotAllowedError
 from umbral.hardware import ibm
+from umbral.hardware.cost import check_estimate, estimate_job
 from umbral.hardware.experiments import EXPERIMENTS, get_experiment
 from umbral.hardware.lifecycle import (
     DEFAULT_POLL_INTERVAL_S,
@@ -52,6 +53,7 @@ from umbral.hardware.limits import (
     MAX_EXECUTION_TIME_S,
     MAX_QUBITS,
     MIN_REMAINING_SECONDS,
+    execution_limits,
 )
 from umbral.hardware.report import render_report, render_summary
 
@@ -342,6 +344,14 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         return EXIT_USAGE
     experiment = get_experiment(args.experiment)
     count = len(experiment.batch)
+    estimate = estimate_job(count, args.shots)
+    if args.action == "submit":
+        try:
+            check_estimate(None, execution_limits(args.shots), estimate)
+        except PlanNotAllowedError as exc:
+            out.line(f"petición rechazada: {exc}")
+            out.summary(f"### UMBRAL · QPU · petición rechazada\n\n- {exc}")
+            return exc.exit_code
     lines = [
         "### UMBRAL · QPU · petición",
         "",
@@ -349,6 +359,8 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         f"- Experimento: `{experiment.key}` ({experiment.description}), {count} "
         f"{'circuito' if count == 1 else 'circuitos'} en un job, {args.shots} shots por circuito",
         f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
+        f"- Tiempo de QPU estimado: {estimate.seconds:.2f} s para {estimate.executions} "
+        "ejecuciones (fórmula de IBM, sin red; la cuota se comprueba en el paso con secretos)",
         f"- Límites: ≤ {MAX_QUBITS} qubits, ≤ {MAX_CIRCUITS} circuitos y ≤ "
         f"{MAX_EXECUTION_TIME_S} s de QPU por job, cuota mínima restante "
         f"{MIN_REMAINING_SECONDS} s; solo Open Plan gratuito en us-east",

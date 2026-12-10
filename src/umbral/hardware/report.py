@@ -68,6 +68,21 @@ def _verdict(validation: Mapping[str, Any] | None) -> str:
     return f"`{verdict['status']}` — {verdict['detail']}"
 
 
+def _cost_line(record: Mapping[str, Any]) -> str:
+    """Tiempo de QPU estimado antes del envío frente al facturado por el proveedor."""
+    cost = cast("Mapping[str, Any] | None", record.get("cost_estimate"))
+    job = cast("Mapping[str, Any] | None", record["job"])
+    estimated = (
+        f"estimado {_fmt(cost['seconds'])} s antes del envío ({cost['executions']} ejecuciones; "
+        f"`estimated`)"
+        if cost
+        else "estimado —"
+    )
+    billed = job["qpu_seconds"] if job else None
+    billed_text = "— (sin facturar todavía)" if billed is None else f"{_fmt(billed)} s"
+    return f"- Tiempo de QPU: {estimated} · facturado {billed_text}"
+
+
 def render_summary(record: Mapping[str, Any]) -> str:
     """Resumen corto para ``GITHUB_STEP_SUMMARY`` o la consola: estado, job y siguiente paso."""
     record = upgrade_hardware_run(record)
@@ -82,6 +97,7 @@ def render_summary(record: Mapping[str, Any]) -> str:
         f"- Backend: `{backend['name']}`" if backend else "- Backend: —",
         f"- Job remoto: `{job['id']}`" if job else "- Job remoto: — (no enviado)",
         f"- Circuitos en el job: {len(circuits)}",
+        _cost_line(record),
         f"- run_id: `{record['run_id']}`",
     ]
     if record["status"] == "submitted" and job:
@@ -216,6 +232,7 @@ def render_report(record: Mapping[str, Any]) -> str:
         f"tiempo de QPU facturado al plan: {_fmt(job['qpu_seconds'])} s"
         if job
         else "- Job remoto: —",
+        _cost_line(record),
         f"- Cuota de QPU al verificar la cuenta, antes del envío: "
         f"{_fmt(provider['usage_remaining_seconds'])} s restantes de "
         f"{_fmt(provider['usage_limit_seconds'])} s (no descuenta este job)"

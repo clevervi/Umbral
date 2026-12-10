@@ -56,6 +56,7 @@ from umbral.core.hardware import (
 )
 from umbral.engines.ir import Circuit
 from umbral.engines.qasm import to_qasm2, to_qasm3
+from umbral.hardware.cost import check_estimate, estimate_job
 from umbral.hardware.credentials import IBMCredentials, fingerprint, parse_crn, redact
 from umbral.hardware.limits import (
     ALLOWED_PLANS,
@@ -497,7 +498,8 @@ class IBMQuantumProvider:
     def submit(
         self, compiled: Sequence[CompiledCircuit], limits: ExecutionLimits, tags: Sequence[str]
     ) -> JobHandle:
-        """Un solo job con un PUB por circuito, en el orden dado. Los límites son del job."""
+        """Un solo job con un PUB por circuito, en el orden dado. Los límites son del job, y el
+        tiempo estimado (:mod:`umbral.hardware.cost`) debe caber en el tope y en la cuota."""
         _, account = self._verified()
         check_quota(account, limits)
         batch = tuple(compiled)
@@ -522,6 +524,8 @@ class IBMQuantumProvider:
         native = self._backends.get(backend_name)
         if native is None:
             raise BackendSelectionError(self.name, f"{backend_name} no está seleccionado")
+        # Última barrera antes de crear el Sampler: coste estimado del job completo (#98).
+        check_estimate(account, limits, estimate_job(len(batch), limits.shots))
         try:
             sampler: Any = self._sdk.sampler(native)
             options: Any = sampler.options

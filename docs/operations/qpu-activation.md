@@ -53,9 +53,12 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | Shots | 256, 512 o 1024 por circuito |
 | Tiempo de QPU por job | ≤ 30 s (`max_execution_time`; IBM cancela el job si lo supera) |
 | Cuota mínima restante para enviar | 60 s |
+| Coste estimado del job | Fórmula de IBM: 2 s + 350 µs × circuitos × shots ([`umbral.hardware.cost`](../../src/umbral/hardware/cost.py)). Debe caber en 30 s y en la cuota restante menos 60 s; si no, `submit` aborta antes de listar backends y el adaptador lo comprueba otra vez antes de crear el `Sampler` |
 | Modo | Job suelto, sin sesiones; sin twirling ni desacoplamiento dinámico |
 | Reintentos de envío | Ninguno |
 | Ejecuciones programadas o automáticas | Ninguna |
+
+`check-request` muestra la estimación sin red y rechaza un `submit` que supere el tope por job; la cuota solo se comprueba en el paso con secretos. El registro guarda la estimación en `cost_estimate` (clase `estimated`) y el informe la compara con el tiempo facturado (`job.qpu_seconds`). Con las ejecuciones publicadas, la fórmula da 2,36 s y 3,08 s y IBM facturó 2 s y 3 s ([ejecuciones en QPU](../research/hardware-runs.md)).
 
 ## 5. Códigos de salida de `umbral qpu`
 
@@ -64,7 +67,7 @@ Valores en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py); camb
 | 0 | Bien (también: job pendiente tras la espera) | Revisar el resumen; si está pendiente, `recover` más tarde |
 | 2 | Petición inválida (inputs o confirmación) | Corregir los inputs |
 | 3 | `not_configured`: faltan los secretos | Completar la sección 2 |
-| 4 | Barrera económica: plan, región, instancia o cuota no permitidos | Revisar la instancia en IBM; no se envió nada |
+| 4 | Barrera económica: plan, región, instancia, cuota o coste estimado no permitidos | Revisar la instancia en IBM o reducir shots o circuitos; no se envió nada |
 | 5 | Fallo del proveedor (credencial rechazada, red, backend no disponible) | Reintentar más tarde o revisar la API key |
 | 6 | El job terminó en `error` o `cancelled` | Ver el error en el registro |
 | 7 | Resultado sin evidencia verificada (`unverified`) | No citarlo como hardware; revisar las comprobaciones que fallaron |

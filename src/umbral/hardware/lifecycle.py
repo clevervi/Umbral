@@ -19,6 +19,9 @@ Reglas:
 - Cada job lleva etiquetas ``umbral-…`` con lo necesario para reconstruir el registro sin el
   artefacto: experimento, shots, backend, layout inicial compartido, qubits físicos medidos y
   ``run_id``.
+- Antes de listar backends se comprueba el coste estimado del job (:mod:`umbral.hardware.cost`)
+  contra el tope por job y la cuota restante menos la reserva; el registro guarda la estimación
+  para compararla con lo facturado.
 - Sin reintentos de envío: cada envío consume cuota.
 - La evidencia se decide con :func:`umbral.core.hardware.assess_evidence`; nada se marca
   ``hardware_measured`` sin las 7 comprobaciones.
@@ -58,6 +61,7 @@ from umbral.core.hardware_record import (
 from umbral.core.seeding import new_run_id
 from umbral.engines.ir import Circuit
 from umbral.engines.qasm import to_qasm3
+from umbral.hardware.cost import check_estimate, estimate_job
 from umbral.hardware.experiments import (
     EXPERIMENTS,
     REFERENCE_ENGINE,
@@ -179,6 +183,7 @@ def new_record(
         "circuits": [_circuit_entry(circuit) for circuit in circuits],
         "job": None,
         "calibration": None,
+        "cost_estimate": estimate_job(len(circuits), limits.shots).to_dict(),
         "analysis": None,
         "evidence": {"class": "unverified", "checks": None},
     }
@@ -364,6 +369,8 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     account = provider.verify_account()
     _apply_account(record, account, session.clock())
     save_record(record, path)
+    limits = execution_limits(shots)
+    check_estimate(account, limits, estimate_job(len(record["circuits"]), limits.shots))
 
     circuits = experiment.circuits()
     widest = max(circuit.num_qubits for circuit in circuits)
@@ -374,7 +381,6 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     _apply_compiled(record, compiled, initial_layout)
     save_record(record, path)
 
-    limits = execution_limits(shots)
     tags = job_tags(record, experiment)
     handle = provider.submit(compiled, limits, tags)
     if on_submitted is not None:

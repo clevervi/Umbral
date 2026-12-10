@@ -403,6 +403,43 @@ def test_submit_aborts_without_enough_quota(ibm_env: dict[str, str], fake_sdk: A
     assert fake_sdk.samplers == []
 
 
+def test_submit_aborts_before_the_sampler_when_the_estimate_exceeds_the_job_cap(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    limits = dataclasses.replace(execution_limits(), max_execution_time_s=2)  # bell: 2,3584 s
+    with pytest.raises(PlanNotAllowedError, match="supera el tope de 2 s") as info:
+        provider.submit([compiled], limits, [])
+    assert info.value.exit_code == 4
+    assert fake_sdk.samplers == []
+
+
+def test_submit_aborts_before_the_sampler_when_the_estimate_exceeds_the_quota(
+    ibm_env: dict[str, str], fake_sdk: Any
+) -> None:
+    # 62 s pasan el mínimo de 60 s, pero un Bell de 1024 shots (2,3584 s) no cabe en 62 - 60.
+    fake_sdk.service_obj.usage_data["usage_remaining_seconds"] = 62
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    compiled = provider.compile(_bell_measured(), backend)
+    with pytest.raises(QuotaError, match="no cabe en la cuota restante") as info:
+        provider.submit([compiled], execution_limits(), [])
+    assert info.value.exit_code == 4
+    assert fake_sdk.samplers == []
+
+
+def test_submit_at_the_quota_border_sends_the_batch(ibm_env: dict[str, str], fake_sdk: Any) -> None:
+    # Dos circuitos · 256 shots = 512 ejecuciones: 2,1792 s, justo lo que queda sobre la reserva.
+    fake_sdk.service_obj.usage_data["usage_remaining_seconds"] = 62.1792
+    provider = _verified(ibm_env, fake_sdk)
+    (backend, *_) = provider.list_backends()
+    batch = [provider.compile(_bell_measured(), backend)] * 2
+    provider.submit(batch, execution_limits(256), [])
+    assert len(fake_sdk.samplers) == 1
+
+
 def test_submit_rejects_circuits_over_the_qubit_limit(
     ibm_env: dict[str, str], fake_sdk: Any
 ) -> None:

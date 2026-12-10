@@ -143,6 +143,26 @@
       ]
     },
     "calibration": {"type": ["object", "null"]},
+    "cost_estimate": {
+      "description": "Tiempo de QPU estimado antes de enviar (#98, clase estimated), para compararlo con job.qpu_seconds, que es lo facturado. Opcional: los registros v2 anteriores a #98 no lo tienen.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "circuits", "shots", "executions", "overhead_us", "per_execution_us", "seconds"],
+          "properties": {
+            "method": {"$ref": "#/$defs/nonEmptyString"},
+            "circuits": {"type": "integer", "minimum": 1},
+            "shots": {"type": "integer", "minimum": 1},
+            "executions": {"type": "integer", "minimum": 1},
+            "overhead_us": {"type": "integer", "minimum": 0},
+            "per_execution_us": {"type": "integer", "minimum": 0},
+            "seconds": {"type": "number", "minimum": 0}
+          }
+        }
+      ]
+    },
     "analysis": {
       "description": "Veredicto del experimento completo, calculado con las cuentas de todos los circuitos; null si el experimento no lo define o aún no hay cuentas.",
       "oneOf": [{"type": "null"}, {"$ref": "#/$defs/validation"}]
