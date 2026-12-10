@@ -39,7 +39,8 @@ __all__ = [
 
 TOLERANCES: Final[Mapping[Precision, float]] = {"complex64": 1e-5, "complex128": 1e-10}
 """Error absoluto admitido en cada probabilidad. complex64 tiene ~7 cifras significativas y
-acumula error con la profundidad; complex128 deja margen sobre el error de redondeo (~1e-15). Son los valores de METHODOLOGY §5."""
+acumula error con la profundidad; complex128 deja margen sobre el error de redondeo (~1e-15).
+Son los valores de METHODOLOGY §5."""
 
 ALPHA: Final = 1e-4
 """Tasa de falso positivo de cada test χ²: con semillas fijas el resultado es determinista, y
