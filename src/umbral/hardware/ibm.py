@@ -17,8 +17,10 @@ Barrera económica, en este orden y sin fallback (``verify_account``):
 6. ``usage()`` no debe marcar el límite alcanzado y debe informar la cuota restante.
 
 Ninguna operación de red posterior (backends, jobs) se ejecuta sin una cuenta verificada.
-Las cuentas de Qiskit son little-endian (bit clásico 0 a la derecha); aquí se invierten a
-big-endian, la convención del Core.
+Un job lleva todos los circuitos de un lote en un solo ``Sampler.run`` (un PUB por circuito,
+#96): la cuota, el tope de tiempo y las opciones se aplican al job completo. Las cuentas de
+Qiskit son little-endian (bit clásico 0 a la derecha); aquí se invierten a big-endian, la
+convención del Core.
 """
 
 from __future__ import annotations
@@ -74,7 +76,7 @@ __all__ = [
 ]
 
 PROVIDER_NAME: Final = "ibm_quantum"
-ADAPTER_VERSION: Final = "ibm.v1"
+ADAPTER_VERSION: Final = "ibm.v2"
 CHANNEL: Final = "ibm_quantum_platform"
 OPTIMIZATION_LEVEL: Final = 1
 
@@ -97,13 +99,15 @@ _STATES: Final[Mapping[str, JobState]] = {
 
 @dataclass(frozen=True, slots=True)
 class Transpiled:
-    """Circuito transpilado por el SDK para un backend: lo que ``compile`` necesita."""
+    """Circuito transpilado por el SDK para un backend: lo que ``compile`` necesita.
+    ``layout`` es el layout final (al medir) e ``initial_layout``, el inicial."""
 
     payload: object = field(compare=False, repr=False)
     qasm3: str
     layout: tuple[int, ...]
     depth: int
     ops: Mapping[str, int]
+    initial_layout: tuple[int, ...] = ()
 
 
 class IBMSdk(Protocol):
@@ -117,7 +121,9 @@ class IBMSdk(Protocol):
 
     def sampler(self, backend: Any) -> Any: ...
 
-    def transpile(self, circuit: Circuit, backend: Any) -> Transpiled: ...
+    def transpile(
+        self, circuit: Circuit, backend: Any, initial_layout: Sequence[int] | None = None
+    ) -> Transpiled: ...
 
 
 def _version(dist: str) -> str:
@@ -152,7 +158,9 @@ class QiskitIBMSdk:
         runtime: Any = importlib.import_module("qiskit_ibm_runtime")
         return runtime.Sampler(mode=backend)
 
-    def transpile(self, circuit: Circuit, backend: Any) -> Transpiled:
+    def transpile(
+        self, circuit: Circuit, backend: Any, initial_layout: Sequence[int] | None = None
+    ) -> Transpiled:
         qasm2: Any = importlib.import_module("qiskit.qasm2")
         qasm3: Any = importlib.import_module("qiskit.qasm3")
         transpiler: Any = importlib.import_module("qiskit.transpiler")
@@ -161,15 +169,22 @@ class QiskitIBMSdk:
             to_qasm2(circuit), custom_instructions=qasm2.LEGACY_CUSTOM_INSTRUCTIONS
         )
         manager = transpiler.generate_preset_pass_manager(
-            optimization_level=OPTIMIZATION_LEVEL, backend=backend, seed_transpiler=0
+            optimization_level=OPTIMIZATION_LEVEL,
+            backend=backend,
+            seed_transpiler=0,
+            initial_layout=None if initial_layout is None else list(initial_layout),
         )
         isa = manager.run(quantum_circuit)
+        n = circuit.num_qubits
         if isa.layout is not None:
-            layout = tuple(int(q) for q in isa.layout.final_index_layout())[: circuit.num_qubits]
+            layout = tuple(int(q) for q in isa.layout.final_index_layout())[:n]
+            initial = tuple(int(q) for q in isa.layout.initial_index_layout(filter_ancillas=True))[
+                :n
+            ]
         else:
-            layout = tuple(range(circuit.num_qubits))
+            layout = initial = tuple(range(n))
         ops = {str(name): int(count) for name, count in isa.count_ops().items()}
-        return Transpiled(isa, str(qasm3.dumps(isa)), layout, int(isa.depth()), ops)
+        return Transpiled(isa, str(qasm3.dumps(isa)), layout, int(isa.depth()), ops, initial)
 
 
 def _utc_now() -> str:
@@ -429,7 +444,12 @@ class IBMQuantumProvider:
             sorted(found, key=lambda d: (d.pending_jobs is None, d.pending_jobs or 0, d.name))
         )
 
-    def compile(self, circuit: CircuitProtocol, backend: BackendDescriptor) -> CompiledCircuit:
+    def compile(
+        self,
+        circuit: CircuitProtocol,
+        backend: BackendDescriptor,
+        initial_layout: Sequence[int] | None = None,
+    ) -> CompiledCircuit:
         if not isinstance(circuit, Circuit):
             raise ProviderError(self.name, "solo admite circuitos de umbral.engines.ir")
         native = self._backends.get(backend.name)
@@ -437,8 +457,18 @@ class IBMQuantumProvider:
             raise BackendSelectionError(
                 self.name, f"{backend.name} no salió de list_backends() en esta sesión"
             )
+        if initial_layout is not None and (
+            len(initial_layout) != circuit.num_qubits
+            or len(set(initial_layout)) != len(initial_layout)
+            or not all(0 <= q < backend.num_qubits for q in initial_layout)
+        ):
+            raise BackendSelectionError(
+                self.name,
+                f"layout inicial {list(initial_layout)} no válido para {circuit.num_qubits} "
+                f"qubits en {backend.name}",
+            )
         try:
-            transpiled = self._sdk.transpile(circuit, native)
+            transpiled = self._sdk.transpile(circuit, native, initial_layout)
         except Exception as exc:
             raise self._wrap(ProviderError, "falló la transpilación", exc) from None
         return CompiledCircuit(
@@ -450,6 +480,7 @@ class IBMQuantumProvider:
             layout=transpiled.layout,
             depth=transpiled.depth,
             ops=transpiled.ops,
+            initial_layout=transpiled.initial_layout,
             payload=transpiled.payload,
         )
 
@@ -464,17 +495,33 @@ class IBMQuantumProvider:
         }
 
     def submit(
-        self, compiled: CompiledCircuit, limits: ExecutionLimits, tags: Sequence[str]
+        self, compiled: Sequence[CompiledCircuit], limits: ExecutionLimits, tags: Sequence[str]
     ) -> JobHandle:
+        """Un solo job con un PUB por circuito, en el orden dado. Los límites son del job."""
         _, account = self._verified()
         check_quota(account, limits)
-        if compiled.num_qubits > limits.max_qubits:
+        batch = tuple(compiled)
+        if not batch:
+            raise ProviderError(self.name, "el job no tiene circuitos")
+        if len(batch) > limits.max_circuits:
             raise PlanNotAllowedError(
-                self.name, f"{compiled.num_qubits} qubits superan el límite de {limits.max_qubits}"
+                self.name,
+                f"{len(batch)} circuitos superan el límite de {limits.max_circuits} por job",
             )
-        native = self._backends.get(compiled.backend)
+        widest = max(c.num_qubits for c in batch)
+        if widest > limits.max_qubits:
+            raise PlanNotAllowedError(
+                self.name, f"{widest} qubits superan el límite de {limits.max_qubits}"
+            )
+        names = {c.backend for c in batch}
+        if len(names) != 1:
+            raise BackendSelectionError(
+                self.name, "todos los circuitos de un job deben ir al mismo backend"
+            )
+        (backend_name,) = names
+        native = self._backends.get(backend_name)
         if native is None:
-            raise BackendSelectionError(self.name, f"{compiled.backend} no está seleccionado")
+            raise BackendSelectionError(self.name, f"{backend_name} no está seleccionado")
         try:
             sampler: Any = self._sdk.sampler(native)
             options: Any = sampler.options
@@ -484,12 +531,12 @@ class IBMQuantumProvider:
             options.twirling.enable_gates = False
             options.twirling.enable_measure = False
             options.dynamical_decoupling.enable = False
-            job: Any = sampler.run([compiled.payload], shots=limits.shots)
+            job: Any = sampler.run([c.payload for c in batch], shots=limits.shots)
             job_id = str(job.job_id())
         except Exception as exc:
             raise self._wrap(ProviderError, "el proveedor no aceptó el job", exc) from None
         self._jobs[job_id] = job
-        return JobHandle(self.name, job_id, compiled.backend, self._clock())
+        return JobHandle(self.name, job_id, backend_name, self._clock())
 
     def _job(self, job_id: str) -> Any:
         if job_id in self._jobs:
@@ -519,11 +566,14 @@ class IBMQuantumProvider:
     def fetch(self, job_id: str, qubits: Sequence[int] = ()) -> ProviderResult:
         snapshot = self.poll(job_id)
         job = self._job(job_id)
-        counts: dict[str, int] | None = None
+        counts: tuple[dict[str, int], ...] | None = None
         try:
             if snapshot.state == "done":
-                pub = job.result()[0]
-                counts = _big_endian(cast("Mapping[str, int]", pub.join_data().get_counts()))
+                # PrimitiveResult: un resultado por PUB, en el orden de envío.
+                counts = tuple(
+                    _big_endian(cast("Mapping[str, int]", pub.join_data().get_counts()))
+                    for pub in job.result()
+                )
             metrics = dict(cast("Mapping[str, Any]", job.metrics() or {}))
             backend: Any = job.backend()
             instance: Any = getattr(job, "instance", None)

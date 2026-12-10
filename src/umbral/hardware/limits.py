@@ -15,6 +15,7 @@ __all__ = [
     "ALLOWED_PRICING_TYPES",
     "ALLOWED_SHOTS",
     "DEFAULT_SHOTS",
+    "MAX_CIRCUITS",
     "MAX_EXECUTION_TIME_S",
     "MAX_QUBITS",
     "MIN_REMAINING_SECONDS",
@@ -37,8 +38,12 @@ ALLOWED_SHOTS: Final[tuple[int, ...]] = (256, 512, 1024)
 DEFAULT_SHOTS: Final = 1024
 
 MAX_EXECUTION_TIME_S: Final = 30
-"""Tope de tiempo de QPU por job (``max_execution_time`` del Sampler); el proveedor cancela el
-job si lo supera."""
+"""Tope de tiempo de QPU por job completo, con todos sus circuitos (``max_execution_time`` del
+Sampler); el proveedor cancela el job si lo supera."""
+
+MAX_CIRCUITS: Final = 24
+"""Circuitos (PUB) por job (#96). Todos se envían en un solo ``Sampler.run`` para pagar una
+vez el coste fijo por job; el tope de tiempo y la cuota se aplican al job completo."""
 
 MAX_QUBITS: Final = 5
 """Tamaño máximo de circuito que el workflow puede enviar mientras dure la fase inicial."""
@@ -56,7 +61,10 @@ def execution_limits(shots: int = DEFAULT_SHOTS) -> ExecutionLimits:
     if shots not in ALLOWED_SHOTS:
         raise ValueError(f"shots={shots} no permitido; valores admitidos: {ALLOWED_SHOTS}")
     return ExecutionLimits(
-        shots=shots, max_execution_time_s=MAX_EXECUTION_TIME_S, max_qubits=MAX_QUBITS
+        shots=shots,
+        max_execution_time_s=MAX_EXECUTION_TIME_S,
+        max_qubits=MAX_QUBITS,
+        max_circuits=MAX_CIRCUITS,
     )
 
 

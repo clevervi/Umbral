@@ -1,13 +1,24 @@
-"""Validación y serialización de registros ``hardware_run.v1`` (UMBRAL-0012).
+"""Validación y serialización de registros ``hardware_run`` (UMBRAL-0012).
 
-Un registro es válido si cumple ``hardware_run.v1.schema.json`` **y** las invariantes que el
-esquema no expresa:
+Versiones:
+
+- ``v2`` (actual, #96): un job con uno o varios circuitos (``circuits``), cada uno con su QASM,
+  referencia, cuentas y validación; job, proveedor, backend, calibración y evidencia comunes, y
+  un veredicto opcional del experimento completo (``analysis``).
+- ``v1``: un solo circuito (``circuit``, ``result``, ``reference``, ``validation``). Sigue siendo
+  válido para leer los registros ya publicados; :func:`upgrade_hardware_run` lo convierte a v2.
+
+Un registro es válido si cumple el esquema de su versión **y** las invariantes que el esquema no
+expresa, para cada circuito:
 
 - las cuentas y la referencia ideal tienen tantos bits como el registro clásico del circuito, y
   la referencia suma 1 (tolerancia de :data:`umbral.core.contracts.PROBABILITY_TOLERANCE`);
 - un resultado terminado suma exactamente los shots pedidos;
 - el circuito cabe en el límite de qubits del job y en el backend, y el layout tiene un qubit
   físico por qubit lógico;
+- (v2) los nombres de circuito son únicos, no hay más circuitos que ``max_circuits``, el layout
+  inicial compartido tiene tantos qubits como el circuito más ancho, y hay cuentas de todos los
+  circuitos o de ninguno (una validación exige sus cuentas);
 - a partir de ``submitted`` hay un job con identificador remoto;
 - ``hardware_measured`` equivale a que todas las comprobaciones de procedencia sean verdaderas.
 
@@ -16,9 +27,10 @@ Formato JSON igual que ``result.v1``: UTF-8, claves ordenadas, sin ``NaN`` ni in
 
 from __future__ import annotations
 
+import copy
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from functools import cache
 from importlib import resources
 from typing import Any, cast
@@ -31,15 +43,20 @@ from umbral.core.hardware import EVIDENCE_CHECKS
 
 __all__ = [
     "HARDWARE_RUN_SCHEMA_VERSION",
+    "SUPPORTED_SCHEMA_VERSIONS",
     "HardwareRunValidationError",
     "dumps_hardware_run",
     "load_hardware_run_schema",
     "loads_hardware_run",
+    "upgrade_hardware_run",
     "validate_hardware_run_dict",
 ]
 
-HARDWARE_RUN_SCHEMA_VERSION = "1"
-SCHEMA_FILE = f"hardware_run.v{HARDWARE_RUN_SCHEMA_VERSION}.schema.json"
+HARDWARE_RUN_SCHEMA_VERSION = "2"
+"""Versión con la que se escriben los registros nuevos."""
+
+SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = ("1", "2")
+"""Versiones que se pueden leer y validar."""
 
 
 class HardwareRunValidationError(ValueError):
@@ -51,17 +68,25 @@ class HardwareRunValidationError(ValueError):
 
 
 @cache
-def load_hardware_run_schema() -> Mapping[str, Any]:
-    """Esquema ``hardware_run`` de la versión actual, empaquetado con ``umbral``."""
-    text = resources.files("umbral.core.schemas").joinpath(SCHEMA_FILE).read_text("utf-8")
+def load_hardware_run_schema(version: str = HARDWARE_RUN_SCHEMA_VERSION) -> Mapping[str, Any]:
+    """Esquema ``hardware_run`` de ``version`` (por defecto la actual), empaquetado con
+    ``umbral``.
+
+    Raises:
+        ValueError: versión no admitida.
+    """
+    if version not in SUPPORTED_SCHEMA_VERSIONS:
+        raise ValueError(f"versión de hardware_run no admitida: {version!r}")
+    name = f"hardware_run.v{version}.schema.json"
+    text = resources.files("umbral.core.schemas").joinpath(name).read_text("utf-8")
     schema = cast("dict[str, Any]", json.loads(text))
     Draft202012Validator.check_schema(schema)
     return schema
 
 
 @cache
-def _validator() -> Draft202012Validator:
-    return Draft202012Validator(load_hardware_run_schema())
+def _validator(version: str) -> Draft202012Validator:
+    return Draft202012Validator(load_hardware_run_schema(version))
 
 
 def _describe(error: ValidationError) -> str:
@@ -69,39 +94,48 @@ def _describe(error: ValidationError) -> str:
     return f"{path}: {error.message}"
 
 
-def _invariants(data: Mapping[str, Any]) -> list[str]:
+def _circuit_invariants(
+    circuit: Mapping[str, Any], data: Mapping[str, Any], prefix: str, data_prefix: str
+) -> list[str]:
+    """Invariantes de un circuito con sus claves ``reference`` y ``result``. ``prefix`` es la
+    ruta del circuito (``circuit/`` en v1, ``circuits/i/`` en v2) y ``data_prefix`` la de su
+    referencia y resultado (la raíz en v1), para los mensajes."""
     errors: list[str] = []
-    circuit = cast("Mapping[str, Any]", data["circuit"])
     execution = cast("Mapping[str, Any]", data["execution"])
+    reference = cast("Mapping[str, float]", circuit["reference"]["probabilities"])
+    result = cast("Mapping[str, Any] | None", circuit["result"])
+    reference_path = f"{data_prefix}reference/probabilities"
+    result_path = f"{data_prefix}result/counts"
     width = int(circuit["num_clbits"])
     num_qubits = int(circuit["num_qubits"])
 
-    reference = cast("Mapping[str, float]", data["reference"]["probabilities"])
     if any(len(k) != width for k in reference):
-        errors.append(f"reference/probabilities: claves de ancho distinto de num_clbits={width}")
+        errors.append(f"{reference_path}: claves de ancho distinto de num_clbits={width}")
     if abs(math.fsum(reference.values()) - 1.0) > PROBABILITY_TOLERANCE:
-        errors.append("reference/probabilities no suma 1")
+        errors.append(f"{reference_path} no suma 1")
 
     if num_qubits > int(execution["max_qubits"]):
-        errors.append("circuit/num_qubits supera execution/max_qubits")
+        errors.append(f"{prefix}num_qubits supera execution/max_qubits")
     layout = circuit["layout"]
     if layout is not None and len(cast("list[int]", layout)) != num_qubits:
-        errors.append("circuit/layout debe tener un qubit físico por qubit lógico")
+        errors.append(f"{prefix}layout debe tener un qubit físico por qubit lógico")
     backend = data["backend"]
     if backend is not None and int(backend["num_qubits"]) < num_qubits:
-        errors.append("backend/num_qubits menor que circuit/num_qubits")
+        errors.append(f"backend/num_qubits menor que {prefix}num_qubits")
 
-    if data["status"] != "prepared" and data["job"] is None:
-        errors.append(f"status {data['status']} exige un job con identificador remoto")
-
-    result = data["result"]
     if result is not None:
         counts = cast("Mapping[str, int]", result["counts"])
         if any(len(k) != width for k in counts):
-            errors.append(f"result/counts: claves de ancho distinto de num_clbits={width}")
+            errors.append(f"{result_path}: claves de ancho distinto de num_clbits={width}")
         if data["status"] == "done" and sum(counts.values()) != int(execution["shots"]):
-            errors.append("result/counts no suma execution/shots")
+            errors.append(f"{result_path} no suma execution/shots")
+    return errors
 
+
+def _common_invariants(data: Mapping[str, Any]) -> list[str]:
+    errors: list[str] = []
+    if data["status"] != "prepared" and data["job"] is None:
+        errors.append(f"status {data['status']} exige un job con identificador remoto")
     evidence = cast("Mapping[str, Any]", data["evidence"])
     checks = cast("Mapping[str, bool] | None", evidence["checks"])
     verified = checks is not None and all(checks[name] for name in EVIDENCE_CHECKS)
@@ -110,18 +144,83 @@ def _invariants(data: Mapping[str, Any]) -> list[str]:
     return errors
 
 
+def _invariants_v1(data: Mapping[str, Any]) -> list[str]:
+    circuit = {**data["circuit"], "reference": data["reference"], "result": data["result"]}
+    return _circuit_invariants(circuit, data, "circuit/", "") + _common_invariants(data)
+
+
+def _invariants_v2(data: Mapping[str, Any]) -> list[str]:
+    errors: list[str] = []
+    circuits = cast("Sequence[Mapping[str, Any]]", data["circuits"])
+    execution = cast("Mapping[str, Any]", data["execution"])
+    if len(circuits) > int(execution["max_circuits"]):
+        errors.append("circuits: más circuitos que execution/max_circuits")
+    names = [str(c["name"]) for c in circuits]
+    if len(set(names)) != len(names):
+        errors.append("circuits: nombres de circuito repetidos")
+    initial = cast("list[int] | None", execution["initial_layout"])
+    if initial is not None and len(initial) != max(int(c["num_qubits"]) for c in circuits):
+        errors.append("execution/initial_layout debe cubrir el circuito más ancho")
+    with_result = [c["result"] is not None for c in circuits]
+    if any(with_result) and not all(with_result):
+        errors.append("circuits: hay resultado de unos circuitos y de otros no")
+    for index, circuit in enumerate(circuits):
+        prefix = f"circuits/{index}/"
+        errors += _circuit_invariants(circuit, data, prefix, prefix)
+        if circuit["validation"] is not None and circuit["result"] is None:
+            errors.append(f"{prefix}validation exige {prefix}result")
+    if data["analysis"] is not None and not all(with_result):
+        errors.append("analysis exige el resultado de todos los circuitos")
+    return errors + _common_invariants(data)
+
+
+def _version(data: Mapping[str, Any]) -> str:
+    version = data.get("schema_version")
+    if version not in SUPPORTED_SCHEMA_VERSIONS:
+        admitted = ", ".join(SUPPORTED_SCHEMA_VERSIONS)
+        raise HardwareRunValidationError(
+            [f"schema_version: {version!r} no admitida (admitidas: {admitted})"]
+        )
+    return str(version)
+
+
 def validate_hardware_run_dict(data: Mapping[str, Any]) -> None:
-    """Valida un registro. Lanza :class:`HardwareRunValidationError` con todos los errores del
-    esquema o, si el esquema pasa, con los de las invariantes."""
+    """Valida un registro de cualquier versión admitida. Lanza
+    :class:`HardwareRunValidationError` con todos los errores del esquema o, si el esquema
+    pasa, con los de las invariantes."""
+    version = _version(data)
     found: list[ValidationError] = list(
-        _validator().iter_errors(data)  # pyright: ignore[reportUnknownMemberType]
+        _validator(version).iter_errors(data)  # pyright: ignore[reportUnknownMemberType]
     )
     if found:
         ordered = sorted(found, key=lambda e: [str(p) for p in e.absolute_path])
         raise HardwareRunValidationError([_describe(e) for e in ordered])
-    errors = _invariants(data)
+    errors = _invariants_v1(data) if version == "1" else _invariants_v2(data)
     if errors:
         raise HardwareRunValidationError(errors)
+
+
+def upgrade_hardware_run(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Copia validada del registro en la versión actual (v2). Un v1 pasa a ser un lote de un
+    circuito: ``circuit``, ``reference``, ``result`` y ``validation`` forman ``circuits[0]``,
+    ``max_circuits`` vale 1, el layout inicial (que v1 no guardaba) queda ``null`` y no hay
+    ``analysis``. No inventa datos: todo lo demás se copia tal cual."""
+    validate_hardware_run_dict(data)
+    record = copy.deepcopy(dict(data))
+    if record["schema_version"] == HARDWARE_RUN_SCHEMA_VERSION:
+        return record
+    circuit = record.pop("circuit")
+    circuit.update(
+        reference=record.pop("reference"),
+        result=record.pop("result"),
+        validation=record.pop("validation"),
+    )
+    record["schema_version"] = HARDWARE_RUN_SCHEMA_VERSION
+    record["circuits"] = [circuit]
+    record["execution"].update(max_circuits=1, initial_layout=None)
+    record["analysis"] = None
+    validate_hardware_run_dict(record)
+    return record
 
 
 def dumps_hardware_run(data: Mapping[str, Any]) -> str:

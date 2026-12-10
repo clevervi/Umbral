@@ -21,7 +21,8 @@ BELL_QASM3 = (
 FINGERPRINT = "0123456789abcdef"
 
 
-def _measured_record() -> dict[str, Any]:
+def _measured_record_v1() -> dict[str, Any]:
+    """Registro ``hardware_run.v1`` (un solo circuito), como los ya publicados."""
     return {
         "schema_version": "1",
         "record_type": "hardware_run",
@@ -115,11 +116,27 @@ def _measured_record() -> dict[str, Any]:
     }
 
 
+def _measured_record() -> dict[str, Any]:
+    """Registro ``hardware_run.v2`` medido con un solo circuito (Bell)."""
+    record = _measured_record_v1()
+    circuit = record.pop("circuit")
+    circuit.update(
+        reference=record.pop("reference"),
+        result=record.pop("result"),
+        validation=record.pop("validation"),
+    )
+    record["schema_version"] = "2"
+    record["circuits"] = [circuit]
+    record["execution"].update(max_circuits=24, initial_layout=[5, 6])
+    record["analysis"] = None
+    return record
+
+
 def _set(record: dict[str, Any], path: str, value: Any) -> None:
-    node = record
+    node: Any = record
     keys = path.split(".")
     for key in keys[:-1]:
-        node = node[key]
+        node = node[int(key)] if isinstance(node, list) else node[key]
     if value is _DELETE:
         del node[keys[-1]]
     else:
@@ -129,20 +146,31 @@ def _set(record: dict[str, Any], path: str, value: Any) -> None:
 _DELETE = object()
 
 
-@pytest.fixture
-def make_record() -> RecordFactory:
-    """Devuelve un registro ``hardware_measured`` válido con cambios por ruta punteada.
-
-    ``make_record(**{"backend.simulator": True})`` cambia un campo; el valor ``DELETE`` lo borra.
-    """
-
+def _factory(base: Callable[[], dict[str, Any]]) -> RecordFactory:
     def factory(**changes: Any) -> dict[str, Any]:
-        record = copy.deepcopy(_measured_record())
+        record = copy.deepcopy(base())
         for path, value in changes.items():
             _set(record, path, value)
         return record
 
     return factory
+
+
+@pytest.fixture
+def make_record() -> RecordFactory:
+    """Devuelve un registro v2 ``hardware_measured`` válido con cambios por ruta punteada.
+
+    ``make_record(**{"backend.simulator": True})`` cambia un campo y
+    ``make_record(**{"circuits.0.layout": None})`` uno del primer circuito; el valor ``DELETE``
+    lo borra.
+    """
+    return _factory(_measured_record)
+
+
+@pytest.fixture
+def make_record_v1() -> RecordFactory:
+    """Como :func:`make_record`, pero con un registro v1 (formato de los ya publicados)."""
+    return _factory(_measured_record_v1)
 
 
 @pytest.fixture
@@ -242,7 +270,7 @@ class FakeJob:
         *,
         tags: list[str],
         statuses: list[str] | None = None,
-        counts_le: dict[str, int] | None = None,
+        counts_le: list[dict[str, int]] | None = None,
         instance: str | None = CRN,
         usage: dict[str, Any] | None = None,
         timestamps: dict[str, Any] | None = None,
@@ -281,9 +309,13 @@ class FakeJob:
         return self._error
 
     def result(self) -> list[Any]:
-        counts = self._counts or {}
-        data = SimpleNamespace(get_counts=lambda: dict(counts))
-        return [SimpleNamespace(join_data=lambda: data)]
+        """``PrimitiveResult``: un resultado por PUB, en el orden de envío."""
+
+        def pub(counts: dict[str, int]) -> Any:
+            data = SimpleNamespace(get_counts=lambda: dict(counts))
+            return SimpleNamespace(join_data=lambda: data)
+
+        return [pub(counts) for counts in self._counts or [{}]]
 
     def metrics(self) -> dict[str, Any]:
         return {"timestamps": self._timestamps, "usage": self._usage}
@@ -317,11 +349,12 @@ class FakeSampler:
             raise self._sdk.run_error
         self.runs.append({"pubs": pubs, "shots": shots})
         job_id = f"job-{len(self._sdk.service_obj.jobs) + 1:03d}"
+        counts = self._sdk.counts_le
         job = FakeJob(
             job_id,
             self._backend,
             tags=list(self.options.environment.job_tags or []),
-            counts_le=self._sdk.counts_le,
+            counts_le=None if counts is None else counts if isinstance(counts, list) else [counts],
             **self._sdk.job_kwargs,
         )
         self._sdk.service_obj.jobs[job_id] = job
@@ -395,8 +428,15 @@ class FakeSdk:
         self.run_error: Exception | None = None
         self.service_calls: list[Any] = []
         self.samplers: list[FakeSampler] = []
-        self.counts_le: dict[str, int] | None = {"00": 500, "11": 480, "10": 30, "01": 14}
+        # Un dict: cuentas del único PUB; una lista: cuentas de cada PUB, en orden.
+        self.counts_le: dict[str, int] | list[dict[str, int]] | None = {
+            "00": 500,
+            "11": 480,
+            "10": 30,
+            "01": 14,
+        }
         self.job_kwargs: dict[str, Any] = {}
+        self.transpile_calls: list[dict[str, Any]] = []
 
     def available(self) -> bool:
         return self.is_available
@@ -415,13 +455,21 @@ class FakeSdk:
         self.samplers.append(sampler)
         return sampler
 
-    def transpile(self, circuit: Any, backend: Any) -> Any:
+    def transpile(self, circuit: Any, backend: Any, initial_layout: Any = None) -> Any:
+        """Layout libre 10, 11, …; con ``initial_layout``, ese mismo (sin enrutado)."""
+        self.transpile_calls.append({"circuit": circuit.name, "initial_layout": initial_layout})
+        layout = (
+            tuple(10 + q for q in range(circuit.num_qubits))
+            if initial_layout is None
+            else tuple(initial_layout)
+        )
         return Transpiled(
             payload=circuit,
             qasm3=to_qasm3(circuit),
-            layout=tuple(10 + q for q in range(circuit.num_qubits)),
+            layout=layout,
             depth=circuit.depth(),
             ops={"cz": 1, "measure": circuit.num_clbits},
+            initial_layout=layout,
         )
 
 

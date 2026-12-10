@@ -47,7 +47,7 @@ def _result(**changes: Any) -> ProviderResult:
         "backend_is_simulator": False,
         "backend_is_local": False,
         "instance_fingerprint": "0123456789abcdef",
-        "counts": {"00": 6, "11": 4},
+        "counts": ({"00": 6, "11": 4},),
         "timestamps": {"created": "t0", "running": "t1", "finished": "t2"},
         "qpu_seconds": 1.5,
     }
@@ -85,6 +85,7 @@ def test_values_are_frozen() -> None:
         {"shots": 0, "max_execution_time_s": 1, "max_qubits": 1},
         {"shots": 1, "max_execution_time_s": 0, "max_qubits": 1},
         {"shots": 1, "max_execution_time_s": 1, "max_qubits": 0},
+        {"shots": 1, "max_execution_time_s": 1, "max_qubits": 1, "max_circuits": 0},
     ],
 )
 def test_execution_limits_reject_non_positive(kwargs: dict[str, int]) -> None:
@@ -97,6 +98,10 @@ def test_account_check_requires_fingerprint_and_non_negative_quota() -> None:
         dataclasses.replace(ACCOUNT, instance_fingerprint="")
     with pytest.raises(ValueError, match="negativo"):
         dataclasses.replace(ACCOUNT, usage_remaining_seconds=-1.0)
+
+
+def test_execution_limits_default_to_one_circuit() -> None:
+    assert ExecutionLimits(shots=1, max_execution_time_s=1, max_qubits=1).max_circuits == 1
 
 
 def test_compiled_circuit_layout_and_measurements() -> None:
@@ -117,6 +122,10 @@ def test_compiled_circuit_layout_and_measurements() -> None:
         dataclasses.replace(compiled, layout=(3,))
     with pytest.raises(ValueError, match="medida"):
         dataclasses.replace(compiled, num_clbits=0)
+    assert compiled.initial_layout == ()  # el proveedor puede no informarlo
+    assert dataclasses.replace(compiled, initial_layout=[4, 3]).initial_layout == (4, 3)
+    with pytest.raises(ValueError, match="initial_layout"):
+        dataclasses.replace(compiled, initial_layout=(3,))
 
 
 def test_payload_is_excluded_from_equality_and_repr() -> None:
@@ -134,14 +143,20 @@ def test_job_handle_requires_id() -> None:
 @pytest.mark.parametrize(
     ("counts", "match"),
     [
-        ({"00": 1, "1": 1}, "igual longitud"),
-        ({"0a": 1}, "cadenas de bits"),
-        ({"00": -1}, "negativos"),
+        ({"00": 1, "1": 1}, r"counts\[1\].*igual longitud"),
+        ({"0a": 1}, r"counts\[1\].*cadenas de bits"),
+        ({"00": -1}, r"counts\[1\].*negativos"),
     ],
 )
-def test_provider_result_validates_counts(counts: dict[str, int], match: str) -> None:
+def test_provider_result_validates_counts_of_each_pub(counts: dict[str, int], match: str) -> None:
     with pytest.raises(ValueError, match=match):
-        _result(counts=counts)
+        _result(counts=({"0": 1}, counts))
+
+
+def test_provider_result_allows_pubs_of_different_widths() -> None:
+    result = _result(counts=[{"00": 6, "11": 4}, {"000": 5, "111": 5}])
+    assert isinstance(result.counts, tuple)
+    assert [dict(pub) for pub in result.counts] == [{"00": 6, "11": 4}, {"000": 5, "111": 5}]
 
 
 def test_provider_result_freezes_mappings() -> None:
@@ -149,6 +164,9 @@ def test_provider_result_freezes_mappings() -> None:
     assert result.tags == ("a",)
     with pytest.raises(TypeError):
         result.timestamps["running"] = "x"  # type: ignore[index]
+    assert result.counts is not None
+    with pytest.raises(TypeError):
+        result.counts[0]["00"] = 1  # type: ignore[index]
 
 
 # --- Errores ---------------------------------------------------------------------------------
@@ -194,6 +212,7 @@ def test_all_checks_true_is_hardware_measured() -> None:
         ({"instance_fingerprint": None}, ACCOUNT, "ibm_fake", {"instance_matches"}),
         ({"state": "error", "counts": None}, ACCOUNT, "ibm_fake", {"job_done"}),
         ({"counts": None}, ACCOUNT, "ibm_fake", {"job_done"}),
+        ({"counts": ()}, ACCOUNT, "ibm_fake", {"job_done"}),
         ({}, ACCOUNT, "ibm_otro", {"backend_matches"}),
         ({}, ACCOUNT, None, {"backend_matches"}),
         ({"backend_is_simulator": True}, ACCOUNT, "ibm_fake", {"backend_physical"}),

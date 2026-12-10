@@ -1,12 +1,14 @@
-"""Ciclo de vida del job y CLI ``umbral qpu`` con un doble del SDK (#85).
+"""Ciclo de vida del job y CLI ``umbral qpu`` con un doble del SDK (#85, #96).
 
 Todo el flujo corre sin red: proveedor IBM real sobre el doble ``FakeSdk``, reloj y espera
 simulados. Se comprueba la persistencia temprana del ID, los timeouts, la recuperación con solo
-el ID, los códigos de salida y que ningún secreto llega a disco o a la salida.
+el ID, los lotes de varios circuitos en un job, los códigos de salida y que ningún secreto llega
+a disco o a la salida.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 from collections.abc import Callable
@@ -17,7 +19,7 @@ import pytest
 
 from umbral.__main__ import main as umbral_main
 from umbral.core.hardware import BackendSelectionError, ProviderError
-from umbral.core.hardware_record import HardwareRunValidationError
+from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.hardware import lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.experiments import EXPERIMENTS, get_experiment
@@ -103,7 +105,14 @@ def test_new_record_is_prepared_and_offline(
     path = save_record(record, tmp_path / "r.json")
     loaded = load_record(path)
     assert loaded["status"] == "prepared"
-    assert loaded["reference"]["probabilities"] == pytest.approx(ideal_distribution(3))
+    assert loaded["schema_version"] == "2"
+    (circuit,) = loaded["circuits"]
+    assert circuit["name"] == "ghz3"
+    assert circuit["reference"]["probabilities"] == pytest.approx(ideal_distribution(3))
+    assert circuit["result"] is None
+    assert loaded["execution"]["max_circuits"] == 24
+    assert loaded["execution"]["initial_layout"] is None
+    assert loaded["analysis"] is None
     assert loaded["software"]["adapter"] == ADAPTER_VERSION
     assert loaded["software"]["commit"] == "abc1234"
     assert loaded["execution"]["options"]["twirling"] is False
@@ -127,17 +136,19 @@ def test_save_record_is_atomic(
 def test_tags_round_trip() -> None:
     record = {
         "run_id": "0193-abcd-7000",
-        "execution": {"shots": 1024},
+        "execution": {"shots": 1024, "initial_layout": [12, 11, 10]},
         "backend": {"name": "ibm_free"},
-        "circuit": {"layout": [10, 11]},
+        "circuits": [{"layout": [12, 11]}, {"layout": [13, 11, 10]}],
+        "job": None,
     }
-    tags = job_tags(record, get_experiment("bell"))
+    tags = job_tags(record, get_experiment("ghz_sizes"))
     assert parse_tags(tags) == {
         "run": "0193-abcd-7000",
-        "exp": "bell",
+        "exp": "ghz_sizes",
         "shots": "1024",
         "backend": "ibm_free",
-        "layout": "10.11",
+        "init": "12.11.10",
+        "qubits": "10.11.12.13",
     }
     assert parse_tags(["otro-run-x", "umbral", "umbral-", "umbral-run"]) == {}
 
@@ -149,6 +160,10 @@ def test_experiment_for_rejects_unknown_params(
     assert experiment_for(record) is EXPERIMENTS["bell"]
     record["params"] = {"n": 4}
     with pytest.raises(ValueError, match="lista cerrada"):
+        experiment_for(record)
+    record["params"] = {"n": 2}
+    record["circuits"][0]["name"] = "otro"
+    with pytest.raises(ValueError, match="define"):
         experiment_for(record)
 
 
@@ -171,7 +186,8 @@ def test_job_id_is_persisted_before_any_poll(
     assert on_disk["status"] == "submitted"
     assert on_disk["job"]["id"] == "job-001"
     assert on_disk["backend"]["name"] == "ibm_small"  # el de menor cola
-    assert on_disk["circuit"]["layout"] == [10, 11]
+    assert on_disk["circuits"][0]["layout"] == [10, 11]
+    assert on_disk["execution"]["initial_layout"] == [10, 11]
     assert on_disk["provider"]["plan"] == "open"
     assert "umbral-exp-bell" in on_disk["job"]["tags"]
     assert fake_sdk.service_obj.jobs["job-001"].status_calls == 0
@@ -207,8 +223,10 @@ def test_full_flow_is_hardware_measured(
     assert record["status"] == "done"
     assert record["evidence"]["class"] == "hardware_measured"
     assert all(record["evidence"]["checks"].values())
-    assert record["result"]["counts"] == {"00": 500, "11": 480, "01": 30, "10": 14}
-    assert record["validation"]["verdict"]["status"] == "pass"
+    (circuit,) = record["circuits"]
+    assert circuit["result"]["counts"] == {"00": 500, "11": 480, "01": 30, "10": 14}
+    assert circuit["validation"]["verdict"]["status"] == "pass"
+    assert record["analysis"] is None
     assert record["calibration"]["qubits"]["10"]["t1_s"] > 0
     assert record["job"]["qpu_seconds"] == 2.0
     assert clock.sleeps == [10, 10]
@@ -227,7 +245,7 @@ def test_wait_timeout_leaves_job_pending(
     _, path = submit(session, get_experiment("ghz3"), shots=256, out_dir=tmp_path)
     record = collect(session, path, timeout_s=25, poll_interval_s=10)
     assert record["status"] == "queued"
-    assert record["result"] is None
+    assert record["circuits"][0]["result"] is None
     assert record["evidence"] == {"class": "unverified", "checks": None}
     assert clock.sleeps == [10, 10, 5]
     assert load_record(path)["status"] == "queued"
@@ -280,11 +298,184 @@ def test_recover_with_only_the_job_id(
     )
     assert record["run_id"] == submitted["run_id"]
     assert record["execution"]["shots"] == 512
-    assert record["circuit"]["layout"] == [10, 11]
-    assert record["circuit"]["transpiled_qasm3"] is None
+    assert record["execution"]["initial_layout"] == [10, 11]
+    assert record["circuits"][0]["layout"] is None  # el layout final no viaja en las etiquetas
+    assert record["circuits"][0]["transpiled_qasm3"] is None
+    assert record["calibration"]["qubits"].keys() == {"10", "11"}  # qubits de las etiquetas
     assert record["status"] == "done"
     assert record["evidence"]["class"] == "hardware_measured"
     assert load_record(new_path) == record
+
+
+def test_recover_job_sent_with_v1_tags(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    fakes: Any,
+    tmp_path: Path,
+) -> None:
+    """Un job enviado antes del registro v2 solo lleva ``layout`` (el del único circuito)."""
+    backend = fake_sdk.service_obj.backend_list[2]
+    tags = ["umbral", "umbral-run-r1", "umbral-exp-bell", "umbral-shots-1024",
+            f"umbral-backend-{backend.name}", "umbral-layout-3.4"]  # fmt: skip
+    fake_sdk.service_obj.jobs["old"] = fakes.FakeJob(
+        "old", backend, tags=tags, statuses=["DONE"], counts_le=[{"00": 600, "11": 424}]
+    )
+    record, _ = recover(_session(factory, ibm_env), "old", out_dir=tmp_path, timeout_s=0)
+    assert record["schema_version"] == "2"
+    assert record["circuits"][0]["layout"] == [3, 4]
+    assert record["execution"]["initial_layout"] is None
+    assert record["calibration"]["qubits"].keys() == {"3", "4"}
+    assert record["evidence"]["class"] == "hardware_measured"
+
+
+# --- Lotes de varios circuitos (#96) ----------------------------------------------------------
+
+_FREE: dict[str, Any] = {"backend_name": "ibm_free"}  # 127 qubits: cabe el layout 10…14
+_SIZES_COUNTS_LE = [
+    {"00": 500, "11": 480, "01": 30, "10": 14},
+    {"000": 470, "111": 460, "100": 94},
+    {"00000": 400, "11111": 380, "10000": 244},
+]
+
+
+def test_batch_is_one_job_with_a_shared_layout(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    record, path = submit(
+        _session(factory, ibm_env),
+        get_experiment("ghz_sizes"),
+        shots=1024,
+        out_dir=tmp_path,
+        backend_name="ibm_free",
+    )
+    # El más ancho se compila primero y su layout inicial se impone a los demás.
+    assert fake_sdk.transpile_calls == [
+        {"circuit": "ghz5", "initial_layout": None},
+        {"circuit": "ghz3", "initial_layout": (10, 11, 12)},
+        {"circuit": "bell", "initial_layout": (10, 11)},
+    ]
+    (sampler,) = fake_sdk.samplers
+    assert [pub.name for pub in sampler.runs[0]["pubs"]] == ["bell", "ghz3", "ghz5"]
+    assert sampler.runs[0]["shots"] == 1024
+    assert sampler.options.max_execution_time == 30  # tope del job completo
+    assert record["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert [c["layout"] for c in record["circuits"]] == [
+        [10, 11],
+        [10, 11, 12],
+        [10, 11, 12, 13, 14],
+    ]
+    tags = parse_tags(record["job"]["tags"])
+    assert tags["exp"] == "ghz_sizes"
+    assert tags["init"] == tags["qubits"] == "10.11.12.13.14"
+    assert len(fake_sdk.service_obj.jobs) == 1
+    assert load_record(path) == record
+
+
+def test_batch_needs_the_initial_layout_to_share_it(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin layout inicial del proveedor no se puede compartir: se aborta antes de enviar."""
+    original = fake_sdk.transpile
+
+    def without_initial(circuit: Any, backend: Any, initial_layout: Any = None) -> Any:
+        return dataclasses.replace(original(circuit, backend, initial_layout), initial_layout=())
+
+    monkeypatch.setattr(fake_sdk, "transpile", without_initial)
+    session = _session(factory, ibm_env)
+    with pytest.raises(ProviderError, match="layout inicial"):
+        submit(session, get_experiment("ghz_sizes"), shots=256, out_dir=tmp_path, **_FREE)
+    assert fake_sdk.samplers == []
+    record, _ = submit(session, get_experiment("bell"), shots=256, out_dir=tmp_path)
+    assert record["execution"]["initial_layout"] is None  # un solo circuito: no hace falta
+
+
+def test_batch_with_n_pubs_gives_n_validated_results(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_le = _SIZES_COUNTS_LE
+    session = _session(factory, ibm_env)
+    _, path = submit(session, get_experiment("ghz_sizes"), shots=1024, out_dir=tmp_path, **_FREE)
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert record["evidence"]["class"] == "hardware_measured"
+    counts = [c["result"]["counts"] for c in record["circuits"]]
+    assert counts == [
+        {"00": 500, "11": 480, "10": 30, "01": 14},
+        {"000": 470, "111": 460, "001": 94},
+        {"00000": 400, "11111": 380, "00001": 244},
+    ]
+    statuses = [c["validation"]["verdict"]["status"] for c in record["circuits"]]
+    assert statuses == ["pass", "pass", "pass"]
+    assert record["calibration"]["qubits"].keys() == {"10", "11", "12", "13", "14"}
+    assert load_record(path) == record
+
+
+def test_batch_result_count_mismatch_is_an_error(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_le = _SIZES_COUNTS_LE[:2]
+    session = _session(factory, ibm_env)
+    _, path = submit(session, get_experiment("ghz_sizes"), shots=1024, out_dir=tmp_path, **_FREE)
+    with pytest.raises(ProviderError, match="2 resultados para 3 circuitos"):
+        collect(session, path, timeout_s=600)
+    stored = load_record(path)
+    assert all(c["result"] is None for c in stored["circuits"])
+    assert stored["evidence"]["class"] == "unverified"
+
+
+def test_batch_recover_rebuilds_every_circuit(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_le = _SIZES_COUNTS_LE
+    session = _session(factory, ibm_env)
+    submitted, path = submit(
+        session, get_experiment("ghz_sizes"), shots=1024, out_dir=tmp_path, **_FREE
+    )
+    path.unlink()  # se perdió el artefacto
+    record, _ = recover(
+        _session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=600
+    )
+    assert record["run_id"] == submitted["run_id"]
+    assert [c["name"] for c in record["circuits"]] == ["bell", "ghz3", "ghz5"]
+    assert record["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert all(c["validation"] is not None for c in record["circuits"])
+    assert record["evidence"]["class"] == "hardware_measured"
+
+
+def test_collect_upgrades_a_v1_record(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    make_record_v1: Callable[..., dict[str, Any]],
+    tmp_path: Path,
+) -> None:
+    """Un registro v1 pendiente (enviado antes de este cambio) se recoge y se guarda como v2."""
+    session = _session(factory, ibm_env)
+    submit(session, get_experiment("bell"), shots=1024, out_dir=tmp_path / "new")
+    pending = make_record_v1(
+        status="submitted",
+        calibration=None,
+        result=None,
+        validation=None,
+        **{
+            "circuit.name": "bell",
+            "job.id": "job-001",
+            "job.provider_status": "SUBMITTED",
+            "backend.name": "ibm_small",
+            "evidence.class": "unverified",
+            "evidence.checks": None,
+        },
+    )
+    path = tmp_path / "old.json"
+    path.write_text(dumps_hardware_run(pending), encoding="utf-8")
+    record = collect(session, path, timeout_s=600)
+    assert record["schema_version"] == "2"
+    assert record["circuits"][0]["validation"]["verdict"]["status"] == "pass"
+    assert record["evidence"]["class"] == "hardware_measured"
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == "2"
 
 
 def test_recover_rejects_jobs_without_umbral_tags(
@@ -313,11 +504,11 @@ def test_recover_when_backend_is_offline(
 # --- CLI --------------------------------------------------------------------------------------
 
 
-def _submit_args(tmp_path: Path, *extra: str) -> list[str]:
+def _submit_args(tmp_path: Path, *extra: str, experiment: str = "bell") -> list[str]:
     return [
         "submit",
         "--experiment",
-        "bell",
+        experiment,
         "--shots",
         "1024",
         "--out",
@@ -411,6 +602,28 @@ def test_cli_submit_collect_report(
     code, _ = _cli(["report", "--record", str(record_file), "--output", str(target)], env, factory)
     assert code == 0
     assert target.read_text(encoding="utf-8") == report
+
+
+def test_cli_batch_report_has_one_section_per_circuit(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    fake_sdk.counts_le = _SIZES_COUNTS_LE
+    summary = tmp_path / "summary.md"
+    env = ibm_env | {"GITHUB_STEP_SUMMARY": str(summary)}
+    runs = tmp_path / "runs"
+    argv = ["--summary", *_submit_args(runs, "--backend", "ibm_free", experiment="ghz_sizes")]
+    code, _ = _cli(argv, env, factory)
+    assert code == 0
+    (record_file,) = runs.glob("*.json")
+    argv = ["--summary", "collect", "--record", str(record_file), "--wait-timeout", "300"]
+    code, out = _cli(argv, env, factory)
+    assert code == 0
+    assert "evidencia: hardware_measured" in out
+    report = record_file.with_suffix(".md").read_text(encoding="utf-8")
+    assert "# Ejecución en QPU: lote de 3 circuitos (ghz.v1)" in report
+    for index, name in enumerate(("bell", "ghz3", "ghz5")):
+        assert f"### {index} · `{name}`" in report
+    assert "- `ghz5`: `pass`" in summary.read_text(encoding="utf-8")
 
 
 def test_cli_pending_job_exits_0_with_recovery_hint(

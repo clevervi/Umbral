@@ -1,7 +1,7 @@
 """Ciclo de vida de una ejecución en QPU física (#85, UMBRAL-0012).
 
 ``Experimento → QPU física → job remoto → resultado → validación → informe``, con un registro
-``hardware_run.v1`` que se escribe en disco en cada transición:
+``hardware_run`` (v2) que se escribe en disco en cada transición:
 
 ``prepared`` → (cuenta verificada) → ``submitted`` → ``queued`` → ``running`` → ``done`` |
 ``error`` | ``cancelled``.
@@ -12,8 +12,13 @@ Reglas:
   consulta de estado: si GitHub Actions corta el job mientras espera, el ID no se pierde.
 - Esperar más que ``timeout_s`` no es un error: el registro queda en ``queued`` o ``running`` y
   se recoge después con :func:`collect` (registro) o :func:`recover` (solo el ID).
+- Un job lleva todos los circuitos del experimento, un PUB por circuito y en el orden del lote
+  (#96). Se compila primero el circuito más ancho; su layout inicial se impone (como prefijo) a
+  los demás, para que todos usen los mismos qubits físicos. La cuota, el tope de tiempo y la
+  evidencia son del job; la validación, de cada circuito.
 - Cada job lleva etiquetas ``umbral-…`` con lo necesario para reconstruir el registro sin el
-  artefacto: experimento, shots, backend, layout y ``run_id``.
+  artefacto: experimento, shots, backend, layout inicial compartido, qubits físicos medidos y
+  ``run_id``.
 - Sin reintentos de envío: cada envío consume cuota.
 - La evidencia se decide con :func:`umbral.core.hardware.assess_evidence`; nada se marca
   ``hardware_measured`` sin las 7 comprobaciones.
@@ -48,8 +53,10 @@ from umbral.core.hardware_record import (
     HARDWARE_RUN_SCHEMA_VERSION,
     dumps_hardware_run,
     loads_hardware_run,
+    upgrade_hardware_run,
 )
 from umbral.core.seeding import new_run_id
+from umbral.engines.ir import Circuit
 from umbral.engines.qasm import to_qasm3
 from umbral.hardware.experiments import (
     EXPERIMENTS,
@@ -57,6 +64,7 @@ from umbral.hardware.experiments import (
     REFERENCE_ENGINE_VERSION,
     HardwareExperiment,
     get_experiment,
+    reference_probabilities,
 )
 from umbral.hardware.limits import execution_limits
 
@@ -126,7 +134,8 @@ def save_record(record: Mapping[str, Any], path: Path) -> Path:
 
 
 def load_record(path: Path) -> Record:
-    return loads_hardware_run(path.read_text(encoding="utf-8"))
+    """Lee y valida un registro; uno v1 se devuelve convertido a la versión actual."""
+    return upgrade_hardware_run(loads_hardware_run(path.read_text(encoding="utf-8")))
 
 
 # --- Construcción del registro ----------------------------------------------------------------
@@ -139,8 +148,8 @@ def new_record(
     session: Session,
     run_id: str | None = None,
 ) -> Record:
-    """Registro ``prepared``: circuito, límites y referencia ideal; sin red."""
-    circuit = experiment.circuit()
+    """Registro ``prepared``: circuitos del lote, límites y referencias ideales; sin red."""
+    circuits = experiment.circuits()
     limits = execution_limits(shots)
     return {
         "schema_version": HARDWARE_RUN_SCHEMA_VERSION,
@@ -163,38 +172,52 @@ def new_record(
             "shots": limits.shots,
             "max_execution_time_s": limits.max_execution_time_s,
             "max_qubits": limits.max_qubits,
+            "max_circuits": limits.max_circuits,
+            "initial_layout": None,
             "options": dict(session.execution_options),
         },
-        "circuit": {
-            "name": circuit.name,
-            "num_qubits": circuit.num_qubits,
-            "num_clbits": circuit.num_clbits,
-            "original_qasm3": to_qasm3(circuit),
-            "transpiled_qasm3": None,
-            "layout": None,
-            "depth": None,
-            "ops": None,
-        },
+        "circuits": [_circuit_entry(circuit) for circuit in circuits],
         "job": None,
         "calibration": None,
-        "result": None,
-        "reference": {
-            "evidence_class": "simulated",
-            "engine": REFERENCE_ENGINE,
-            "engine_version": REFERENCE_ENGINE_VERSION,
-            "probabilities": experiment.reference(),
-        },
-        "validation": None,
+        "analysis": None,
         "evidence": {"class": "unverified", "checks": None},
     }
 
 
+def _circuit_entry(circuit: Circuit) -> dict[str, Any]:
+    return {
+        "name": circuit.name,
+        "num_qubits": circuit.num_qubits,
+        "num_clbits": circuit.num_clbits,
+        "original_qasm3": to_qasm3(circuit),
+        "transpiled_qasm3": None,
+        "layout": None,
+        "depth": None,
+        "ops": None,
+        "reference": {
+            "evidence_class": "simulated",
+            "engine": REFERENCE_ENGINE,
+            "engine_version": REFERENCE_ENGINE_VERSION,
+            "probabilities": reference_probabilities(circuit),
+        },
+        "result": None,
+        "validation": None,
+    }
+
+
 def experiment_for(record: Mapping[str, Any]) -> HardwareExperiment:
-    """Experimento de la lista cerrada que corresponde a un registro."""
+    """Experimento de la lista cerrada que corresponde a un registro (v2): mismo
+    ``experiment_id``, mismos parámetros y mismos circuitos, en el mismo orden."""
     for experiment in EXPERIMENTS.values():
         if experiment.experiment_id == record["experiment_id"] and dict(experiment.params) == dict(
             record["params"]
         ):
+            expected = [circuit.name for circuit in experiment.circuits()]
+            found = [circuit["name"] for circuit in record["circuits"]]
+            if expected != found:
+                raise ValueError(
+                    f"el registro tiene los circuitos {found}; {experiment.key} define {expected}"
+                )
             return experiment
     raise ValueError(
         f"el registro ({record['experiment_id']}, {record['params']}) no corresponde a ningún "
@@ -225,26 +248,68 @@ def _apply_backend(record: Record, backend: BackendDescriptor) -> None:
     }
 
 
-def _apply_compiled(record: Record, compiled: CompiledCircuit) -> None:
-    record["circuit"].update(
-        transpiled_qasm3=compiled.transpiled_qasm3,
-        layout=list(compiled.layout),
-        depth=compiled.depth,
-        ops=dict(sorted(compiled.ops.items())),
-    )
+def _apply_compiled(
+    record: Record, compiled: Sequence[CompiledCircuit], initial_layout: Sequence[int]
+) -> None:
+    record["execution"]["initial_layout"] = list(initial_layout) or None
+    for entry, circuit in zip(record["circuits"], compiled, strict=True):
+        entry.update(
+            transpiled_qasm3=circuit.transpiled_qasm3,
+            layout=list(circuit.layout),
+            depth=circuit.depth,
+            ops=dict(sorted(circuit.ops.items())),
+        )
+
+
+def _compile_batch(
+    provider: QPUProvider, circuits: Sequence[Circuit], backend: BackendDescriptor
+) -> tuple[tuple[CompiledCircuit, ...], tuple[int, ...]]:
+    """Compila el lote con un layout inicial compartido. Devuelve los circuitos compilados en
+    el orden del lote y el layout inicial del más ancho (vacío si el proveedor no lo informa y
+    el lote tiene un solo circuito)."""
+    order = sorted(range(len(circuits)), key=lambda i: -circuits[i].num_qubits)
+    first = order[0]
+    compiled = {first: provider.compile(circuits[first], backend)}
+    shared = compiled[first].initial_layout
+    if len(circuits) > 1 and not shared:
+        raise ProviderError(
+            provider.name, "el proveedor no informa el layout inicial: no se puede compartir"
+        )
+    for index in order[1:]:
+        width = circuits[index].num_qubits
+        compiled[index] = provider.compile(circuits[index], backend, shared[:width])
+    return tuple(compiled[i] for i in range(len(circuits))), shared
+
+
+def _measured_qubits(record: Mapping[str, Any]) -> list[int]:
+    """Qubits físicos medidos por algún circuito: de los layouts del registro o, si se
+    reconstruyó por ID, de las etiquetas del job."""
+    qubits = {q for c in record["circuits"] for q in cast("list[int] | None", c["layout"]) or []}
+    if not qubits and record["job"] is not None:
+        tags = parse_tags(cast("list[str]", record["job"]["tags"]))
+        qubits = set(_layout(tags.get("qubits") or tags.get("layout") or ""))
+    return sorted(qubits)
+
+
+def _layout(text: str) -> list[int]:
+    return [int(q) for q in text.split(".") if q]
 
 
 def job_tags(record: Mapping[str, Any], experiment: HardwareExperiment) -> list[str]:
-    """Etiquetas del job para reconstruir el registro solo con el ID remoto."""
-    qubits = cast("list[int] | None", record["circuit"]["layout"]) or []
-    layout = ".".join(str(q) for q in qubits)
+    """Etiquetas del job para reconstruir el registro solo con el ID remoto.
+
+    ``init`` es el layout inicial compartido (qubit físico de cada qubit lógico del circuito más
+    ancho) y ``qubits``, los qubits físicos que mide algún circuito, para la calibración.
+    """
+    initial = cast("list[int] | None", record["execution"]["initial_layout"]) or []
     return [
         TAG_PREFIX,
         f"{TAG_PREFIX}-run-{record['run_id']}",
         f"{TAG_PREFIX}-exp-{experiment.key}",
         f"{TAG_PREFIX}-shots-{record['execution']['shots']}",
         f"{TAG_PREFIX}-backend-{record['backend']['name']}",
-        f"{TAG_PREFIX}-layout-{layout}",
+        f"{TAG_PREFIX}-init-{'.'.join(str(q) for q in initial)}",
+        f"{TAG_PREFIX}-qubits-{'.'.join(str(q) for q in _measured_qubits(record))}",
     ]
 
 
@@ -300,12 +365,13 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     _apply_account(record, account, session.clock())
     save_record(record, path)
 
-    circuit = experiment.circuit()
-    backends = provider.list_backends(min_qubits=circuit.num_qubits)
-    backend = _select_backend(provider, backends, backend_name, circuit.num_qubits)
-    compiled = provider.compile(circuit, backend)
+    circuits = experiment.circuits()
+    widest = max(circuit.num_qubits for circuit in circuits)
+    backends = provider.list_backends(min_qubits=widest)
+    backend = _select_backend(provider, backends, backend_name, widest)
+    compiled, initial_layout = _compile_batch(provider, circuits, backend)
     _apply_backend(record, backend)
-    _apply_compiled(record, compiled)
+    _apply_compiled(record, compiled, initial_layout)
     save_record(record, path)
 
     limits = execution_limits(shots)
@@ -363,12 +429,24 @@ def wait(
 
 
 def finalize(session: Session, record: Record, path: Path, *, account: AccountCheck) -> Record:
-    """Recoge resultado y metadatos de un job en estado final, valida y decide la evidencia."""
+    """Recoge resultado y metadatos de un job en estado final, valida cada circuito, analiza el
+    lote y decide la evidencia del job.
+
+    Raises:
+        ProviderError: el job devolvió un número de resultados distinto del de circuitos.
+    """
     job = record["job"]
     if job is None:
         raise ValueError("el registro no tiene job: nada que recoger")
-    layout = cast("list[int] | None", record["circuit"]["layout"]) or []
-    result = session.provider.fetch(job["id"], qubits=layout)
+    experiment = experiment_for(record)
+    result = session.provider.fetch(job["id"], qubits=_measured_qubits(record))
+    circuits = cast("list[dict[str, Any]]", record["circuits"])
+    if result.counts is not None and len(result.counts) != len(circuits):
+        raise ProviderError(
+            session.provider.name,
+            f"el job {job['id']} devolvió {len(result.counts)} resultados para "
+            f"{len(circuits)} circuitos",
+        )
     backend = record["backend"]
     assessment = assess_evidence(
         result, account=account, expected_backend=None if backend is None else backend["name"]
@@ -386,11 +464,14 @@ def finalize(session: Session, record: Record, path: Path, *, account: AccountCh
     )
     if result.state in FINAL_JOB_STATES:
         record["timestamps"]["finished"] = now
-    if result.state == "done" and result.counts is not None:
-        counts = dict(result.counts)
-        record["result"] = {"counts": counts}
+    if result.state == "done" and result.counts:
+        validations = experiment.validate(result.counts)
+        for entry, counts, validation in zip(circuits, result.counts, validations, strict=True):
+            entry["result"] = {"counts": dict(counts)}
+            entry["validation"] = validation.to_dict()
+        analysis = experiment.analyze(result.counts)
+        record["analysis"] = None if analysis is None else analysis.to_dict()
         record["calibration"] = dict(result.calibration) or None
-        record["validation"] = experiment_for(record).validate(counts).to_dict()
         record["timestamps"]["validated"] = now
     record["evidence"] = {
         "class": assessment.evidence_class,
@@ -429,7 +510,9 @@ def recover(
 ) -> tuple[Record, Path]:
     """Reconstruye el registro de un job con solo su ID (etiquetas ``umbral-…``) y lo recoge.
 
-    El circuito transpilado no se puede recuperar: queda ``null`` en el registro.
+    El circuito transpilado y el layout final de cada circuito no se pueden recuperar: quedan
+    ``null`` en el registro (salvo el layout de los jobs de un circuito enviados con v1). El
+    layout inicial compartido y los qubits medidos salen de las etiquetas.
     """
     provider = session.provider
     account = provider.verify_account()
@@ -444,8 +527,8 @@ def recover(
         experiment, shots=int(tags["shots"]), session=session, run_id=tags.get("run")
     )
     _apply_account(record, account, session.clock())
-    circuit = experiment.circuit()
-    backends = provider.list_backends(min_qubits=circuit.num_qubits)
+    widest = max(circuit.num_qubits for circuit in experiment.circuits())
+    backends = provider.list_backends(min_qubits=widest)
     descriptor = next((b for b in backends if b.name == tags["backend"]), None)
     if descriptor is None:
         raise BackendSelectionError(
@@ -453,8 +536,10 @@ def recover(
             f"el backend {tags['backend']} del job no está operativo ahora; reintenta más tarde",
         )
     _apply_backend(record, descriptor)
-    if tags.get("layout"):
-        record["circuit"]["layout"] = [int(q) for q in tags["layout"].split(".")]
+    if tags.get("init"):
+        record["execution"]["initial_layout"] = _layout(tags["init"])
+    if tags.get("layout") and len(record["circuits"]) == 1:  # job enviado con el registro v1
+        record["circuits"][0]["layout"] = _layout(tags["layout"])
     record["status"] = first.state
     record["job"] = {
         "id": job_id,

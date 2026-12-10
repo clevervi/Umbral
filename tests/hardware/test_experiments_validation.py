@@ -1,4 +1,4 @@
-"""Experimento GHZ, lista cerrada de QPU, métricas y veredicto (#87)."""
+"""Experimento GHZ, lista cerrada de QPU (lotes de circuitos), métricas y veredicto (#87, #96)."""
 
 from __future__ import annotations
 
@@ -8,11 +8,19 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from umbral.core.contracts import EngineOptions, EngineOutput, Experiment
+from umbral.core.contracts import EngineOptions, EngineOutput, Experiment, Verdict
+from umbral.engines.ir import CircuitBuilder
 from umbral.engines.reference import ReferenceEngine
-from umbral.hardware.experiments import EXPERIMENTS, get_experiment, reference_probabilities
-from umbral.hardware.limits import MAX_QUBITS
+from umbral.hardware.experiments import (
+    EXPERIMENTS,
+    BatchCircuit,
+    HardwareExperiment,
+    get_experiment,
+    reference_probabilities,
+)
+from umbral.hardware.limits import MAX_CIRCUITS, MAX_QUBITS
 from umbral.hardware.validation import (
+    HardwareValidation,
     hellinger_fidelity,
     total_variation,
     validate_ghz,
@@ -82,14 +90,107 @@ def test_parameters_schema_matches_limits() -> None:
 
 
 def test_closed_list() -> None:
-    assert tuple(EXPERIMENTS) == ("bell", "ghz3", "ghz5")
+    assert tuple(EXPERIMENTS) == ("bell", "ghz3", "ghz5", "ghz_sizes")
     for key, experiment in EXPERIMENTS.items():
-        circuit = experiment.circuit()
         assert experiment.key == key
         assert experiment.experiment_id == "ghz.v1"
-        assert circuit.num_qubits <= MAX_QUBITS
-        assert circuit.num_clbits == circuit.num_qubits
-        assert math.isclose(sum(experiment.reference().values()), 1.0)
+        assert 1 <= len(experiment.batch) <= MAX_CIRCUITS
+        circuits = experiment.circuits()
+        assert len(circuits) == len(experiment.batch)
+        for circuit, reference in zip(circuits, experiment.references(), strict=True):
+            assert circuit.num_qubits <= MAX_QUBITS
+            assert circuit.num_clbits == circuit.num_qubits
+            assert math.isclose(sum(reference.values()), 1.0)
+
+
+def test_single_circuit_experiments_keep_their_circuit() -> None:
+    for key, n in (("bell", 2), ("ghz3", 3), ("ghz5", 5)):
+        (circuit,) = EXPERIMENTS[key].circuits()
+        assert circuit == ghz_circuit(n)
+        assert dict(EXPERIMENTS[key].params) == {"n": n}
+
+
+def test_ghz_sizes_is_one_batch_of_three_ghz() -> None:
+    experiment = EXPERIMENTS["ghz_sizes"]
+    assert dict(experiment.params) == {"n": [2, 3, 5]}
+    assert [c.name for c in experiment.circuits()] == ["bell", "ghz3", "ghz5"]
+    assert [ideal_distribution(n) for n in (2, 3, 5)] == [
+        pytest.approx(r) for r in experiment.references()
+    ]
+    counts = [{"00": 60, "11": 40}, {"000": 45, "111": 45, "010": 10}, {"00000": 10, "10101": 90}]
+    verdicts = [v.verdict.status for v in experiment.validate(counts)]
+    assert verdicts == ["pass", "pass", "fail"]
+    assert experiment.analyze(counts) is None  # sin veredicto de experimento
+
+
+def _toy(build_count: int = 2, analyzer: object = None) -> HardwareExperiment:
+    def item(name: str) -> BatchCircuit:
+        return BatchCircuit(
+            build=lambda: CircuitBuilder(1, 1, name=name).x(0).measure(0, 0).build(),
+            validator=lambda counts, ref: HardwareValidation(
+                "c", {"n": float(sum(counts.values()))}, Verdict("pass", "ok")
+            ),
+        )
+
+    return HardwareExperiment(
+        key="toy",
+        experiment_id="toy.v1",
+        params={},
+        description="juguete",
+        batch=tuple(item(f"x{i}") for i in range(build_count)),
+        analyzer=analyzer,  # type: ignore[arg-type]
+    )
+
+
+def test_batch_validation_needs_one_counts_per_circuit() -> None:
+    experiment = _toy()
+    assert len(experiment.validate([{"1": 3}, {"1": 4}])) == 2
+    with pytest.raises(ValueError, match="1 juegos de cuentas para 2 circuitos"):
+        experiment.validate([{"1": 3}])
+
+
+def test_batch_analyzer_sees_all_counts_and_references() -> None:
+    seen: list[object] = []
+
+    def analyzer(counts: object, references: object) -> HardwareValidation:
+        seen.append((counts, references))
+        return HardwareValidation("todo", {"k": 1.0}, Verdict("pass", "ok"))
+
+    experiment = _toy(analyzer=analyzer)
+    analysis = experiment.analyze([{"1": 3}, {"1": 4}])
+    assert analysis is not None
+    assert analysis.criterion == "todo"
+    assert seen == [([{"1": 3}, {"1": 4}], ({"1": 1.0}, {"1": 1.0}))]
+    with pytest.raises(ValueError, match="juegos de cuentas"):
+        experiment.analyze([{"1": 3}])
+
+
+def test_batch_size_and_names_are_checked() -> None:
+    with pytest.raises(ValueError, match="entre 1 y"):
+        _toy(build_count=0)
+    with pytest.raises(ValueError, match="entre 1 y"):
+        _toy(build_count=MAX_CIRCUITS + 1)
+    repeated = HardwareExperiment(
+        key="rep",
+        experiment_id="toy.v1",
+        params={},
+        description="repetido",
+        batch=(_toy().batch[0], _toy().batch[0]),
+    )
+    with pytest.raises(ValueError, match="repetidos"):
+        repeated.circuits()
+
+
+def test_batch_rejects_circuits_over_the_qubit_limit() -> None:
+    big = HardwareExperiment(
+        key="big",
+        experiment_id="ghz.v1",
+        params={"n": MAX_QUBITS + 1},
+        description="demasiado grande",
+        batch=(BatchCircuit(lambda: ghz_circuit(MAX_QUBITS + 1), validate_ghz),),
+    )
+    with pytest.raises(ValueError, match="superan"):
+        big.circuits()
 
 
 @pytest.mark.parametrize("key", ["", "BELL", "ghz12", "grover", "../bell", "bell; rm -rf /"])

@@ -3,6 +3,7 @@
 # - Solo workflow_dispatch: sin cron, sin pull_request ni pull_request_target.
 # - Inputs de lista cerrada (experimento, shots, acción); nunca un circuito arbitrario. Todos
 #   pasan por env: y los valida `umbral qpu check-request` antes de pedir ninguna aprobación.
+#   Un experimento puede llevar varios circuitos, que viajan en un solo job (#96).
 # - El job `prepare` no recibe secretos. El job `qpu` usa el Environment `ibm-quantum-open`
 #   (solo rama main y revisor obligatorio); los secretos solo se exponen a los pasos que hablan
 #   con IBM.
@@ -24,7 +25,7 @@ on:
       experiment:
         description: "Experimento de la lista cerrada"
         type: choice
-        options: [bell, ghz3, ghz5]
+        options: [bell, ghz3, ghz5, ghz_sizes]
         default: bell
       shots:
         description: "Disparos"

@@ -11,6 +11,8 @@ adaptador de cada proveedor vive en ``umbral.hardware`` e importa su SDK de form
 Invariantes:
 
 - Un :class:`BackendDescriptor` no puede describir un simulador: el constructor lo rechaza.
+- Un job lleva uno o varios circuitos (un PUB por circuito, #96) que comparten backend, límites
+  y etiquetas; :class:`ProviderResult` devuelve las cuentas de cada uno en el orden de envío.
 - Las cuentas de :class:`ProviderResult` son big-endian (carácter 0 = bit clásico 0), como
   :class:`umbral.core.contracts.EngineOutput`.
 - Un resultado solo es ``hardware_measured`` si :func:`assess_evidence` comprueba con datos del
@@ -174,11 +176,13 @@ class BackendDescriptor:
 
 @dataclass(frozen=True, slots=True)
 class ExecutionLimits:
-    """Límites de un job: shots, tiempo máximo de QPU y tamaño del circuito."""
+    """Límites de un job completo: shots por circuito, tiempo máximo de QPU del job, tamaño de
+    cada circuito y número de circuitos (PUB) del job."""
 
     shots: int
     max_execution_time_s: int
     max_qubits: int
+    max_circuits: int = 1
 
     def __post_init__(self) -> None:
         if self.shots < 1:
@@ -187,14 +191,18 @@ class ExecutionLimits:
             raise ValueError("ExecutionLimits.max_execution_time_s debe ser >= 1")
         if self.max_qubits < 1:
             raise ValueError("ExecutionLimits.max_qubits debe ser >= 1")
+        if self.max_circuits < 1:
+            raise ValueError("ExecutionLimits.max_circuits debe ser >= 1")
 
 
 @dataclass(frozen=True, slots=True)
 class CompiledCircuit:
     """Circuito transpilado para un backend concreto.
 
-    ``layout[i]`` es el qubit físico que ocupa el qubit lógico ``i``. ``payload`` es el objeto
-    nativo del SDK que se envía; no se serializa ni se compara.
+    ``layout[i]`` es el qubit físico que ocupa el qubit lógico ``i`` al medir (tras el
+    enrutado); ``initial_layout[i]``, el que ocupa al empezar (vacío si el proveedor no lo
+    informa). ``payload`` es el objeto nativo del SDK que se envía; no se serializa ni se
+    compara.
     """
 
     backend: str
@@ -205,14 +213,21 @@ class CompiledCircuit:
     layout: tuple[int, ...]
     depth: int
     ops: Mapping[str, int]
+    initial_layout: tuple[int, ...] = ()
     payload: object = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if len(self.layout) != self.num_qubits:
             raise ValueError("CompiledCircuit.layout debe tener un qubit físico por qubit lógico")
+        if self.initial_layout and len(self.initial_layout) != self.num_qubits:
+            raise ValueError(
+                "CompiledCircuit.initial_layout debe tener un qubit físico por qubit lógico"
+            )
         if self.num_clbits < 1:
             raise ValueError("un circuito para QPU necesita al menos una medida")
         object.__setattr__(self, "ops", _freeze(self.ops))
+        object.__setattr__(self, "layout", tuple(self.layout))
+        object.__setattr__(self, "initial_layout", tuple(self.initial_layout))
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,8 +258,9 @@ class JobSnapshot:
 class ProviderResult:
     """Lo que el proveedor devuelve de un job, con los datos que prueban dónde se ejecutó.
 
-    ``counts`` es ``None`` si el job no terminó bien. ``timestamps`` usa las claves del
-    proveedor (p. ej. ``created``, ``running``, ``finished``) con fechas ISO 8601.
+    ``counts`` tiene las cuentas de cada circuito (PUB) en el orden de envío, o es ``None`` si
+    el job no terminó bien. ``timestamps`` usa las claves del proveedor (p. ej. ``created``,
+    ``running``, ``finished``) con fechas ISO 8601.
     """
 
     job_id: str
@@ -254,7 +270,7 @@ class ProviderResult:
     backend_is_simulator: bool
     backend_is_local: bool
     instance_fingerprint: str | None
-    counts: Mapping[str, int] | None
+    counts: tuple[Mapping[str, int], ...] | None
     timestamps: Mapping[str, str]
     qpu_seconds: float | None
     tags: tuple[str, ...] = ()
@@ -263,12 +279,16 @@ class ProviderResult:
 
     def __post_init__(self) -> None:
         if self.counts is not None:
-            object.__setattr__(self, "counts", _freeze(self.counts))
-            widths = {len(k) for k in self.counts}
-            if len(widths) > 1 or any(set(k) - {"0", "1"} for k in self.counts):
-                raise ValueError("counts: claves que no son cadenas de bits de igual longitud")
-            if any(v < 0 for v in self.counts.values()):
-                raise ValueError("counts: valores negativos")
+            frozen = tuple(_freeze(pub) for pub in self.counts)
+            object.__setattr__(self, "counts", frozen)
+            for index, pub in enumerate(frozen):
+                widths = {len(k) for k in pub}
+                if len(widths) > 1 or any(set(k) - {"0", "1"} for k in pub):
+                    raise ValueError(
+                        f"counts[{index}]: claves que no son cadenas de bits de igual longitud"
+                    )
+                if any(v < 0 for v in pub.values()):
+                    raise ValueError(f"counts[{index}]: valores negativos")
         object.__setattr__(self, "timestamps", _freeze(self.timestamps))
         object.__setattr__(self, "calibration", _freeze(self.calibration))
         object.__setattr__(self, "tags", tuple(self.tags))
@@ -312,7 +332,7 @@ def assess_evidence(
         "plan_verified": account is not None,
         "instance_matches": account is not None
         and result.instance_fingerprint == account.instance_fingerprint,
-        "job_done": result.state == "done" and result.counts is not None,
+        "job_done": result.state == "done" and bool(result.counts),
         "backend_matches": expected_backend is not None and result.backend == expected_backend,
         "backend_physical": result.backend is not None
         and not result.backend_is_simulator
@@ -339,8 +359,12 @@ class QPUProvider(Protocol):
     - ``verify_account`` aplica la barrera económica y lanza :class:`PlanNotAllowedError` antes
       de tocar ningún backend si el plan no está permitido o no se puede verificar.
     - ``list_backends`` solo devuelve procesadores físicos operativos.
-    - ``submit`` vuelve en cuanto el proveedor acepta el job, sin esperar su resultado.
-    - ``fetch`` funciona con solo el ``job_id``, también días después del envío.
+    - ``compile`` respeta ``initial_layout`` si se da: así los circuitos de un lote comparten
+      qubits físicos.
+    - ``submit`` envía todos los circuitos en un solo job (un PUB cada uno), aplica los límites
+      al job completo y vuelve en cuanto el proveedor lo acepta, sin esperar su resultado.
+    - ``fetch`` funciona con solo el ``job_id``, también días después del envío, y devuelve las
+      cuentas de cada circuito en el orden de envío.
     """
 
     @property
@@ -352,10 +376,15 @@ class QPUProvider(Protocol):
 
     def list_backends(self, min_qubits: int = 1) -> tuple[BackendDescriptor, ...]: ...
 
-    def compile(self, circuit: Circuit, backend: BackendDescriptor) -> CompiledCircuit: ...
+    def compile(
+        self,
+        circuit: Circuit,
+        backend: BackendDescriptor,
+        initial_layout: Sequence[int] | None = None,
+    ) -> CompiledCircuit: ...
 
     def submit(
-        self, compiled: CompiledCircuit, limits: ExecutionLimits, tags: Sequence[str]
+        self, compiled: Sequence[CompiledCircuit], limits: ExecutionLimits, tags: Sequence[str]
     ) -> JobHandle: ...
 
     def poll(self, job_id: str) -> JobSnapshot: ...
