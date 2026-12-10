@@ -347,6 +347,9 @@ class FakeSampler:
     def run(self, pubs: list[Any], shots: int | None = None) -> FakeJob:
         if self._sdk.run_error is not None:
             raise self._sdk.run_error
+        tags = list(self.options.environment.job_tags or [])
+        if len(tags) > 8:  # como la API de IBM: error 1204 al crear el job (run 48614930718)
+            raise RuntimeError(f"400 Client Error: code 1204: {tags} exceeds the maximum (max=8)")
         self.runs.append({"pubs": pubs, "shots": shots})
         job_id = f"job-{len(self._sdk.service_obj.jobs) + 1:03d}"
         counts = self._sdk.counts_le

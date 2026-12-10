@@ -109,6 +109,9 @@ __all__ = [
 ]
 
 TAG_PREFIX: Final = "umbral"
+FINAL_PREFIX_OPTION: Final = "prefix"
+"""Opción de job: el layout final de cada circuito es el prefijo del layout inicial."""
+JOB_OPTIONS: Final[frozenset[str]] = frozenset({FINAL_PREFIX_OPTION, MITIGATION_METHOD})
 DEFAULT_POLL_INTERVAL_S: Final = 15.0
 
 type Record = dict[str, Any]
@@ -448,17 +451,20 @@ def job_tags(record: Mapping[str, Any], experiment: HardwareExperiment) -> list[
 
     ``init`` es el layout inicial compartido (qubit físico de cada qubit lógico del circuito más
     ancho) y ``qubits``, los qubits físicos que mide algún circuito, para la calibración.
-    ``final-prefix`` indica que el layout final de cada circuito es el prefijo de ``init`` (sin
-    enrutado), así que ``recover`` puede reconstruirlo. ``mit-m3`` marca la calibración de
-    lectura en el job.
+    ``opt`` junta en una sola etiqueta las opciones del job, separadas por puntos, porque IBM
+    admite como máximo :data:`~umbral.hardware.limits.MAX_JOB_TAGS` etiquetas por job:
+    ``prefix`` indica que el layout final de cada circuito es el prefijo de ``init`` (sin
+    enrutado), así que ``recover`` puede reconstruirlo, y ``m3`` marca la calibración de lectura
+    en el job.
     """
     initial = cast("list[int] | None", record["execution"]["initial_layout"]) or []
     readout = record.get("readout_mitigation")
-    mitigation = [f"{TAG_PREFIX}-mit-{MITIGATION_METHOD}"] if readout else []
     layouts = [cast("list[int] | None", c["layout"]) for c in record["circuits"]]
     prefix = bool(initial) and all(
         layout is not None and layout == initial[: len(layout)] for layout in layouts
     )
+    flags = ((FINAL_PREFIX_OPTION, prefix), (MITIGATION_METHOD, bool(readout)))
+    options = [option for option, enabled in flags if enabled]
     return [
         TAG_PREFIX,
         f"{TAG_PREFIX}-run-{record['run_id']}",
@@ -467,8 +473,7 @@ def job_tags(record: Mapping[str, Any], experiment: HardwareExperiment) -> list[
         f"{TAG_PREFIX}-backend-{record['backend']['name']}",
         f"{TAG_PREFIX}-init-{'.'.join(str(q) for q in initial)}",
         f"{TAG_PREFIX}-qubits-{'.'.join(str(q) for q in _measured_qubits(record))}",
-        *([f"{TAG_PREFIX}-final-prefix"] if prefix else []),
-        *mitigation,
+        *([f"{TAG_PREFIX}-opt-{'.'.join(options)}"] if options else []),
     ]
 
 
@@ -680,7 +685,7 @@ def recover(
     """Reconstruye el registro de un job con solo su ID (etiquetas ``umbral-…``) y lo recoge.
 
     El circuito transpilado de cada circuito no se puede recuperar y queda ``null``. El layout
-    final se reconstruye si el job lleva ``final-prefix`` (o ``layout``, en los jobs de un
+    final se reconstruye si el job lleva la opción ``prefix`` (o ``layout``, en los jobs de un
     circuito enviados con v1); si no, queda ``null`` y esos circuitos no se mitigan. El layout
     inicial compartido y los qubits medidos salen de las etiquetas.
     """
@@ -693,9 +698,12 @@ def recover(
             provider.name, f"el job {job_id} no lleva etiquetas de UMBRAL: no se puede reconstruir"
         )
     experiment = get_experiment(tags["exp"])
-    mitigation = tags.get("mit", "none")
-    if mitigation not in MITIGATION_CHOICES:
-        raise ProviderError(provider.name, f"el job {job_id} pide una mitigación desconocida")
+    options = set(filter(None, tags.get("opt", "").split(".")))
+    if unknown := sorted(options - JOB_OPTIONS):
+        raise ProviderError(
+            provider.name, f"el job {job_id} lleva opciones desconocidas: {unknown}"
+        )
+    mitigation = MITIGATION_METHOD if MITIGATION_METHOD in options else "none"
     record = new_record(
         experiment,
         shots=int(tags["shots"]),
@@ -726,7 +734,7 @@ def recover(
     if tags.get("layout") and len(record["circuits"]) == 1:  # job enviado con el registro v1
         record["circuits"][0]["layout"] = _layout(tags["layout"])
     initial = cast("list[int] | None", record["execution"]["initial_layout"])
-    if tags.get("final") == "prefix" and initial:
+    if FINAL_PREFIX_OPTION in options and initial:
         for entry in record["circuits"]:
             entry["layout"] = initial[: entry["num_qubits"]]
     record["status"] = first.state

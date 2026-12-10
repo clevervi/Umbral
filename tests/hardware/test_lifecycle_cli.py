@@ -41,7 +41,12 @@ from umbral.hardware.lifecycle import (
     save_record,
     submit,
 )
-from umbral.hardware.readout import AssignmentMatrix, balanced_preparations
+from umbral.hardware.limits import MAX_JOB_TAGS
+from umbral.hardware.readout import (
+    MITIGATION_CHOICES,
+    AssignmentMatrix,
+    balanced_preparations,
+)
 from umbral.research.entanglement import ideal_distribution
 
 API_KEY = "fake-api-key-0123456789abcdef"
@@ -149,7 +154,7 @@ def test_tags_round_trip() -> None:
         "job": None,
     }
     tags = job_tags(record, get_experiment("ghz_sizes"))
-    assert parse_tags(tags) == {  # [13, 11, 10] no es prefijo de init: sin final-prefix
+    assert parse_tags(tags) == {  # [13, 11, 10] no es prefijo de init: sin la opción prefix
         "run": "0193-abcd-7000",
         "exp": "ghz_sizes",
         "shots": "1024",
@@ -324,7 +329,7 @@ def test_recover_with_only_the_job_id(
     assert record["run_id"] == submitted["run_id"]
     assert record["execution"]["shots"] == 512
     assert record["execution"]["initial_layout"] == [10, 11]
-    assert record["circuits"][0]["layout"] == [10, 11]  # final-prefix: sin enrutado
+    assert record["circuits"][0]["layout"] == [10, 11]  # opción prefix: sin enrutado
     assert record["circuits"][0]["transpiled_qasm3"] is None
     assert record["calibration"]["qubits"].keys() == {"10", "11"}  # qubits de las etiquetas
     assert record["status"] == "done"
@@ -393,8 +398,8 @@ def test_batch_is_one_job_with_a_shared_layout(
     tags = parse_tags(record["job"]["tags"])
     assert tags["exp"] == "ghz_sizes"
     assert tags["init"] == tags["qubits"] == "10.11.12.13.14"
-    assert tags["final"] == "prefix"
-    assert "mit" not in tags
+    assert tags["opt"] == "prefix"  # sin m3
+    assert len(record["job"]["tags"]) == 8
     assert record["readout_mitigation"] is None
     assert len(fake_sdk.service_obj.jobs) == 1
     assert load_record(path) == record
@@ -539,8 +544,8 @@ def test_m3_calibration_travels_in_the_same_job(
     assert [c["prepared"] for c in readout["circuits"]] == list(balanced_preparations(5))
     assert record["cost_estimate"] == estimate_job(11, 1024).to_dict()
     tags = parse_tags(record["job"]["tags"])
-    assert tags["mit"] == "m3"
-    assert tags["final"] == "prefix"
+    assert tags["opt"] == "prefix.m3"
+    assert len(record["job"]["tags"]) == 8  # el máximo de IBM (run 48614930718)
     assert len(fake_sdk.service_obj.jobs) == 1  # la calibración no añade jobs
     assert load_record(path) == record
 
@@ -588,7 +593,8 @@ def test_m3_without_final_layouts_keeps_raw_counts_only(
 ) -> None:
     fake_sdk.counts_fn = _noisy_counts(_READOUT)
     _m3_submit(factory, ibm_env, tmp_path)
-    fake_sdk.service_obj.jobs["job-001"].tags.remove("umbral-final-prefix")
+    tags = fake_sdk.service_obj.jobs["job-001"].tags
+    tags[tags.index("umbral-opt-prefix.m3")] = "umbral-opt-m3"
     record, path = recover(
         _session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=600
     )
@@ -697,13 +703,33 @@ def test_m3_options_are_validated(
         )
     _m3_submit(factory, ibm_env, tmp_path)
     job = fake_sdk.service_obj.jobs["job-001"]
-    job.tags[job.tags.index("umbral-mit-m3")] = "umbral-mit-zne"
-    with pytest.raises(ProviderError, match="mitigación desconocida"):
+    job.tags[job.tags.index("umbral-opt-prefix.m3")] = "umbral-opt-prefix.zne"
+    with pytest.raises(ProviderError, match=r"opciones desconocidas: \['zne'\]"):
         recover(_session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=0)
-    job.tags.remove("umbral-mit-zne")
-    job.tags = [t for t in job.tags if not t.startswith("umbral-qubits-")] + ["umbral-mit-m3"]
+    job.tags.remove("umbral-opt-prefix.zne")
+    job.tags = [t for t in job.tags if not t.startswith("umbral-qubits-")] + ["umbral-opt-m3"]
     with pytest.raises(ProviderError, match="no sus qubits"):
         recover(_session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=0)
+
+
+@pytest.mark.parametrize("mitigation", MITIGATION_CHOICES)
+@pytest.mark.parametrize("key", sorted(EXPERIMENTS))
+def test_job_tags_fit_the_ibm_maximum(key: str, mitigation: str) -> None:
+    experiment = get_experiment(key)
+    widest = max(c.num_qubits for c in experiment.circuits())
+    initial = list(range(100, 100 + widest))
+    record = {
+        "run_id": "01a26131-90b5-7f3a-93e2-63093e1562a6",
+        "execution": {"shots": 1024, "initial_layout": initial},
+        "backend": {"name": "ibm_marrakesh"},
+        "circuits": [{"layout": initial[: c.num_qubits]} for c in experiment.circuits()],
+        "readout_mitigation": {"method": "m3"} if mitigation == "m3" else None,
+        "job": None,
+    }
+    tags = job_tags(record, experiment)
+    assert len(tags) == MAX_JOB_TAGS  # todas las opciones caben en una etiqueta
+    options = parse_tags(tags)["opt"].split(".")
+    assert options == (["prefix", "m3"] if mitigation == "m3" else ["prefix"])
 
 
 def test_cli_submit_with_m3(

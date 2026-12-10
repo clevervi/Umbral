@@ -45,6 +45,11 @@ MAX_CIRCUITS: Final = 24
 """Circuitos (PUB) por job (#96). Todos se envían en un solo ``Sampler.run`` para pagar una
 vez el coste fijo por job; el tope de tiempo y la cuota se aplican al job completo."""
 
+MAX_JOB_TAGS: Final = 8
+"""Etiquetas por job que admite IBM Quantum. Con más, la API rechaza el job al crearlo (error
+1204, sin crear el job ni gastar cuota; visto en el run 48614930718). La documentación de la API
+no lo indica."""
+
 MAX_QUBITS: Final = 5
 """Tamaño máximo de circuito que el workflow puede enviar mientras dure la fase inicial."""
 
