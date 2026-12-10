@@ -2,7 +2,7 @@
 
 Laboratorio público y reproducible para investigar computación cuántica **en procesadores cuánticos físicos (QPU)** y su relación con la criptografía. Los simuladores clásicos son herramientas auxiliares: validan circuitos, dan la distribución ideal y estiman recursos antes de gastar tiempo de QPU ([UMBRAL-0012](docs/decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md)). Todo se orquesta desde GitHub Actions y el acceso a QPU usa solo el plan gratuito IBM Quantum Open Plan.
 
-> **Estado: núcleo, motores de simulación y flujo de hardware implementados. Primera ejecución física hecha: un estado de Bell en `ibm_marrakesh` con evidencia `hardware_measured` ([ejecuciones en QPU](docs/research/hardware-runs.md), [#88](https://github.com/clevervi/Umbral/issues/88)).** Lo siguiente es la progresión criptográfica en hardware. El trabajo se sigue en los [Issues](https://github.com/clevervi/Umbral/issues) y los [Milestones](https://github.com/clevervi/Umbral/milestones).
+> **Estado: núcleo, motores de simulación y flujo de hardware implementados. Tres ejecuciones físicas publicadas con evidencia `hardware_measured`: Bell y GHZ de hasta 5 qubits en `ibm_marrakesh` e `ibm_kingston`, la última con mitigación de lectura M3 en el mismo job ([ejecuciones en QPU](docs/research/hardware-runs.md)).** Lo siguiente es la progresión criptográfica en hardware. El trabajo se sigue en los [Issues](https://github.com/clevervi/Umbral/issues) y los [Milestones](https://github.com/clevervi/Umbral/milestones).
 
 ## Qué es y qué no es
 
@@ -43,7 +43,7 @@ Laboratorio público y reproducible para investigar computación cuántica **en 
 | [M1 — Gobernanza y estructura](https://github.com/clevervi/Umbral/milestone/2) | CI completo y protección de `main` listos; seguridad automatizada pendiente ([#22](https://github.com/clevervi/Umbral/issues/22)) |
 | [M2 — Core y contratos](https://github.com/clevervi/Umbral/milestone/3) | Contratos, esquema `result.v1` y semillas listos; catálogo y CLI pendientes |
 | [M3 — Motores](https://github.com/clevervi/Umbral/milestone/4) | IR, motor de referencia, suite de conformidad, qsim y Qiskit Aer listos; Stim y quimb pendientes (auxiliares) |
-| [M10 — Hardware cuántico físico](https://github.com/clevervi/Umbral/milestone/11) | Contrato `QPUProvider`, adaptador IBM con barrera económica, ciclo de vida del job, `qpu.yml` y Bell/GHZ implementados; primera ejecución `hardware_measured` publicada ([#88](https://github.com/clevervi/Umbral/issues/88), [ejecuciones](docs/research/hardware-runs.md)); siguiente: QFT/QPE en QPU ([#89](https://github.com/clevervi/Umbral/issues/89)) |
+| [M10 — Hardware cuántico físico](https://github.com/clevervi/Umbral/milestone/11) | Contrato `QPUProvider`, adaptador IBM con barrera económica, ciclo de vida del job, `qpu.yml` y Bell/GHZ implementados; varios circuitos por job, estimación de coste antes del envío y mitigación de lectura M3; tres ejecuciones `hardware_measured` publicadas ([ejecuciones](docs/research/hardware-runs.md)); siguiente: QFT/QPE en QPU ([#89](https://github.com/clevervi/Umbral/issues/89)) |
 | M4–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
 
 ## Licencia
