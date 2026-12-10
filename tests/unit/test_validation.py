@@ -119,7 +119,8 @@ _metrics = st.dictionaries(st.text(min_size=1, max_size=10), _finite, max_size=4
 
 _methods: tuple[Method, ...] = ("statevector", "density-matrix", "mps", "stabilizer", "tn-contract")
 _precisions: tuple[Precision, ...] = ("complex64", "complex128")
-_kinds: tuple[ResultKind, ...] = ("simulated", "theoretical", "hardware")
+# "hardware" queda fuera: Result lo rechaza y las QPU usan hardware_run.v1 (UMBRAL-0012).
+_kinds: tuple[ResultKind, ...] = ("simulated", "theoretical")
 _classes: tuple[EvidenceClass, ...] = (
     "published",
     "reproduced",
