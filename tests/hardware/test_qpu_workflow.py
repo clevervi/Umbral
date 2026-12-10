@@ -1,0 +1,151 @@
+"""Workflow manual ``qpu.yml`` y validación de sus inputs (#86).
+
+Se analiza el YAML como texto (sin dependencia de PyYAML): las reglas que importan son
+estructurales y se comprueban línea a línea. actionlint y zizmor lo auditan además en CI.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from pathlib import Path
+
+import pytest
+
+from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
+from umbral.hardware.experiments import EXPERIMENTS
+from umbral.hardware.limits import ALLOWED_SHOTS
+
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "qpu.yml"
+TEXT = WORKFLOW.read_text(encoding="utf-8")
+LINES = TEXT.splitlines()
+CODE = "\n".join(line for line in LINES if not line.lstrip().startswith("#"))
+
+
+def _options(name: str) -> list[str]:
+    match = re.search(r"options: \[(.*)\]", TEXT.split(f"      {name}:\n", 1)[1])
+    assert match, name
+    return [o.strip().strip('"') for o in match.group(1).split(",")]
+
+
+def _job(name: str) -> str:
+    return TEXT.split(f"\n  {name}:\n", 1)[1].split("\n  qpu:\n", 1)[0]
+
+
+def test_only_manual_trigger() -> None:
+    on_block = TEXT.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    triggers = re.findall(r"^  (\w+):", on_block, flags=re.MULTILINE)
+    assert triggers == ["workflow_dispatch"]
+    for forbidden in ("pull_request", "schedule", "push:", "workflow_run", "repository_dispatch"):
+        assert forbidden not in on_block
+
+
+def test_inputs_are_closed_lists_from_the_code() -> None:
+    assert _options("action") == list(ACTIONS)
+    assert _options("experiment") == list(EXPERIMENTS)
+    assert _options("shots") == [str(s) for s in ALLOWED_SHOTS]
+    assert CONFIRMATION in TEXT
+
+
+def test_minimal_permissions_and_concurrency() -> None:
+    assert "\npermissions: {}\n" in TEXT
+    assert TEXT.count("      contents: read") == 2
+    assert ": write" not in CODE
+    assert "  group: qpu\n  cancel-in-progress: false" in TEXT
+    assert "pull_request_target" not in CODE
+
+
+def test_secrets_only_in_the_protected_job() -> None:
+    prepare = _job("prepare")
+    qpu = TEXT.split("\n  qpu:\n", 1)[1]
+    assert "secrets." not in prepare
+    assert "environment: ibm-quantum-open" in qpu
+    secret_lines = [line.strip() for line in LINES if "secrets." in line]
+    assert secret_lines
+    assert {line.split(":")[0] for line in secret_lines} == {
+        "IBM_QUANTUM_API_KEY",
+        "IBM_QUANTUM_INSTANCE",
+    }
+
+
+def test_inputs_never_interpolated_in_run() -> None:
+    """``${{ inputs.* }}`` solo en ``env:`` o en condiciones ``if:``, nunca en un script."""
+    for line in LINES:
+        if "${{ inputs." not in line and "${{ github.event.inputs" not in line:
+            continue
+        stripped = line.strip()
+        assert stripped.startswith(("if:", "name:")) or re.match(r"^[A-Z_]+: \$\{\{", stripped), (
+            line
+        )
+
+
+def test_actions_pinned_and_artifacts_bounded() -> None:
+    uses = [line.strip() for line in LINES if line.strip().startswith(("- uses:", "uses:"))]
+    assert uses
+    for line in uses:
+        assert re.search(r"@[0-9a-f]{40} # v\d", line), line
+    assert TEXT.count("retention-days: 30") == 2
+    assert "persist-credentials: false" in TEXT
+    for line in LINES:
+        if "timeout-minutes" in line:
+            assert int(line.split(":")[1]) <= 60
+
+
+def test_record_uploaded_before_waiting() -> None:
+    upload = TEXT.index("name: Guardar registro enviado")
+    wait = TEXT.index("name: Esperar y validar resultado")
+    submit = TEXT.index("name: Enviar job")
+    assert submit < upload < wait
+
+
+# --- check-request ------------------------------------------------------------------------------
+
+
+def _request(*argv: str) -> tuple[int, str]:
+    out = io.StringIO()
+    code = main(["check-request", *argv], environ={}, stdout=out)
+    return code, out.getvalue()
+
+
+BASE = ("--experiment", "bell", "--shots", "1024")
+
+
+def test_check_request_accepts_valid_requests() -> None:
+    assert _request("--action", "check-account", *BASE)[0] == 0
+    code, out = _request("--action", "submit", *BASE, "--confirm", CONFIRMATION, "--backend", "")
+    assert code == 0
+    assert "el físico operativo con menor cola" in out
+    assert _request("--action", "recover", *BASE, "--job-id", "d1abc-23_x")[0] == 0
+    backend = ("--backend", "ibm_fez")
+    assert _request("--action", "submit", *BASE, "--confirm", CONFIRMATION, *backend)[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("argv", "problem"),
+    [
+        (("--action", "submit", *BASE), "confirm"),
+        (("--action", "submit", *BASE, "--confirm", "si"), "confirm"),
+        (("--action", "recover", *BASE), "job_id"),
+        (("--action", "recover", *BASE, "--job-id", "a b"), "job_id"),
+        (("--action", "check-account", *BASE, "--backend", "IBM-Fez"), "backend"),
+        (("--action", "check-account", *BASE, "--backend", "x$(id)"), "backend"),
+    ],
+)
+def test_check_request_rejects(argv: tuple[str, ...], problem: str) -> None:
+    code, out = _request(*argv)
+    assert code == 2
+    assert f"petición rechazada: {problem}" in out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("--action", "deploy", *BASE),
+        ("--action", "submit", "--experiment", "shor", "--shots", "1024"),
+        ("--action", "submit", "--experiment", "bell", "--shots", "100000"),
+    ],
+)
+def test_check_request_rejects_values_outside_closed_lists(argv: tuple[str, ...]) -> None:
+    with pytest.raises(SystemExit) as info:
+        _request(*argv)
+    assert info.value.code == 2

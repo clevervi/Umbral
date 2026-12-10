@@ -2,6 +2,7 @@
 
 Subcomandos::
 
+    umbral qpu check-request --action A   valida los inputs de qpu.yml (sin red ni secretos)
     umbral qpu status                     estado del proveedor (sin red)
     umbral qpu check-account              barrera económica + backends físicos (sin enviar nada)
     umbral qpu prepare  --experiment K    registro 'prepared' con la referencia ideal (sin red)
@@ -54,6 +55,7 @@ from umbral.hardware.limits import (
 from umbral.hardware.report import render_report, render_summary
 
 __all__ = [
+    "ACTIONS",
     "CONFIRMATION",
     "EXIT_EVIDENCE_UNVERIFIED",
     "EXIT_JOB_FAILED",
@@ -65,6 +67,8 @@ __all__ = [
 ]
 
 CONFIRMATION: Final = "EJECUTAR EN QPU"
+ACTIONS: Final = ("check-account", "submit", "recover")
+"""Acciones de ``qpu.yml``."""
 EXIT_USAGE: Final = 2
 EXIT_JOB_FAILED: Final = 6
 EXIT_EVIDENCE_UNVERIFIED: Final = 7
@@ -122,6 +126,14 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
         help="escribir resumen y salidas para GitHub Actions",
     )
     commands = qpu.add_subparsers(dest="qpu_command", required=True)
+
+    req = commands.add_parser("check-request", help="valida los inputs de qpu.yml, sin red")
+    req.add_argument("--action", required=True, choices=ACTIONS)
+    req.add_argument("--experiment", required=True, choices=sorted(EXPERIMENTS))
+    req.add_argument("--shots", type=int, required=True, choices=ALLOWED_SHOTS)
+    req.add_argument("--backend", default="")
+    req.add_argument("--job-id", default="")
+    req.add_argument("--confirm", default="")
 
     commands.add_parser("status", help="estado del proveedor, sin red")
     commands.add_parser("check-account", help="barrera económica y backends, sin enviar nada")
@@ -310,6 +322,40 @@ def _recover(session: Session, args: argparse.Namespace, out: _Out) -> int:
     return _finish(record, path, out)
 
 
+def _check_request(args: argparse.Namespace, out: _Out) -> int:
+    """Valida la petición de ``qpu.yml`` antes de pedir la aprobación del Environment."""
+    problems: list[str] = []
+    if args.backend and not _BACKEND.match(args.backend):
+        problems.append("backend: nombre no válido")
+    if args.action == "submit" and args.confirm != CONFIRMATION:
+        problems.append(f'confirm: para submit escribe exactamente "{CONFIRMATION}"')
+    if args.action == "recover" and not _JOB_ID.match(args.job_id):
+        problems.append("job_id: obligatorio para recover, solo letras, números, '_' y '-'")
+    if problems:
+        for problem in problems:
+            out.line(f"petición rechazada: {problem}")
+        out.summary(
+            "### UMBRAL · QPU · petición rechazada\n\n" + "\n".join(f"- {p}" for p in problems)
+        )
+        return EXIT_USAGE
+    experiment = get_experiment(args.experiment)
+    lines = [
+        "### UMBRAL · QPU · petición",
+        "",
+        f"- Acción: `{args.action}`",
+        f"- Experimento: `{experiment.key}` ({experiment.description}), {args.shots} shots",
+        f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
+        f"- Límites: ≤ {MAX_QUBITS} qubits, ≤ {MAX_EXECUTION_TIME_S} s de QPU por job, cuota "
+        f"mínima restante {MIN_REMAINING_SECONDS} s; solo Open Plan gratuito en us-east",
+    ]
+    if args.action == "recover":
+        lines.append(f"- Job a recuperar: `{args.job_id}`")
+    for line in lines[2:]:
+        out.line(line[2:])
+    out.summary("\n".join(lines))
+    return 0
+
+
 def _report(args: argparse.Namespace, out: _Out) -> int:
     record = load_record(args.record)
     target = args.output or args.record.with_suffix(".md")
@@ -333,6 +379,8 @@ def run(
     try:
         if command == "report":
             return _report(args, out)
+        if command == "check-request":
+            return _check_request(args, out)
         session = factory(env)
         handlers: dict[str, Callable[[], int]] = {
             "status": lambda: _status(session, out),

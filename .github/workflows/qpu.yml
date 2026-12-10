@@ -1,0 +1,183 @@
+# Ejecución manual en QPU física (UMBRAL-0012, #86). Única vía para enviar trabajos a hardware.
+#
+# - Solo workflow_dispatch: sin cron, sin pull_request ni pull_request_target.
+# - Inputs de lista cerrada (experimento, shots, acción); nunca un circuito arbitrario. Todos
+#   pasan por env: y los valida `umbral qpu check-request` antes de pedir ninguna aprobación.
+# - El job `prepare` no recibe secretos. El job `qpu` usa el Environment `ibm-quantum-open`
+#   (solo rama main y revisor obligatorio); los secretos solo se exponen a los pasos que hablan
+#   con IBM.
+# - La barrera económica (Open Plan gratuito en us-east, cuota suficiente) se comprueba en el
+#   código antes de enviar; sin secretos, el resultado es not_configured.
+# - El registro con el ID del job se sube como artefacto antes de esperar el resultado; si el
+#   job de Actions expira, `action=recover` con ese ID lo recoge.
+# Procedimiento de activación: docs/operations/qpu-activation.md
+name: qpu
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "check-account: verifica plan y lista backends, no envía nada · submit: envía un job · recover: recoge un job por su ID"
+        type: choice
+        options: [check-account, submit, recover]
+        default: check-account
+      experiment:
+        description: "Experimento de la lista cerrada"
+        type: choice
+        options: [bell, ghz3, ghz5]
+        default: bell
+      shots:
+        description: "Disparos"
+        type: choice
+        options: ["256", "512", "1024"]
+        default: "1024"
+      backend:
+        description: "Backend físico (opcional; vacío = el operativo con menor cola)"
+        type: string
+        default: ""
+      job_id:
+        description: "ID del job (solo recover)"
+        type: string
+        default: ""
+      confirm:
+        description: "Para submit, escribe exactamente: EJECUTAR EN QPU"
+        type: string
+        default: ""
+
+permissions: {}
+
+# Una sola ejecución de QPU a la vez y nunca se cancela una en curso (ya consume cuota).
+concurrency:
+  group: qpu
+  cancel-in-progress: false
+
+env:
+  UV_VERSION: "0.13.13"
+
+jobs:
+  prepare:
+    name: Validar petición (sin secretos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Solo desde main
+        if: github.ref != 'refs/heads/main'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::qpu.yml solo se ejecuta desde main (recibido: $REF)"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalación reproducible (sin extras)
+        run: uv sync --locked
+
+      - name: Validar inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          EXPERIMENT: ${{ inputs.experiment }}
+          SHOTS: ${{ inputs.shots }}
+          BACKEND: ${{ inputs.backend }}
+          JOB_ID: ${{ inputs.job_id }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: >-
+          uv run --locked --no-sync umbral qpu --summary check-request
+          --action "$ACTION" --experiment "$EXPERIMENT" --shots "$SHOTS"
+          --backend "$BACKEND" --job-id "$JOB_ID" --confirm "$CONFIRM"
+
+  qpu:
+    name: QPU física
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ibm-quantum-open
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sin caché: un job con secretos no restaura nada escrito por otros workflows.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalación con el extra ibm
+        run: uv sync --locked --extra ibm
+
+      - name: Comprobar cuenta (barrera económica, no envía nada)
+        if: inputs.action == 'check-account'
+        env:
+          IBM_QUANTUM_API_KEY: ${{ secrets.IBM_QUANTUM_API_KEY }}
+          IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
+        run: uv run --locked --no-sync umbral qpu --summary check-account
+
+      - name: Enviar job
+        id: submit
+        if: inputs.action == 'submit'
+        env:
+          IBM_QUANTUM_API_KEY: ${{ secrets.IBM_QUANTUM_API_KEY }}
+          IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
+          EXPERIMENT: ${{ inputs.experiment }}
+          SHOTS: ${{ inputs.shots }}
+          BACKEND: ${{ inputs.backend }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          args=(--summary submit --experiment "$EXPERIMENT" --shots "$SHOTS" --out qpu-runs --confirm "$CONFIRM")
+          if [ -n "$BACKEND" ]; then
+            args+=(--backend "$BACKEND")
+          fi
+          uv run --locked --no-sync umbral qpu "${args[@]}"
+
+      # Antes de esperar: si el job de Actions expira, el ID y el registro ya están guardados.
+      - name: Guardar registro enviado
+        if: always() && inputs.action == 'submit'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qpu-submitted-${{ github.run_id }}
+          path: qpu-runs/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Esperar y validar resultado
+        if: inputs.action == 'submit' && steps.submit.outcome == 'success'
+        env:
+          IBM_QUANTUM_API_KEY: ${{ secrets.IBM_QUANTUM_API_KEY }}
+          IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
+          RECORD: ${{ steps.submit.outputs.record }}
+        run: >-
+          uv run --locked --no-sync umbral qpu --summary collect
+          --record "$RECORD" --wait-timeout 2400 --poll-interval 30
+
+      - name: Recuperar job por su ID
+        if: inputs.action == 'recover'
+        env:
+          IBM_QUANTUM_API_KEY: ${{ secrets.IBM_QUANTUM_API_KEY }}
+          IBM_QUANTUM_INSTANCE: ${{ secrets.IBM_QUANTUM_INSTANCE }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: >-
+          uv run --locked --no-sync umbral qpu --summary recover
+          --job-id "$JOB_ID" --out qpu-runs --wait-timeout 2400 --poll-interval 30
+
+      - name: Guardar registro e informe finales
+        if: always() && inputs.action != 'check-account'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qpu-run-${{ github.run_id }}
+          path: qpu-runs/
+          retention-days: 30
+          if-no-files-found: warn
