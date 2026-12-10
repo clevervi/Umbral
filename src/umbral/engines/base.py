@@ -301,4 +301,9 @@ class EngineRegistry:
 
 def default_registry() -> EngineRegistry:
     """Registro con los motores de UMBRAL. Los adaptadores de #32 a #36 se añaden aquí."""
-    return EngineRegistry([RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine")])
+    return EngineRegistry(
+        [
+            RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine"),
+            RegistryEntry("qsim", "umbral.engines.qsim:QsimEngine", requires=("cirq", "qsimcirq")),
+        ]
+    )

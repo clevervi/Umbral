@@ -106,6 +106,15 @@ Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en
 
 [`umbral.engines.base`](../../src/umbral/engines/base.py) ([#30](https://github.com/clevervi/Umbral/issues/30)) implementa `EngineAdapter` con el flujo común: `BaseAdapter.run` comprueba disponibilidad, método, precisión y memoria (`estimate`, con un presupuesto del 80 % de la memoria disponible o un límite explícito) **antes** de llamar a `_execute`. Los fallos son subclases de `EngineError` (`EngineUnavailableError`, `UnsupportedCircuitError`, `CapacityExceededError`) con el nombre del motor en el mensaje. `EngineRegistry` guarda cada adaptador como `"modulo:Clase"` más los módulos que requiere, y comprueba la disponibilidad con `importlib.util.find_spec` sin importar nada: un extra que falta se reporta como no disponible.
 
+Adaptadores registrados en `default_registry()`:
+
+| Motor | Módulo | Extra | Métodos | Precisión | Parámetros optimizables |
+|---|---|---|---|---|---|
+| `reference` | [`umbral.engines.reference`](../../src/umbral/engines/reference.py) | — | statevector | complex64, complex128 | — |
+| `qsim` | [`umbral.engines.qsim`](../../src/umbral/engines/qsim.py) ([#32](https://github.com/clevervi/Umbral/issues/32)) | `qsim` | statevector | complex64 | `cpu_threads`, `max_fused_gate_size` (`TUNABLE_PARAMETERS`) |
+
+Los motores statevector comparten [`umbral.engines.statevector`](../../src/umbral/engines/statevector.py): solo calculan amplitudes, y ese módulo resuelve resets iniciales, medidas terminales, la proyección sobre bits clásicos y el muestreo con la semilla.
+
 El motor de referencia [`umbral.engines.reference`](../../src/umbral/engines/reference.py) es un statevector NumPy (complex64 o complex128) sin extras, pensado como oráculo de corrección hasta ~20 qubits (límite duro 24). Admite resets iniciales y medidas terminales; sin medidas devuelve cadenas sobre los qubits y con medidas sobre los bits clásicos.
 
 ## 4. Flujo de datos de una ejecución
