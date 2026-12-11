@@ -1,6 +1,6 @@
 # ECDLP de juguete
 
-Issue: [#41](https://github.com/clevervi/Umbral/issues/41) (S44), M4. Estado: **implementado y verificado en simulación** con el motor de referencia, Qiskit Aer y qsim. **En QPU** ([#91](https://github.com/clevervi/Umbral/issues/91)): la versión con coordenadas no cabe (550 `cz` en heavy-hex el caso más pequeño); la versión mínima, con etiquetas compactas, es el experimento candidato `ecdlp_toy`, pendiente de su predicción con ruido y de la ejecución ([En QPU](#en-qpu-versión-mínima-con-etiquetas-91)).
+Issue: [#41](https://github.com/clevervi/Umbral/issues/41) (S44), M4. Estado: **implementado y verificado en simulación** con el motor de referencia, Qiskit Aer y qsim. **En QPU** ([#91](https://github.com/clevervi/Umbral/issues/91)): la versión con coordenadas no cabe (550 `cz` en heavy-hex el caso más pequeño); la versión mínima, con etiquetas compactas, es el experimento `ecdlp_toy`, aprobado para enviar con su predicción con ruido en `ibm_marrakesh` (run [48778395580](https://github.com/clevervi/Umbral/actions/runs/48778395580), `simulated`), en la que pasa el veredicto. Falta la ejecución ([En QPU](#en-qpu-versión-mínima-con-etiquetas-91)).
 
 El experimento `ecdlp_toy.v1` ([`umbral.research.ecdlp_toy`](../../src/umbral/research/ecdlp_toy.py)) resuelve Q = k·P en curvas elípticas sintéticas con el algoritmo de Shor para curvas (Proos y Zalka, arXiv:quant-ph/0301141, 2003). Es el paso 5 de la [progresión hacia el ECDLP](SCIENTIFIC_BACKGROUND.md): el mismo esquema que el [logaritmo discreto](discrete-log.md) en (ℤ/pℤ)*, con la ley de grupo de la curva en lugar de la multiplicación modular. Las cifras de los circuitos y de los algoritmos clásicos son `simulated`; las de la aritmética escalable son `estimate`, de las fórmulas publicadas por Roetteler, Naehrig, Svore y Lauter (ASIACRYPT 2017, arXiv:1706.06752).
 
@@ -129,7 +129,7 @@ Con etiquetas (ver [Circuito](#circuito)) el registro de punto baja de 2n qubits
 
 ### El lote `ecdlp_toy`
 
-El experimento de la lista cerrada `ecdlp_toy` ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)) es un lote de 10 circuitos en un solo job, en la etapa aprobada de 8 qubits. Entra como **candidato**: solo admite `predict` hasta que un PR publique su predicción y lo apruebe ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). Cada familia es una curva sobre F_5 y un generador P con **todos** los k no nulos de ⟨P⟩, y cada instancia se verifica clásicamente con fuerza bruta, paso de bebé, paso de gigante y rho de Pollard ([`tests/hardware/test_ecdlp_toy.py`](../../tests/hardware/test_ecdlp_toy.py)).
+El experimento de la lista cerrada `ecdlp_toy` ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)) es un lote de 10 circuitos en un solo job, en la etapa aprobada de 8 qubits. Entró como candidato, que solo admite `predict`, y se aprobó con su [predicción con ruido](noise-predictions.md#ecdlp_toy-ecdlp-de-juguete-con-etiquetas-compactas), como `ghz_parity` y `qft_qpe` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). Cada familia es una curva sobre F_5 y un generador P con **todos** los k no nulos de ⟨P⟩, y cada instancia se verifica clásicamente con fuerza bruta, paso de bebé, paso de gigante y rho de Pollard ([`tests/hardware/test_ecdlp_toy.py`](../../tests/hardware/test_ecdlp_toy.py)).
 
 | Familia | Curva | P | r | k | t | Qubits | P(éxito) ideal | Azar | Veredicto |
 |---|---|---|---:|---|---:|---:|---|---|---|
@@ -161,18 +161,22 @@ La tubería real (`QiskitIBMSdk.transpile`, `optimization_level=1`, layout compa
 | r = 5, k = 3 | 520 | 1787 | 57,0 µs | 0,20 | 0,06 | 0,010 |
 | r = 5, k = 4 | 532 | 1829 | 58,7 µs | 0,18 | −0,03 | 0,009 |
 
-Con los tres modelos, todos los circuitos de r = 3 y 4 pasan, también con 2048 shots. Con la pérdida de [#89](https://github.com/clevervi/Umbral/issues/89), el peor, r = 3 con k = 1, quedaría 4,8 desviaciones típicas sobre el azar con 2048 shots y 6,7 con 4096. Los de r = 5 duran unos 60 µs, cerca del menor T2 de esos qubits (84 µs). Con la relajación en reposo o con la pérdida medida, quedan indistinguibles del azar, y solo el modelo de `predict`, que no incluye el reposo ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)), les da señal. El script de esta estimación no forma parte del repositorio: las cifras que cuentan serán las de la predicción publicada y las de la ejecución.
+Con los tres modelos, todos los circuitos de r = 3 y 4 pasan, también con 2048 shots. Con la pérdida de [#89](https://github.com/clevervi/Umbral/issues/89), el peor, r = 3 con k = 1, quedaría 4,8 desviaciones típicas sobre el azar con 2048 shots y 6,7 con 4096. Los de r = 5 duran unos 60 µs, cerca del menor T2 de esos qubits (84 µs). Con la relajación en reposo o con la pérdida medida, quedan indistinguibles del azar, y solo el modelo de `predict`, que no incluye el reposo ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)), les da señal. El script de esta estimación no forma parte del repositorio: las cifras que cuentan son las de la predicción publicada y las de la ejecución.
+
+### Predicción con la calibración del día (`simulated`)
+
+Con la calibración de `ibm_marrakesh` del 2026-12-11 11:53:21, la [predicción publicada](noise-predictions.md#ecdlp_toy-ecdlp-de-juguete-con-etiquetas-compactas) da las mismas `cz` y una V de 0,71, 0,47, 0,67 y −0,03 en r = 2, 3, 4 y 5. Pasan los seis circuitos de r = 2 a 4, y con ellos el veredicto; los de r = 5 quedan indistinguibles del azar. La visibilidad es menor que con el Marrakesh falso, sobre todo por el T2 de 37,9 µs del qubit 86. El circuito con menos margen es r = 3 con k = 1 (V = 0,39, 6,8 desviaciones típicas sobre el azar): dejaría de pasar si la pérdida de visibilidad en la QPU fuera más de 2,35 veces la predicha.
 
 ### Procedimiento
 
-1. Con este PR fusionado, el propietario lanza `qpu.yml` con `action = predict`, `experiment = ecdlp_toy` y `shots = 4096`.
-2. Un PR de aprobación publica la predicción en [predicciones con ruido](noise-predictions.md) y pasa `ecdlp_toy` a la lista de experimentos enviables. El veredicto predicho (`analysis`) debe pasar.
+1. Hecho: `qpu.yml` con `action = predict`, `experiment = ecdlp_toy` y `shots = 4096` (run [48778395580](https://github.com/clevervi/Umbral/actions/runs/48778395580)). No envía ningún job ni gasta cuota.
+2. Hecho: el [PR 128](https://github.com/clevervi/Umbral/pull/128) publicó la predicción en [predicciones con ruido](noise-predictions.md), con el veredicto predicho (`analysis`) en **pass**, y pasó `ecdlp_toy` a la lista de experimentos enviables.
 3. El propietario lanza `action = submit` con 4096 shots y `mitigation = none`.
 4. Un PR de publicación añade el registro `hardware_measured` a [ejecuciones en QPU](hardware-runs.md), con la visibilidad de cada circuito frente a sus `cz` transpiladas, la duración y la profundidad frente a T1 y T2 de la calibración registrada, y el contraste con la predicción. Ese PR cierra [#91](https://github.com/clevervi/Umbral/issues/91).
 
 ## Limitaciones
 
-- Simulación statevector ideal, sin ruido: verifica el circuito y el posprocesado, no el comportamiento en hardware. Las cifras de QPU de esta página son estimaciones locales (`simulated`) hasta que se publiquen la predicción y la ejecución.
+- Simulación statevector ideal, sin ruido: verifica el circuito y el posprocesado, no el comportamiento en hardware. Las cifras de QPU de esta página son una estimación local y la predicción publicada, ambas `simulated`, hasta que se publique la ejecución.
 - La versión de QPU usa etiquetas compactas, cuya tabla enumera la curva entera: una señal sobre el azar en ella dice que el hardware conserva la interferencia de Shor en un circuito de 6 qubits y unas 100 `cz`, nada sobre instancias mayores ni sobre el problema de 256 bits.
 - La construcción por tabla es exponencial en n y sus recuentos no son una cota inferior ni superior de la aritmética escalable.
 - El posprocesado usa una sola medida y supone r conocido. La probabilidad de éxito se refiere a esa regla.
