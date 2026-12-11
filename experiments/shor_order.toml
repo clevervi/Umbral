@@ -1,0 +1,68 @@
+# Casos del experimento shor_order.v1: búsqueda de orden de Shor con exponenciación modular
+# genérica (#39, umbral.research.shor). Los lee tests/correctness/test_shor.py, que ejecuta cada
+# caso en cada motor de `engines` que esté instalado: compara la distribución exacta con la
+# teórica y la tasa de éxito con `shots` disparos con la región de aceptación al 99 %.
+#
+# El motor de referencia (NumPy) corre los casos de hasta 15 qubits en el CI de cada PR. Los
+# demás necesitan Aer o qsim y corren en el workflow manual conformance.yml.
+# Qubits: counting_qubits + 2·bits(N) + 2.
+
+[experiment]
+id = "shor_order.v1"
+module = "umbral.research.shor"
+construction = "generic"
+confidence = 0.99
+
+# N = 15, el caso de Vandersypen et al. (2001), aquí con exponenciación genérica.
+[[case]]
+N = 15
+a = 7
+counting_qubits = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+[[case]]
+N = 15
+a = 11
+counting_qubits = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Orden impar (r = 3): ningún registro de conteo lo representa exactamente.
+[[case]]
+N = 21
+a = 4
+counting_qubits = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# t = 2n, el registro de conteo del análisis de Shor.
+[[case]]
+N = 15
+a = 7
+counting_qubits = 8
+shots = 4096
+engines = ["aer", "qsim"]
+
+[[case]]
+N = 21
+a = 2
+counting_qubits = 10
+shots = 4096
+engines = ["aer", "qsim"]
+
+# Orden 5 con t = 6.
+[[case]]
+N = 33
+a = 4
+counting_qubits = 6
+shots = 4096
+engines = ["aer", "qsim"]
+
+# Orden 12 con t = 8.
+[[case]]
+N = 35
+a = 2
+counting_qubits = 8
+shots = 4096
+engines = ["aer", "qsim"]
