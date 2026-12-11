@@ -88,7 +88,7 @@ El camino crítico anterior (optimización de simuladores: #37 → #48 → #49 �
 
 ## 3. Siguiente tarea ejecutable
 
-**[#89 — QFT y QPE de pocos qubits en QPU](https://github.com/clevervi/Umbral/issues/89)**: el experimento `qft_qpe` está implementado como candidato ([QFT y QPE](../research/qft-phase-estimation.md)); faltan su predicción con ruido, la aprobación y la ejecución. [#90](https://github.com/clevervi/Umbral/issues/90) dejó el logaritmo discreto sintético verificado en simulación ([logaritmo discreto](../research/discrete-log.md)), paso previo al ECDLP de juguete ([#41](https://github.com/clevervi/Umbral/issues/41)). También sin dependencias abiertas: [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
+**[#89 — QFT y QPE de pocos qubits en QPU](https://github.com/clevervi/Umbral/issues/89)**: el experimento `qft_qpe` está implementado y aprobado con su predicción con ruido ([QFT y QPE](../research/qft-phase-estimation.md)); falta la ejecución en QPU. [#90](https://github.com/clevervi/Umbral/issues/90) dejó el logaritmo discreto sintético verificado en simulación ([logaritmo discreto](../research/discrete-log.md)), paso previo al ECDLP de juguete ([#41](https://github.com/clevervi/Umbral/issues/41)). También sin dependencias abiertas: [#15](https://github.com/clevervi/Umbral/issues/15) (revisión de estimaciones), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
 
 ## 4. Issues por milestone
 

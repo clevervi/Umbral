@@ -76,8 +76,7 @@ def test_lists_are_split_by_stage() -> None:
     assert set(PREDICTABLE) == set(EXPERIMENTS) | set(CANDIDATES)
     assert not set(EXPERIMENTS) & set(CANDIDATES)
     assert {e.max_qubits for e in EXPERIMENTS.values()} == {5, 8}
-    # ghz8 y ghz_parity se aprobaron con sus predicciones; qft_qpe (#89) espera la suya.
-    assert tuple(CANDIDATES) == ("qft_qpe",)
+    assert not CANDIDATES  # ghz8, ghz_parity y qft_qpe se aprobaron con sus predicciones
     assert not any(e.candidate for e in EXPERIMENTS.values())
 
 
@@ -93,7 +92,7 @@ def test_ghz8_is_approved_in_the_eight_qubit_stage() -> None:
 
 def test_a_candidate_is_prediction_only(candidate: HardwareExperiment) -> None:
     assert not candidate.approved
-    assert list(experiments.CANDIDATES) == ["qft_qpe", "ghz9"]
+    assert list(experiments.CANDIDATES) == ["ghz9"]
     assert experiments.CANDIDATES["ghz9"] is candidate
     assert get_predictable("ghz9") is candidate
     with pytest.raises(ValueError, match="no permitido"):
