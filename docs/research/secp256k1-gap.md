@@ -14,7 +14,7 @@ Cada cifra lleva su clase ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-cla
 
 ## 1. La aritmética genérica de UMBRAL: recuento exacto (`simulated`)
 
-Los únicos circuitos de UMBRAL que escalan de forma polinómica con los bits del problema son los de la aritmética modular de Beauregard (*QIC* 3(2), 2003, arXiv:quant-ph/0205095): la [búsqueda de orden](shor-order-finding.md) (`shor_order.v1`) y el [logaritmo discreto](discrete-log.md) en (ℤ/pℤ)* (`discrete_log.v1`). La suma de puntos por tabla del [ECDLP de juguete](ecdlp-toy.md) es exponencial en n y no sirve para extrapolar.
+Los circuitos de UMBRAL que escalan de forma polinómica con los bits del problema son la [suma de puntos aritmética](reversible-arithmetic.md#suma-de-puntos-controlada) del ECDLP ([#134](https://github.com/clevervi/Umbral/issues/134)), cuya estimación completa está en [El algoritmo de Shor completo hasta 256 bits](reversible-arithmetic.md#el-algoritmo-de-shor-completo-hasta-256-bits) ([#47](https://github.com/clevervi/Umbral/issues/47)), y los de la aritmética modular de Beauregard (*QIC* 3(2), 2003, arXiv:quant-ph/0205095): la [búsqueda de orden](shor-order-finding.md) (`shor_order.v1`) y el [logaritmo discreto](discrete-log.md) en (ℤ/pℤ)* (`discrete_log.v1`). La suma de puntos por tabla del [ECDLP de juguete](ecdlp-toy.md) es exponencial en n y no sirve para extrapolar.
 
 `shor_counts` cuenta las puertas de esos circuitos sin construirlos: reproduce su estructura (multiplicación controlada = 2 CMULT + n `cswap`; cada CMULT, 2 QFT y n sumas modulares; cada suma modular, 4 QFT de n + 1 qubits, 3 sumas de Draper con dos controles y 2 con el módulo), incluida la omisión de las rotaciones de ángulo nulo, que dependen de las constantes. Los tests comprueban que coincide puerta a puerta con el circuito construido en los 7 casos de [`experiments/discrete_log.toml`](../../experiments/discrete_log.toml) y en los de [`experiments/shor_order.toml`](../../experiments/shor_order.toml). Con Qiskit instalado, otro test transpila los dos casos más pequeños del logaritmo discreto a la base `cz`, `rz`, `sx`, `x` sin conectividad (`optimization_level=0`) y obtiene exactamente las `cz` que da la descomposición de `CZ_PER_GATE` (816 con p = 3 y 3604 con p = 5).
 
@@ -66,7 +66,8 @@ Supuestos (`SurfaceCodeModel`), todos declarados y ninguno medido salvo la tasa 
 - Error lógico por qubit y paso: p_L(d) = 0,1·(p/p_th)^((d+1)/2) con p_th = 1 % (Fowler et al., *PRA* 86, 032324, 2012; Gidney y Ekerå, *Quantum* 5, 433, 2021).
 - Se elige la menor distancia impar d con qubits lógicos × pasos × p_L(d) ≤ 0,1 (probabilidad de fallo del algoritmo, cota de la unión).
 - Un paso lógico son d ciclos de 1 µs; las operaciones no Clifford van de una en una y las fábricas de estados mágicos nunca frenan. Cada qubit lógico ocupa 2·(d+1)² qubits físicos, por 1,5 de enrutado; las fábricas no se cuentan.
-- Carga de UMBRAL: logaritmo discreto de n = 256 con QFT semiclásica (515 qubits lógicos), cada rotación aproximada con 3·log₂(1/δ) puertas T (Ross y Selinger, *QIC* 16, 901, 2016, arXiv:1403.2975) con δ = 0,01 / rotaciones, y 4 T por paso no Clifford, el coste de un Toffoli (Jones, *PRA* 87, 022328, 2013).
+- Carga de UMBRAL para el ECDLP ([#47](https://github.com/clevervi/Umbral/issues/47)): 2(n + 1) = 514 sumas de puntos con la aritmética reversible y QFT semiclásica, 3594 qubits lógicos y 2,08·10¹⁰ Toffoli, un paso no Clifford cada uno.
+- Carga de UMBRAL para el logaritmo discreto: logaritmo discreto de n = 256 con QFT semiclásica (515 qubits lógicos), cada rotación aproximada con 3·log₂(1/δ) puertas T (Ross y Selinger, *QIC* 16, 901, 2016, arXiv:1403.2975) con δ = 0,01 / rotaciones, y 4 T por paso no Clifford, el coste de un Toffoli (Jones, *PRA* 87, 022328, 2013).
 
 Tasas de error físico: 0,89 % es la pérdida agregada por `cz` medida en #89 (`hardware_measured`; junta lectura, puertas de un qubit y decoherencia, así que no es un error de puerta y está casi en el umbral, donde la fórmula deja de ser fiable); 0,21 % es la media de los errores de `cz` que IBM publicó en la calibración de esas aristas, registrada con la ejecución; 0,1 % es el supuesto de Babbush et al. y de Gidney y Ekerå; 0,01 % es una generación futura hipotética.
 
@@ -84,13 +85,17 @@ Tasas de error físico: 0,89 % es la pérdida agregada por `cz` medida en #89 (`
 | UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,21 % | 45 | 3,27·10⁶ | 4,9 años |
 | UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,10 % | 31 | 1,58·10⁶ | 3,4 años |
 | UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,01 % | 15 | 3,96·10⁵ | 1,6 años |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,89 % | 549 | 3,26·10⁹ | 132,1 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,21 % | 41 | 1,90·10⁷ | 9,9 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,10 % | 27 | 8,45·10⁶ | 6,5 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,01 % | 13 | 2,11·10⁶ | 3,1 días |
 
 Lectura:
 
 - **El modelo es conservador frente a la literatura.** Para la carga de Babbush et al. con p = 0,1 % da d = 23, 2,5·10⁶ qubits físicos y unos 27 minutos: el tiempo coincide en orden de magnitud con los ≈ 18 minutos publicados para esa variante, y los qubits físicos son unas 5 veces los < 5·10⁵ del artículo, que usa una disposición y unas técnicas que este modelo no incluye. Sirve para ordenar escenarios, no para sustituir sus cifras.
 - **Con la pérdida medida (0,89 %)**, la carga más barata pide d = 435 y del orden de 10⁹ qubits físicos. En la práctica, con un cociente p/p_th de 0,89 no hay margen para que la corrección de errores funcione.
 - **Con los errores de `cz` publicados por IBM (0,21 %)**, la misma carga pide d = 33 y unos 5·10⁶ qubits físicos: por debajo del umbral, pero lejos del régimen de 10⁻³ y con mil veces más qubits de los que hay en el procesador.
-- **La construcción de UMBRAL** costaría años incluso con p = 0,01 %. La distancia a la literatura está en el algoritmo, no solo en el hardware: aritmética con Toffolis en vez de rotaciones, ventanas, QFT semiclásica y aproximada y las técnicas de Litinski y de Babbush et al.
+- **La construcción de Beauregard de UMBRAL** costaría años incluso con p = 0,01 %. **La suma de puntos aritmética** ([#47](https://github.com/clevervi/Umbral/issues/47)) baja a unos 6,5 días con p = 0,1 %, con 8,5·10⁶ qubits físicos: seis veces menos Toffoli que Roetteler et al. y 1,5 veces más qubits lógicos, pero todavía unas 300 veces los Toffoli de Babbush et al. La distancia restante está en el algoritmo: ventanas, aritmética de Montgomery con menos ancillas y las técnicas de Litinski y de Babbush et al.
 
 ## 5. Brecha por dimensión
 

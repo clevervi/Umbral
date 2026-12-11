@@ -1,6 +1,6 @@
 # Aritmética modular reversible
 
-Issues: [#132](https://github.com/clevervi/Umbral/issues/132) (aritmética), [#133](https://github.com/clevervi/Umbral/issues/133) (inversión) y [#134](https://github.com/clevervi/Umbral/issues/134) (suma de puntos), M4. Estado: **implementado y verificado** contra la aritmética clásica con un simulador de bits (hasta 256 bits) y con el motor de vectores de estado de referencia (primos de 2 y 3 bits). Incluye la inversión modular ([#133](https://github.com/clevervi/Umbral/issues/133)) y la [suma de puntos controlada](#suma-de-puntos-controlada) ([#134](https://github.com/clevervi/Umbral/issues/134)) del algoritmo de Shor en curvas elípticas. Faltan las estimaciones a 256 bits ([#47](https://github.com/clevervi/Umbral/issues/47)). Una pieza pequeña se medirá en QPU en [#135](https://github.com/clevervi/Umbral/issues/135).
+Issues: [#132](https://github.com/clevervi/Umbral/issues/132) (aritmética), [#133](https://github.com/clevervi/Umbral/issues/133) (inversión) [#134](https://github.com/clevervi/Umbral/issues/134) (suma de puntos), M4, y [#47](https://github.com/clevervi/Umbral/issues/47) (estimaciones), M5. Estado: **implementado y verificado** contra la aritmética clásica con un simulador de bits (hasta 256 bits) y con el motor de vectores de estado de referencia (primos de 2 y 3 bits). Incluye la inversión modular ([#133](https://github.com/clevervi/Umbral/issues/133)) y la [suma de puntos controlada](#suma-de-puntos-controlada) ([#134](https://github.com/clevervi/Umbral/issues/134)) del algoritmo de Shor en curvas elípticas. Con ella se estima el [algoritmo de Shor completo hasta 256 bits](#el-algoritmo-de-shor-completo-hasta-256-bits) ([#47](https://github.com/clevervi/Umbral/issues/47)). Una pieza pequeña se medirá en QPU en [#135](https://github.com/clevervi/Umbral/issues/135).
 
 El módulo [`umbral.research.reversible_arithmetic`](../../src/umbral/research/reversible_arithmetic.py) construye suma, resta, duplicación, multiplicación, cuadrado e inversión módulo un primo p solo con `x`, `cx` y `ccx` (Toffoli). Declara `CONSTRUCTION = "arithmetic"`, frente a la suma de puntos por tabla del [ECDLP de juguete](ecdlp-toy.md#suma-de-puntos-por-tabla-no-aritmética), que recorre todos los puntos de la curva y crece de forma exponencial con n = log₂ p. Aquí ningún circuito depende del valor de los registros: solo entran p y, en las operaciones con constante, la constante. El número de puertas crece como n o n².
 
@@ -36,7 +36,7 @@ Los registros son little-endian (el qubit `reg[i]` pesa 2ⁱ). Los operandos gua
 
 Todas son reversibles: la inversa recorre los pasos al revés con cada paso invertido. La inversa de `mod_add` es `mod_sub`, la de `mod_double` divide entre 2 y la de `mod_mul` borra el producto, que es lo que necesitará la suma de puntos para descomputar. Toffoli y qubits solo dependen de n. Las `x` y `cx` dependen además de los bits de p y de la constante.
 
-No son las construcciones más baratas publicadas. Roetteler, Naehrig, Svore y Lauter (ASIACRYPT 2017, arXiv:1706.06752) usan sumadores con menos ancillas, y Häner, Jaques, Naehrig, Roetteler y Soeken (PQCrypto 2020, arXiv:2001.09580) y Litinski (arXiv:2306.08585) reducen más el coste. Son las más fáciles de validar paso a paso. La comparación con la literatura se hará en [#47](https://github.com/clevervi/Umbral/issues/47), cuando exista la suma de puntos completa.
+No son las construcciones más baratas publicadas. Roetteler, Naehrig, Svore y Lauter (ASIACRYPT 2017, arXiv:1706.06752) usan sumadores con menos ancillas, y Häner, Jaques, Naehrig, Roetteler y Soeken (PQCrypto 2020, arXiv:2001.09580) y Litinski (arXiv:2306.08585) reducen más el coste. Son las más fáciles de validar paso a paso. La comparación con la literatura está en [El algoritmo de Shor completo hasta 256 bits](#el-algoritmo-de-shor-completo-hasta-256-bits).
 
 ## Inversión modular
 
@@ -137,11 +137,62 @@ Recuento exacto (clase `simulated`: sale del generador de los circuitos) de cada
 | 128 | 388 q · 1 284 T | 517 q · 1 540 T | 260 q · 516 T | 644 q · 262 652 T | 516 q · 262 396 T | 516 q · 164 352 T | 1542 q · 2 004 992 T |
 | 256 | 772 q · 2 564 T | 1029 q · 3 076 T | 516 q · 1 028 T | 1284 q · 1 049 596 T | 1028 q · 1 049 084 T | 1028 q · 656 384 T | 3078 q · 8 007 680 T |
 
-Una multiplicación modular de 256 bits cuesta 1,05·10⁶ Toffoli y 1284 qubits con esta construcción. La inversión modular cuesta unas 7,6 multiplicaciones y domina el coste de la [suma de puntos](#suma-de-puntos-controlada), como en Roetteler et al. (2017). El algoritmo de Shor hace unas 2n sumas de puntos. El total, y su comparación con las estimaciones publicadas, se calculará con estos mismos generadores en [#47](https://github.com/clevervi/Umbral/issues/47).
+Una multiplicación modular de 256 bits cuesta 1,05·10⁶ Toffoli y 1284 qubits con esta construcción. La inversión modular cuesta unas 7,6 multiplicaciones y domina el coste de la [suma de puntos](#suma-de-puntos-controlada), como en Roetteler et al. (2017). El algoritmo de Shor hace unas 2n sumas de puntos. El total, y su comparación con las estimaciones publicadas, está en [El algoritmo de Shor completo hasta 256 bits](#el-algoritmo-de-shor-completo-hasta-256-bits).
+
+## El algoritmo de Shor completo hasta 256 bits
+
+[`umbral.research.ecdlp_estimates`](../../src/umbral/research/ecdlp_estimates.py) ([#47](https://github.com/clevervi/Umbral/issues/47)) junta la suma de puntos en el algoritmo de Shor para el ECDLP. Supuestos, todos declarados:
+
+- **2(n + 1) sumas de puntos controladas**, con t = n + 1 qubits por exponente, porque por la cota de Hasse el orden del grupo es menor que 2ⁿ⁺¹. Roetteler et al. cuentan 2n.
+- **QFT semiclásica** (Griffiths y Niu, *PRL* 76, 3228, 1996): un solo qubit de control que se mide y se reutiliza, así que los qubits lógicos son los de una suma de puntos, 14n + 10. Las rotaciones de la QFT semiclásica son de un qubit y no añaden Toffoli.
+- **Sin casos excepcionales**, que a 256 bits tienen una probabilidad despreciable ([Casos excepcionales](#casos-excepcionales)).
+- **7 T por Toffoli** (Amy, Maslov, Mosca y Roetteler, *IEEE TCAD* 32(6), 2013); con medidas y corrección clásica bastan 4 (Jones, *PRA* 87, 022328, 2013).
+
+Los recuentos son exactos para esta construcción (`simulated`): salen de la forma cerrada de la suma de puntos, que los tests comparan con el generador de circuitos.
+
+| n | Sumas de puntos | Qubits lógicos | Toffoli | T (7 por Toffoli) |
+|---:|---:|---:|---:|---:|
+| 8 | 18 | 122 | 7,57·10⁵ | 5,30·10⁶ |
+| 16 | 34 | 234 | 5,54·10⁶ | 3,88·10⁷ |
+| 32 | 66 | 458 | 4,23·10⁷ | 2,96·10⁸ |
+| 64 | 130 | 906 | 3,31·10⁸ | 2,32·10⁹ |
+| 128 | 258 | 1802 | 2,61·10⁹ | 1,83·10¹⁰ |
+| 192 | 386 | 2698 | 8,79·10⁹ | 6,15·10¹⁰ |
+| 256 | 514 | 3594 | 2,08·10¹⁰ | 1,46·10¹¹ |
+
+### Por componente, frente a Roetteler et al. (2017)
+
+A 256 bits, con las fórmulas de la tabla 1 y del §5 de Roetteler, Naehrig, Svore y Lauter (arXiv:1706.06752, `published`):
+
+| Operación | Toffoli UMBRAL | Toffoli RNSL | Cociente | Qubits UMBRAL | Qubits RNSL |
+|---|---:|---:|---:|---:|---:|
+| Multiplicación modular | 1,05·10⁶ | 6,67·10⁶ | 6,4 | 1284 | 1284 |
+| Cuadrado modular | 1,05·10⁶ | 6,67·10⁶ | 6,4 | 1028 | 1029 |
+| Inversión modular | 8,01·10⁶ | 1,68·10⁷ | 2,1 | 3078 | 1817 |
+| Suma de puntos controlada | 4,05·10⁷ | 2,51·10⁸ | 6,2 | 3594 | 2330 |
+
+Con los mismos qubits en la multiplicación (5n + 4), UMBRAL usa unas seis veces menos Toffoli. La diferencia está en los sumadores de constantes: los de Roetteler et al. no usan ancillas y cuestan O(n log n) Toffoli, y los de UMBRAL cargan la constante en n ancillas y cuestan 2n. En la inversión, UMBRAL gasta el doble de Toffoli por el esquema de Bennett y 1,7 veces más qubits por los 4n bits de historia, que Roetteler et al. reducen. En la suma de puntos completa queda en 6,2 veces menos Toffoli y 1,5 veces más qubits.
+
+### Frente a las estimaciones publicadas
+
+| Trabajo | Estado | Qubits lógicos | Toffoli | Toffoli de UMBRAL / publicado |
+|---|---|---:|---:|---:|
+| UMBRAL, aritmética reversible (este trabajo) | `simulated` | 3594 | 2,08·10¹⁰ | 1 |
+| Roetteler, Naehrig, Svore y Lauter (2017), arXiv:1706.06752 | revisado | 2330 | 1,26·10¹¹ | 0,17 |
+| Litinski (2023), arXiv:2306.08585 | preprint | 6000 | 1,09·10⁸ | 191 |
+| Babbush et al. (2026), arXiv:2603.28846; PRX Quantum 7, 031001 | revisado | 1450 | 7,00·10⁷ | 297 |
+| Babbush et al. (2026), arXiv:2603.28846; PRX Quantum 7, 031001 | revisado | 1200 | 9,00·10⁷ | 231 |
+| Chevignard, Fouque y Schrottenloher (2026), IACR ePrint 2026/280 | revisado | 1193 | 1,19·10¹³ | 0,0017 |
+| Luo et al. (2026), arXiv:2607.13816 | preprint | 835 | 1,98·10⁹ | 11 |
+| Häner et al. (2026), arXiv:2609.05625 | preprint | 1450 | 4,00·10⁷ | 520 |
+
+UMBRAL queda seis veces por debajo de Roetteler et al. en Toffoli y entre 190 y 520 veces por encima de Litinski (2023), Babbush et al. (2026) y Häner et al. (2026), que usan ventanas, aritmética mucho más optimizada y, en el caso de Babbush et al., circuitos no publicados. Luo et al. (2026) queda 11 veces por debajo con solo 835 qubits. Chevignard, Fouque y Schrottenloher (2026) apuestan por el extremo contrario: menos qubits a costa de muchos más Toffoli. Los qubits lógicos de UMBRAL (3594) son los más altos de la tabla salvo los 6000 de Litinski.
+
+**Lo que esto significa.** Es la primera estimación de UMBRAL para el ECDLP de 256 bits que sale de circuitos construidos y validados, y no de fórmulas ajenas: la misma función que cuenta las puertas construye el circuito que se compara con la ley de grupo clásica. No acerca ningún ataque a una curva real. Con el [modelo de código de superficie](secp256k1-gap.md#4-de-qubits-lógicos-a-físicos-modelo-de-código-de-superficie-estimated) y un error físico de 10⁻³, esta carga pediría unos 8,5·10⁶ qubits físicos durante unos 6,5 días, frente a los 156 qubits de `ibm_marrakesh` y las unas 120 `cz` con señal medidas en QPU.
 
 ## Límites
 
 - **Solo la base computacional.** El simulador de bits no ve fases, pero los circuitos solo usan `x`, `cx` y `ccx`, que no las introducen. El test de vectores de estado lo confirma en los tamaños pequeños.
-- **Sin descomposición en Clifford + T.** Los recuentos son de Toffoli lógicos. Pasar a puertas T (7 por Toffoli, o 4 con medidas) y a qubits físicos es trabajo de #47 y del [modelo de código de superficie](secp256k1-gap.md).
+- **Sin descomposición en Clifford + T.** Los recuentos son de Toffoli lógicos. La tabla del algoritmo completo pasa a puertas T con 7 por Toffoli, y el paso a qubits físicos usa el [modelo de código de superficie](secp256k1-gap.md#4-de-qubits-lógicos-a-físicos-modelo-de-código-de-superficie-estimated).
 - **No cabe en QPU como multiplicación.** Con p = 5, `mod_add` ya usa 13 qubits y 34 Toffoli. Para [#135](https://github.com/clevervi/Umbral/issues/135) solo es candidata una pieza de 2 o 3 bits, siempre con predicción con ruido previa y autorización explícita.
 - **El circuito de Shor completo con esta suma no se simula.** Con n = 4 y t = 5, el algoritmo necesitaría 2t + 14n + 10 = 76 qubits, fuera del alcance de cualquier simulador de vectores de estado, y más de la mitad de sus caminos serían excepcionales. Lo que sí se comprueba es cada suma por separado, que es lo que determina el circuito porque es una permutación de la base.
