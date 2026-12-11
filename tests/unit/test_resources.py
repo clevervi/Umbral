@@ -3,6 +3,7 @@ modelo de código de superficie y tablas publicadas en docs/research/secp256k1-g
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -147,6 +148,27 @@ def test_published_entries() -> None:
     assert len(keys) == len(set(keys))
     litinski = next(e for e in PUBLISHED_ECDLP_256 if e.key == "litinski2023")
     assert litinski.physical_qubits == 6000 * 1152
+    # Una sola instancia: (44k + 65)·10⁶ con k = 1, no los 5·10⁷ amortizados del título.
+    assert litinski.toffoli == pytest.approx((44 * 1 + 65) * 1e6)
+    for estimate in PUBLISHED_ECDLP_256:
+        assert estimate.source
+        assert estimate.status in {"peer_reviewed", "preprint"}
+
+
+def test_published_entries_are_in_scientific_background() -> None:
+    """Cada estimación del código figura en la revisión crítica (#15) con su estado."""
+    doc = (ROOT / "docs" / "research" / "SCIENTIFIC_BACKGROUND.md").read_text(encoding="utf-8")
+    start = doc.index("## 2. Estimaciones publicadas")
+    section = doc[start : doc.index("## 2.5", start)]
+    preprints = section[section.index("### 2.2") : section.index("### 2.3")]
+    for estimate in PUBLISHED_ECDLP_256:
+        identifier = re.search(r"arXiv:\S+|ePrint \S+", estimate.reference)
+        assert identifier is not None, estimate.key
+        identifier = identifier.group(0).rstrip(";")
+        assert identifier in section, estimate.key
+        if estimate.key in {"luo2026", "haner2026"}:
+            assert estimate.status == "preprint"
+            assert identifier in preprints, estimate.key
 
 
 # --- Modelo de código de superficie ---------------------------------------------------------

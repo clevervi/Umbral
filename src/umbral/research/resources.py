@@ -43,6 +43,7 @@ __all__ = [
     "GapRow",
     "PublishedEstimate",
     "QecRow",
+    "ReviewStatus",
     "ScalingRow",
     "SurfaceCodeEstimate",
     "SurfaceCodeModel",
@@ -254,9 +255,17 @@ def scaling_rows(bits: Iterable[int]) -> list[ScalingRow]:
 # --- 3. Estimaciones publicadas ------------------------------------------------------------
 
 
+ReviewStatus = Literal["peer_reviewed", "preprint"]
+
+
 @dataclass(frozen=True, slots=True)
 class PublishedEstimate:
-    """Cifras de un trabajo publicado para el ECDLP de 256 bits (clase ``published``)."""
+    """Cifras de un trabajo publicado para el ECDLP de 256 bits (clase ``published``).
+
+    ``source`` dice de qué parte del trabajo sale cada cifra y ``status`` si había pasado
+    revisión por pares a la fecha de consulta (2026-12-11, revisión crítica de #15). Un
+    ``preprint`` no se presenta como consenso.
+    """
 
     key: str
     reference: str
@@ -265,6 +274,8 @@ class PublishedEstimate:
     physical_qubits: float | None
     runtime: str
     assumptions: str
+    source: str
+    status: ReviewStatus
 
 
 PUBLISHED_ECDLP_256: Final[tuple[PublishedEstimate, ...]] = (
@@ -276,34 +287,77 @@ PUBLISHED_ECDLP_256: Final[tuple[PublishedEstimate, ...]] = (
         None,
         "—",
         "Recuento lógico; cotas 9n + 2⌈log₂ n⌉ + 10 qubits y 448n³log₂n + 4090n³ Toffolis",
+        "§5, Tabla 2, fila de 256 bits",
+        "peer_reviewed",
     ),
     PublishedEstimate(
         "litinski2023",
         "Litinski (2023), arXiv:2306.08585",
-        None,
-        5e7,
+        6000,
+        1.09e8,
         6000 * 1152,
         "10 min por clave (38 h en 2D local)",
-        "Arquitectura de volumen activo fotónica: 6000 módulos de 1152 qubits, ciclo de 10 µs, "
-        "umbral del 10 %",
+        "Una instancia: (44k + 65)·10⁶ Toffolis con k = 1; los 5·10⁷ del título son por clave "
+        "amortizados entre k ≥ 11 instancias. Volumen activo fotónico: 6000 módulos de 1152 "
+        "qubits, ciclo de 10 µs, error al 10 % del umbral; 3000 qubits de memoria sobrestimados",
+        "Resumen; fig. 2 y §2 a §2.2 (pp. 2, 10 y 11)",
+        "preprint",
     ),
     PublishedEstimate(
         "babbush2026_low_toffoli",
-        "Babbush et al. (2026), arXiv:2603.28846",
+        "Babbush et al. (2026), arXiv:2603.28846; PRX Quantum 7, 031001",
         1450,
         7e7,
         5e5,
-        "minutos",
-        "Superconductores, error físico 10⁻³, conectividad plana; cotas («menos de»)",
+        "≈ 18 min",
+        "Superconductores, error físico 10⁻³, conectividad plana, ciclo de 1 µs; cotas "
+        "(«menos de»); circuitos no publicados, validados con prueba de conocimiento cero",
+        "Resumen; §II.B y fig. 2 (pp. 7 y 8)",
+        "peer_reviewed",
     ),
     PublishedEstimate(
         "babbush2026_low_qubits",
-        "Babbush et al. (2026), arXiv:2603.28846",
+        "Babbush et al. (2026), arXiv:2603.28846; PRX Quantum 7, 031001",
         1200,
         9e7,
         5e5,
-        "minutos",
+        "≈ 23 min",
         "Igual que la variante anterior, con menos qubits lógicos y más Toffolis",
+        "Resumen; §II.B y fig. 2 (pp. 7 y 8)",
+        "peer_reviewed",
+    ),
+    PublishedEstimate(
+        "cfs2026",
+        "Chevignard, Fouque y Schrottenloher (2026), IACR ePrint 2026/280",
+        1193,
+        22 * 2**38.98,
+        None,
+        "—",
+        "Recuento lógico; 22 ejecuciones independientes de 2^38,98 Toffolis cada una",
+        "Resumen de ePrint (revisión del 2026-06-04)",
+        "peer_reviewed",
+    ),
+    PublishedEstimate(
+        "luo2026",
+        "Luo et al. (2026), arXiv:2607.13816",
+        835,
+        2**30.88,
+        None,
+        "—",
+        "Recuento lógico; medidas a mitad de circuito con corrección clásica",
+        "§1.2, Tabla 2",
+        "preprint",
+    ),
+    PublishedEstimate(
+        "haner2026",
+        "Häner et al. (2026), arXiv:2609.05625",
+        1450,
+        4e7,
+        19397,
+        "≈ 25,7 días",
+        "Iones atrapados («Walking Cat»), circuitos de Schrottenloher; éxito estimado del 63 %",
+        "Resumen",
+        "preprint",
     ),
 )
 
