@@ -19,12 +19,16 @@ Un ``pass`` no certifica entrelazamiento: solo mide poblaciones, no coherencias.
 
 Los circuitos de ``qft_qpe.v1`` (#89) se validan con la probabilidad de una estimación correcta
 de la fase, con el mismo intervalo de Wilson y el mismo umbral de 0.5.
+
+Los de ``ecdlp_toy.v1`` en QPU (#91) se validan frente al azar, no frente a 0.5: la fracción de
+disparos cuyo posprocesado clásico da una solución verificada, contra la que daría una medida
+uniforme. Es el criterio de señal de un algoritmo cuyo ideal ya está cerca del azar.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
@@ -40,9 +44,12 @@ __all__ = [
     "PARITY_CRITERION",
     "PHASE_CRITERION",
     "PHASE_FAMILIES_CRITERION",
+    "SIGNAL_CRITERION",
+    "SIGNAL_FAMILIES_CRITERION",
     "Z_95",
     "HardwareValidation",
     "PhaseCase",
+    "SignalCase",
     "ghz_fidelity_metrics",
     "hellinger_fidelity",
     "total_variation",
@@ -51,6 +58,8 @@ __all__ = [
     "validate_parity",
     "validate_phase_estimate",
     "validate_phase_families",
+    "validate_signal",
+    "validate_signal_families",
     "wilson_interval",
 ]
 
@@ -95,12 +104,28 @@ PHASE_FAMILIES_CRITERION: Final = (
     "inconclusive en otro caso."
 )
 
+SIGNAL_CRITERION: Final = (
+    "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con "
+    "intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / "
+    "2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, "
+    "inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con "
+    "ruido despolarizante total."
+)
 
-def _status(low: float, high: float) -> VerdictStatus:
-    """Veredicto de un intervalo frente al umbral de 0.5."""
-    if low > GHZ_THRESHOLD:
+SIGNAL_FAMILIES_CRITERION: Final = (
+    "Por familia: P(éxito) con los disparos de todos sus circuitos, intervalo de Wilson al 95 %, "
+    "azar u y visibilidad V = (P - u)/(P_ideal - u), con u y P_ideal medias por disparo. El "
+    "veredicto usa solo los circuitos de las familias declaradas de veredicto: pass si todos "
+    "pasan (señal sobre el azar en cada instancia), fail si alguno falla e inconclusive en otro "
+    "caso. Las demás familias miden la caída con la profundidad, sin veredicto."
+)
+
+
+def _status(low: float, high: float, threshold: float = GHZ_THRESHOLD) -> VerdictStatus:
+    """Veredicto de un intervalo frente a un umbral (0.5 por defecto)."""
+    if low > threshold:
         return "pass"
-    if high <= GHZ_THRESHOLD:
+    if high <= threshold:
         return "fail"
     return "inconclusive"
 
@@ -403,4 +428,140 @@ def validate_phase_families(
     )
     return HardwareValidation(
         PHASE_FAMILIES_CRITERION, metrics, Verdict(status, "; ".join(parts), worst)
+    )
+
+
+def _signal_hits(
+    counts: Mapping[str, int], reference: Mapping[str, float], successes: Collection[str]
+) -> tuple[int, int, float, float]:
+    """Disparos, aciertos, probabilidad ideal de acertar y la de una medida uniforme."""
+    _check_widths(counts, reference)
+    width = len(next(iter(reference)))
+    if any(len(outcome) != width for outcome in successes):
+        raise ValueError("resultados aceptados con un ancho distinto del de las cuentas")
+    shots = sum(counts.values())
+    if shots <= 0:
+        raise ValueError("cuentas vacías: no hay disparos que validar")
+    accepted = frozenset(successes)
+    hits = sum(v for k, v in counts.items() if k in accepted)
+    ideal = math.fsum(p for k, p in reference.items() if k in accepted)
+    uniform = len(accepted) / 2**width
+    if ideal <= uniform:
+        raise ValueError(
+            f"P_ideal = {ideal:.4f} no supera el azar u = {uniform:.4f}: no hay señal que medir"
+        )
+    return shots, hits, ideal, uniform
+
+
+def _visibility(p: float, ideal: float, uniform: float) -> float:
+    return (p - uniform) / (ideal - uniform)
+
+
+def validate_signal(
+    counts: Mapping[str, int], reference: Mapping[str, float], *, successes: Collection[str]
+) -> HardwareValidation:
+    """Valida un circuito frente al azar: ``successes`` son las cadenas que la verificación
+    clásica acepta (para ``ecdlp_toy.v1``, las que dan un k̂ con k̂·P = Q).
+
+    Raises:
+        ValueError: anchos incoherentes, cuentas vacías o un ideal que no supera el azar.
+    """
+    shots, hits, ideal, uniform = _signal_hits(counts, reference, successes)
+    p = hits / shots
+    low, high = wilson_interval(hits, shots)
+    tvd = total_variation(counts, reference)
+    metrics = {
+        "shots": float(shots),
+        "p_success": p,
+        "p_success_ci95_low": low,
+        "p_success_ci95_high": high,
+        "p_success_ideal": ideal,
+        "uniform_baseline": uniform,
+        "visibility": _visibility(p, ideal, uniform),
+        "visibility_ci95_low": _visibility(low, ideal, uniform),
+        "visibility_ci95_high": _visibility(high, ideal, uniform),
+        "tvd": tvd,
+        "hellinger_fidelity": hellinger_fidelity(counts, reference),
+    }
+    summary = (
+        f"P(éxito) = {p:.3f}, IC95 [{low:.3f}, {high:.3f}], azar {uniform:.3f}, ideal {ideal:.3f}"
+    )
+    status = _status(low, high, uniform)
+    detail = {"pass": f"{summary}: señal sobre el azar", "fail": f"{summary}: bajo el azar"}.get(
+        status, f"{summary}: indistinguible del azar"
+    )
+    return HardwareValidation(SIGNAL_CRITERION, metrics, Verdict(status, detail, tvd))
+
+
+type SignalCase = tuple[Mapping[str, int], Mapping[str, float], Collection[str]]
+"""Cuentas, referencia y resultados aceptados de un circuito."""
+
+
+def validate_signal_families(
+    families: Sequence[tuple[str, Sequence[SignalCase]]], *, verdict: Collection[str]
+) -> HardwareValidation:
+    """Señal frente al azar por familia, en orden, y veredicto con los circuitos de las
+    familias ``verdict``; las demás solo dan métricas (``<familia>_in_verdict`` = 0).
+
+    Raises:
+        ValueError: no hay familias, alguna está vacía o repetida, ``verdict`` nombra una que no
+            existe o ninguna, o sus cuentas no encajan.
+    """
+    labels = [label for label, _ in families]
+    if not families:
+        raise ValueError("el experimento necesita al menos una familia de circuitos")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"familias repetidas: {labels}")
+    chosen = frozenset(verdict)
+    if not chosen or not chosen <= set(labels):
+        raise ValueError(f"familias de veredicto {sorted(chosen)} fuera de {labels}")
+    metrics: dict[str, float] = {}
+    statuses: list[VerdictStatus] = []
+    parts: list[str] = []
+    worst = 0.0
+    for label, cases in families:
+        if not cases:
+            raise ValueError(f"familia {label} sin circuitos")
+        shots = hits = 0
+        ideal = uniform = 0.0
+        for counts, reference, successes in cases:
+            if label in chosen:
+                validation = validate_signal(counts, reference, successes=successes)
+                statuses.append(validation.verdict.status)
+                worst = max(worst, validation.verdict.max_error or 0.0)
+            case_shots, case_hits, case_ideal, case_uniform = _signal_hits(
+                counts, reference, successes
+            )
+            shots += case_shots
+            hits += case_hits
+            ideal += case_ideal * case_shots
+            uniform += case_uniform * case_shots
+        ideal /= shots
+        uniform /= shots
+        p = hits / shots
+        low, high = wilson_interval(hits, shots)
+        metrics.update(
+            {
+                label + "_p_success": p,
+                label + "_p_success_ci95_low": low,
+                label + "_p_success_ci95_high": high,
+                label + "_p_success_ideal": ideal,
+                label + "_uniform_baseline": uniform,
+                label + "_visibility": _visibility(p, ideal, uniform),
+                label + "_visibility_ci95_low": _visibility(low, ideal, uniform),
+                label + "_visibility_ci95_high": _visibility(high, ideal, uniform),
+                label + "_circuits": float(len(cases)),
+                label + "_in_verdict": float(label in chosen),
+            }
+        )
+        mark = "" if label in chosen else ", sin veredicto"
+        parts.append(
+            f"{label}: P = {p:.3f} (azar {uniform:.3f}, ideal {ideal:.3f}, "
+            f"V = {_visibility(p, ideal, uniform):.2f}{mark})"
+        )
+    status: VerdictStatus = (
+        "fail" if "fail" in statuses else "inconclusive" if "inconclusive" in statuses else "pass"
+    )
+    return HardwareValidation(
+        SIGNAL_FAMILIES_CRITERION, metrics, Verdict(status, "; ".join(parts), worst)
     )

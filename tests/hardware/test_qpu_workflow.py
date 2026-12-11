@@ -297,6 +297,33 @@ def test_check_request_of_qft_qpe(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "qft_qpe es candidato: solo admite 'predict'" in out
 
 
+def test_check_request_of_the_ecdlp_toy_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    code, out = _request("--action", "predict", "--experiment", "ecdlp_toy", "--shots", "4096")
+    assert code == 0
+    assert "10 circuitos, 4096 shots por circuito" in out
+    assert "candidato de 8 qubits, aún no aprobado para enviar (solo predict)" in out
+    submit = ("--action", "submit", "--experiment", "ecdlp_toy", "--confirm", CONFIRMATION)
+    code, out = _request(*submit, "--shots", "4096")
+    assert code == 4
+    assert "ecdlp_toy es candidato: solo admite 'predict'" in out
+    # Aprobado: admite 4096 shots sin mitigación (40 960 ejecuciones) y rechaza M3.
+    approved = dataclasses.replace(PREDICTABLE["ecdlp_toy"], candidate=False)
+    predictable = MappingProxyType({**PREDICTABLE, "ecdlp_toy": approved})
+    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
+    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
+    code, out = _request(*submit, "--shots", "4096")
+    assert code == 0
+    assert "Tiempo de QPU estimado: 16.34 s para 40960 ejecuciones" in out
+    assert "Mitigación de lectura: ninguna (cuentas en bruto)" in out
+    assert "≤ 4096 shots por circuito y ≤ 8 qubits en este experimento" in out
+    code, out = _request(*submit, "--shots", "2048")
+    assert code == 0
+    assert "Tiempo de QPU estimado: 9.17 s para 20480 ejecuciones" in out
+    code, out = _request(*submit, "--shots", "4096", "--mitigation", "m3")
+    assert code == 4
+    assert "ecdlp_toy no admite mitigación de lectura (m3)" in out
+
+
 def _status() -> str:
     out = io.StringIO()
     assert main(["status"], environ={}, stdout=out) == 0
@@ -307,11 +334,11 @@ def test_status_shows_the_approved_stages() -> None:
     out = _status()
     assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity, qft_qpe" in out
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos" not in out
+    assert "candidatos (solo predict): ecdlp_toy\n" in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): {candidate.key}\n" in _status()
+    assert f"candidatos (solo predict): ecdlp_toy, {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:

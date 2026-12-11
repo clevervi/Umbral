@@ -19,6 +19,7 @@ from umbral.research.ecdlp_toy import (
     ecdlp_pollard_rho,
     encode_point,
     ideal_distribution,
+    label_qubits,
     point_addition_operations,
     recover_logarithm,
     simulate_reversible,
@@ -118,6 +119,25 @@ def test_point_addition_is_a_generic_permutation(curve: EllipticCurve, data: st.
         image = simulate_reversible(ops, 1 | value << 1) >> 1
         expected = encode_point(curve, curve.add(valid[value], addend)) if value in valid else value
         assert image == expected
+
+
+@settings(max_examples=30, deadline=None)
+@given(_curves(CIRCUIT_PRIMES), st.data())
+def test_label_addition_is_a_generic_permutation(curve: EllipticCurve, data: st.DataObject) -> None:
+    """Lo mismo con etiquetas compactas (#91), también con b = 0: la etiqueta i es el punto i de
+    points() y las etiquetas ≥ #E quedan fijas."""
+    points = curve.points()
+    addend = _point(data, points)
+    size = label_qubits(curve)
+    assert 2 ** (size - 1) < len(points) <= 2**size
+    ops = point_addition_operations(curve, addend, 0, tuple(range(1, size + 1)), encoding="labels")
+    for value in range(1 << size):
+        assert simulate_reversible(ops, value << 1) == value << 1
+        image = simulate_reversible(ops, 1 | value << 1) >> 1
+        if value < len(points):
+            assert points[image] == curve.add(points[value], addend)
+        else:
+            assert image == value
 
 
 @settings(max_examples=25, deadline=None)

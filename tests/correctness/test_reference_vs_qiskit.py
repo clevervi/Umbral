@@ -28,8 +28,9 @@ def _random_circuit(rng: random.Random) -> Circuit:
     for _ in range(rng.randint(1, 20)):
         name = rng.choice(names)
         spec = GATES[name]
-        # OpenQASM 2 (cargador nativo de Qiskit) solo expresa mcx de hasta 3 qubits y mcz de 2.
-        cap = {"mcx": 3, "mcz": 2}.get(name, n)
+        # OpenQASM 2 (cargador nativo de Qiskit) solo expresa mcx de hasta 5 qubits (c3x y c4x
+        # del qelib1.inc de Qiskit) y mcz de 2.
+        cap = {"mcx": 5, "mcz": 2}.get(name, n)
         k = spec.num_qubits or rng.randint(spec.min_qubits, min(n, cap))
         qubits = tuple(rng.sample(range(n), k))
         params = tuple(rng.uniform(-math.pi, math.pi) for _ in range(spec.num_params))

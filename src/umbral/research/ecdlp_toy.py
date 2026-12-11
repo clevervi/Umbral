@@ -21,7 +21,7 @@ Partes del módulo:
 - **Circuito de Shor**: dos registros de exponente de t qubits y un registro de punto de 2n
   qubits (n = bits de p) que empieza en el infinito. El qubit j del registro a controla la suma
   de 2ʲ·P y el qubit t + j del registro b la de 2ʲ·Q; tras la QFT inversa de cada registro se
-  miden los dos. Son 2t + 2n qubits.
+  miden los dos. Son 2t + 2n qubits, o 2t + ⌈log₂ #E⌉ con etiquetas (abajo).
 
 **Construcción por tabla, no aritmética.** Cada suma controlada R ↦ R + A es la permutación de
 la ley de grupo sobre *todos* los puntos de E(F_p), sintetizada como producto de transposiciones
@@ -33,8 +33,17 @@ medir instancias diminutas; la aritmética escalable (inversión modular reversi
 Naehrig, Svore y Lauter, ASIACRYPT 2017, arXiv:1706.06752) solo se estima con sus fórmulas
 publicadas en :func:`arithmetic_estimate`.
 
-Codificación del registro de punto: el bit i del entero ``x + 2ⁿ·y`` va en el qubit i del
-registro, y el infinito es ``(0, 0)``, que no está en la curva porque se exige b ≠ 0.
+Dos codificaciones del registro de punto (:data:`ENCODINGS`):
+
+- ``coordinates`` (por defecto): el bit i del entero ``x + 2ⁿ·y`` va en el qubit i del
+  registro, y el infinito es ``(0, 0)``, que no está en la curva porque se exige b ≠ 0.
+- ``labels`` (#91): cada punto se codifica por su posición en :meth:`EllipticCurve.points`
+  (el infinito es 0 y los afines siguen ordenados por (x, y)), en ⌈log₂ #E⌉ qubits. Es una
+  etiqueta pública, fijada por las coordenadas y no por k: el orden de los múltiplos k·P en
+  ella no es el de k. Es la **versión mínima ejecutable** en una QPU, no una mejora: la suma
+  sigue siendo una tabla de la ley de grupo sobre todos los puntos, ahora sobre etiquetas, y
+  la tabla ya enumera la curva entera, cosa que resuelve cualquier instancia por fuerza bruta.
+  Solo acorta el circuito: con p = 5 y t = 2 pasa de 10 qubits a 6.
 
 La distribución teórica y el posprocesado son los del logaritmo discreto
 (:func:`umbral.research.dlp.logarithm_distribution` y
@@ -62,6 +71,7 @@ from umbral.research.shor import DEFAULT_CONFIDENCE, SuccessTest, acceptance_reg
 __all__ = [
     "CONSTRUCTION",
     "DEFAULT_CONFIDENCE",
+    "ENCODINGS",
     "EXPERIMENT_ID",
     "MAX_CIRCUIT_PRIME",
     "MAX_EXPONENT_QUBITS",
@@ -74,6 +84,7 @@ __all__ = [
     "EllipticCurve",
     "ExperimentCase",
     "Point",
+    "PointEncoding",
     "ScalingRow",
     "arithmetic_estimate",
     "decode_point",
@@ -83,6 +94,7 @@ __all__ = [
     "ecdlp_pollard_rho",
     "encode_point",
     "ideal_distribution",
+    "label_qubits",
     "load_cases",
     "point_addition_circuit",
     "point_addition_operations",
@@ -93,6 +105,7 @@ __all__ = [
     "simulate_reversible",
     "success_probability",
     "success_test",
+    "successful_outcomes",
     "synthetic_curve",
     "synthetic_instance",
 ]
@@ -111,6 +124,11 @@ MAX_CIRCUIT_PRIME: Final = 61
 """Tope de p (6 bits) para los circuitos: 2t + 2n ≤ 24 qubits con t ≤ 6."""
 
 MAX_EXPONENT_QUBITS: Final = 6
+
+type PointEncoding = Literal["coordinates", "labels"]
+"""Codificación del registro de punto: coordenadas ``x + 2ⁿ·y`` o etiqueta compacta (#91)."""
+
+ENCODINGS: Final[tuple[PointEncoding, ...]] = ("coordinates", "labels")
 
 _PROBABILITY_TOLERANCE: Final = 1e-6
 """Error absoluto admitido por probabilidad al validar una simulación exacta."""
@@ -138,6 +156,14 @@ def _check_seed(seed: object) -> int:
     if not 0 <= s < _SEED_LIMIT:
         raise ValueError(f"semilla fuera de [0, 2**64): {s}")
     return s
+
+
+def _encoding(value: object) -> PointEncoding:
+    if value == "coordinates":
+        return "coordinates"
+    if value == "labels":
+        return "labels"
+    raise ValueError(f"codificación {value!r} no admitida; valores: {', '.join(ENCODINGS)}")
 
 
 # --- Curvas y ley de grupo -----------------------------------------------------------------
@@ -471,12 +497,14 @@ def ecdlp_pollard_rho(
 @dataclass(frozen=True, slots=True)
 class EcdlpInstance:
     """Logaritmo de ``target`` en base ``generator`` sobre ``curve``, con ``exponent_qubits``
-    qubits en cada registro de exponente. ``target`` debe ser un punto afín de ⟨P⟩."""
+    qubits en cada registro de exponente y el registro de punto en la codificación
+    ``encoding``. ``target`` debe ser un punto afín de ⟨P⟩."""
 
     curve: EllipticCurve
     generator: tuple[int, int]
     target: tuple[int, int]
     exponent_qubits: int
+    encoding: PointEncoding = "coordinates"
 
     def __post_init__(self) -> None:
         curve = _curve(self.curve)
@@ -484,7 +512,7 @@ class EcdlpInstance:
             raise ValueError(
                 f"ecdlp_toy.v1 admite p ≤ {MAX_CIRCUIT_PRIME} en circuitos; recibido {curve.prime}"
             )
-        if curve.b == 0:
+        if _encoding(self.encoding) == "coordinates" and curve.b == 0:
             raise ValueError("se exige b ≠ 0: (0, 0) codifica el punto del infinito")
         for name, value in (("generator", self.generator), ("target", self.target)):
             point = _affine(name, value)
@@ -503,8 +531,13 @@ class EcdlpInstance:
         return self.curve.field_bits
 
     @property
+    def register_qubits(self) -> int:
+        """Qubits del registro de punto: 2n con coordenadas, ⌈log₂ #E⌉ con etiquetas."""
+        return _register_size(self.curve, self.encoding)
+
+    @property
     def num_qubits(self) -> int:
-        return 2 * self.exponent_qubits + 2 * self.field_bits
+        return 2 * self.exponent_qubits + self.register_qubits
 
     @property
     def order(self) -> int:
@@ -527,14 +560,18 @@ class EcdlpInstance:
 
     @property
     def point_register(self) -> tuple[int, ...]:
-        """Qubits del registro de punto: x en los n primeros, y en los n siguientes."""
-        t = self.exponent_qubits
-        return tuple(range(2 * t, 2 * t + 2 * self.field_bits))
+        """Qubits del registro de punto, tras los dos de exponente. Con coordenadas, x en los n
+        primeros e y en los n siguientes; con etiquetas, el bit i de la etiqueta en el i-ésimo."""
+        start = 2 * self.exponent_qubits
+        return tuple(range(start, start + self.register_qubits))
 
     @property
     def name(self) -> str:
         c, (gx, gy), (qx, qy) = self.curve, self.generator, self.target
-        return f"ecdlp_p{c.prime}_a{c.a}_b{c.b}_P{gx}_{gy}_Q{qx}_{qy}_t{self.exponent_qubits}"
+        suffix = "_labels" if self.encoding == "labels" else ""
+        return (
+            f"ecdlp_p{c.prime}_a{c.a}_b{c.b}_P{gx}_{gy}_Q{qx}_{qy}_t{self.exponent_qubits}{suffix}"
+        )
 
     def to_params(self) -> dict[str, JSONValue]:
         return {
@@ -546,16 +583,19 @@ class EcdlpInstance:
             "qx": self.target[0],
             "qy": self.target[1],
             "exponent_qubits": self.exponent_qubits,
+            "encoding": self.encoding,
         }
 
     @classmethod
     def from_params(cls, params: Params) -> EcdlpInstance:
+        """Instancia desde sus parámetros; sin ``encoding``, con coordenadas."""
         values = {key: _int_param(params, key) for key in _PARAM_KEYS}
         return cls(
             EllipticCurve(values["p"], values["a"], values["b"]),
             (values["gx"], values["gy"]),
             (values["qx"], values["qy"]),
             values["exponent_qubits"],
+            _encoding(params.get("encoding", "coordinates")),
         )
 
 
@@ -570,10 +610,14 @@ def _int_param(params: Params, key: str) -> int:
 
 
 def synthetic_instance(
-    curve: EllipticCurve, generator: tuple[int, int], exponent_qubits: int, seed: int
+    curve: EllipticCurve,
+    generator: tuple[int, int],
+    exponent_qubits: int,
+    seed: int,
+    encoding: PointEncoding = "coordinates",
 ) -> EcdlpInstance:
     """Instancia sintética: k en [1, r) derivado de ``seed`` con BLAKE2b y Q = k·P. El circuito
-    solo recibe la curva, P y Q, nunca k."""
+    solo recibe la curva, P y Q, nunca k. La semilla no depende de t ni de la codificación."""
     s = _check_seed(seed)
     order = _curve(curve).point_order(generator)
     if order < 2:  # pragma: no cover - solo el infinito tiene orden 1
@@ -583,26 +627,51 @@ def synthetic_instance(
     target = curve.multiply(k, generator)
     if target is None:  # pragma: no cover - 1 ≤ k < r
         raise RuntimeError("k·P no puede ser el infinito con 1 ≤ k < r")
-    return EcdlpInstance(curve, generator, target, exponent_qubits)
+    return EcdlpInstance(curve, generator, target, exponent_qubits, encoding)
 
 
 # --- Codificación y suma de puntos reversible ----------------------------------------------
 
 
-def encode_point(curve: EllipticCurve, point: Point) -> int:
-    """Entero x + 2ⁿ·y del registro de punto; el infinito es 0, porque (0, 0) no está en la
-    curva cuando b ≠ 0."""
+def label_qubits(curve: EllipticCurve) -> int:
+    """Qubits de una etiqueta compacta: ⌈log₂ #E⌉ (al menos 1)."""
+    return max(1, (_curve(curve).cardinality() - 1).bit_length())
+
+
+def _register_size(curve: EllipticCurve, encoding: PointEncoding) -> int:
+    return label_qubits(curve) if _encoding(encoding) == "labels" else 2 * curve.field_bits
+
+
+def _labels(curve: EllipticCurve) -> dict[Point, int]:
+    return {point: i for i, point in enumerate(curve.points())}
+
+
+def encode_point(
+    curve: EllipticCurve, point: Point, *, encoding: PointEncoding = "coordinates"
+) -> int:
+    """Entero del registro de punto. Con coordenadas, x + 2ⁿ·y y el infinito en 0, porque
+    (0, 0) no está en la curva cuando b ≠ 0; con etiquetas, la posición del punto en
+    :meth:`EllipticCurve.points` (el infinito es 0)."""
+    _require_point(curve, point)
+    if _encoding(encoding) == "labels":
+        return _labels(curve)[point]
     if curve.b == 0:
         raise ValueError("se exige b ≠ 0: (0, 0) codifica el punto del infinito")
-    _require_point(curve, point)
     if point is None:
         return 0
     return point[0] | point[1] << curve.field_bits
 
 
-def decode_point(curve: EllipticCurve, value: int) -> Point:
+def decode_point(
+    curve: EllipticCurve, value: int, *, encoding: PointEncoding = "coordinates"
+) -> Point:
     """Inverso de :func:`encode_point`; ``ValueError`` si el entero no codifica un punto."""
     v = _int("value", value)
+    if _encoding(encoding) == "labels":
+        points = curve.points()
+        if not 0 <= v < len(points):
+            raise ValueError(f"{v} no es la etiqueta de un punto de {curve.name}")
+        return points[v]
     if v == 0:
         return None
     n = curve.field_bits
@@ -646,13 +715,17 @@ def _cancel_adjacent(ops: Iterable[Operation]) -> list[Operation]:
 
 
 def _addition_cycles(
-    curve: EllipticCurve, points: Sequence[Point], addend: Point
+    curve: EllipticCurve, points: Sequence[Point], addend: Point, encoding: PointEncoding
 ) -> list[list[int]]:
     """Ciclos de la permutación R ↦ R + A sobre las codificaciones de ``points``."""
-    image = {
-        encode_point(curve, point): encode_point(curve, _add_points(curve, point, addend))
-        for point in points
-    }
+    if encoding == "labels":
+        labels = _labels(curve)
+        image = {labels[point]: labels[_add_points(curve, point, addend)] for point in points}
+    else:
+        image = {
+            encode_point(curve, point): encode_point(curve, _add_points(curve, point, addend))
+            for point in points
+        }
     cycles: list[list[int]] = []
     seen: set[int] = set()
     for start in sorted(image):
@@ -669,15 +742,17 @@ def _addition_cycles(
     return cycles
 
 
-def _addition_operations(
+def _addition_operations(  # noqa: PLR0913 - la tabla, el control y el registro
     curve: EllipticCurve,
     points: Sequence[Point],
     addend: Point,
     control: int,
     register: Sequence[int],
+    *,
+    encoding: PointEncoding,
 ) -> list[Operation]:
     ops: list[Operation] = []
-    for cycle in _addition_cycles(curve, points, addend):
+    for cycle in _addition_cycles(curve, points, addend, encoding):
         # (c0 c1 … c_{L-1}) = transposiciones (c_{L-2} c_{L-1}), …, (c0 c1) en ese orden.
         for i in range(len(cycle) - 2, -1, -1):
             ops += _transposition(cycle[i], cycle[i + 1], control, register)
@@ -685,36 +760,50 @@ def _addition_operations(
 
 
 def point_addition_operations(
-    curve: EllipticCurve, addend: Point, control: int, register: Sequence[int]
+    curve: EllipticCurve,
+    addend: Point,
+    control: int,
+    register: Sequence[int],
+    *,
+    encoding: PointEncoding = "coordinates",
 ) -> list[Operation]:
     """Suma controlada |c⟩|R⟩ → |c⟩|R + c·A⟩ para todo punto R de la curva, sintetizada desde
     la tabla de la ley de grupo; las codificaciones que no son puntos quedan fijas. ``register``
-    son los 2n qubits del registro de punto (bit i de la codificación en ``register[i]``)."""
-    n = curve.field_bits
-    if len(register) != 2 * n or len(set(register)) != 2 * n or control in register:
-        raise ValueError(f"el registro de punto necesita {2 * n} qubits distintos del control")
+    son los qubits del registro de punto (bit i de la codificación en ``register[i]``): 2n con
+    coordenadas, ⌈log₂ #E⌉ con etiquetas."""
+    size = _register_size(curve, encoding)
+    if len(register) != size or len(set(register)) != size or control in register:
+        raise ValueError(f"el registro de punto necesita {size} qubits distintos del control")
+    if encoding == "coordinates" and curve.b == 0:
+        raise ValueError("se exige b ≠ 0: (0, 0) codifica el punto del infinito")
     _require_point(curve, addend)
-    return _addition_operations(curve, curve.points(), addend, control, register)
+    return _addition_operations(curve, curve.points(), addend, control, register, encoding=encoding)
 
 
 def point_addition_circuit(
-    curve: EllipticCurve, addend: Point, point: Point, *, control: bool = True
+    curve: EllipticCurve,
+    addend: Point,
+    point: Point,
+    *,
+    control: bool = True,
+    encoding: PointEncoding = "coordinates",
 ) -> Circuit:
     """Suma controlada de A aplicada al estado base |c⟩|R⟩, sin registros de exponente: qubit 0
-    de control y registro de punto en ``1 … 2n``. Sirve para comprobar sobre estados base que la
-    suma vale para cualquier R."""
+    de control y registro de punto a continuación. Sirve para comprobar sobre estados base que
+    la suma vale para cualquier R."""
     if curve.prime > MAX_CIRCUIT_PRIME:
         raise ValueError(f"los circuitos admiten p ≤ {MAX_CIRCUIT_PRIME}; recibido {curve.prime}")
-    value = encode_point(curve, point)
-    n = curve.field_bits
-    register = tuple(range(1, 2 * n + 1))
-    builder = CircuitBuilder(2 * n + 1, name=f"ecadd_{curve.name}")
+    value = encode_point(curve, point, encoding=encoding)
+    size = _register_size(curve, encoding)
+    register = tuple(range(1, size + 1))
+    suffix = "_labels" if encoding == "labels" else ""
+    builder = CircuitBuilder(size + 1, name=f"ecadd_{curve.name}{suffix}")
     if control:
         builder.x(0)
     for i, qubit in enumerate(register):
         if value >> i & 1:
             builder.x(qubit)
-    for op in point_addition_operations(curve, addend, 0, register):
+    for op in point_addition_operations(curve, addend, 0, register, encoding=encoding):
         builder.gate(op.gate, *op.qubits, params=op.params)
     return builder.build()
 
@@ -753,7 +842,9 @@ def _shor_operations(instance: EcdlpInstance) -> list[Operation]:
     ):
         addend: Point = base
         for control in exponent:
-            ops += _addition_operations(curve, points, addend, control, register)
+            ops += _addition_operations(
+                curve, points, addend, control, register, encoding=instance.encoding
+            )
             addend = _add_points(curve, addend, addend)
     return _cancel_adjacent(ops)
 
@@ -817,6 +908,19 @@ def success_probability(instance: EcdlpInstance) -> float:
     )
 
 
+def successful_outcomes(instance: EcdlpInstance) -> frozenset[str]:
+    """Cadenas (c, d) de 2t bits cuyo posprocesado da un k̂ con k̂·P = Q: la verificación
+    clásica de cada disparo, sin usar k. Una medida uniforme acierta con probabilidad
+    ``len(successful_outcomes(instance)) / 4^t``."""
+    t, order = instance.exponent_qubits, instance.order
+    outcomes = (format(value, f"0{2 * t}b") for value in range(1 << 2 * t))
+    return frozenset(
+        outcome
+        for outcome in outcomes
+        if _recover(instance, *_split(outcome, t), order) is not None
+    )
+
+
 def success_test(
     instance: EcdlpInstance,
     counts: Mapping[str, int],
@@ -863,6 +967,7 @@ class EcdlpResources:
     """Recuento real del circuito construido por tabla (clase ``simulated``, no una fórmula)."""
 
     construction: Literal["table"]
+    encoding: PointEncoding
     num_qubits: int
     exponent_qubits: int
     point_qubits: int
@@ -883,6 +988,7 @@ class EcdlpResources:
     def to_dict(self) -> dict[str, JSONValue]:
         return {
             "construction": self.construction,
+            "encoding": self.encoding,
             "num_qubits": self.num_qubits,
             "exponent_qubits": self.exponent_qubits,
             "point_qubits": self.point_qubits,
@@ -902,9 +1008,10 @@ def resources(instance: EcdlpInstance, circuit: Circuit | None = None) -> EcdlpR
     mcx = [op for op in built.operations if op.gate == "mcx"]
     return EcdlpResources(
         construction=CONSTRUCTION,
+        encoding=instance.encoding,
         num_qubits=built.num_qubits,
         exponent_qubits=2 * instance.exponent_qubits,
-        point_qubits=2 * instance.field_bits,
+        point_qubits=instance.register_qubits,
         depth=built.depth(),
         gate_counts=built.count_ops(),
         toffoli_equivalent=sum(_toffoli_equivalent(op) for op in built.operations),
@@ -1099,8 +1206,8 @@ def load_cases(text: str) -> tuple[ExperimentCase, ...]:
 
     Formato: una tabla ``[experiment]`` con ``id = "ecdlp_toy.v1"`` y tablas ``[[case]]`` con
     ``p``, ``a``, ``b``, ``gx``, ``gy``, ``seed``, ``exponent_qubits``, ``shots`` y, opcionalmente,
-    ``engines`` (por defecto ``["reference"]``). Q se deriva de la semilla con
-    :func:`synthetic_instance`.
+    ``engines`` (por defecto ``["reference"]``) y ``encoding`` (por defecto ``"coordinates"``).
+    Q se deriva de la semilla con :func:`synthetic_instance`.
     """
     data: dict[str, object] = tomllib.loads(text)
     experiment = data.get("experiment")
@@ -1117,7 +1224,7 @@ def load_cases(text: str) -> tuple[ExperimentCase, ...]:
         if not isinstance(item, dict):
             raise ValueError(f"case[{i}] no es una tabla")
         raw = cast("dict[str, JSONValue]", item)
-        unknown = set(raw) - {*_CASE_KEYS, "engines"}
+        unknown = set(raw) - {*_CASE_KEYS, "engines", "encoding"}
         if unknown:
             raise ValueError(f"case[{i}]: claves desconocidas {sorted(unknown)}")
         values: dict[str, int] = {}
@@ -1129,8 +1236,16 @@ def load_cases(text: str) -> tuple[ExperimentCase, ...]:
         if values["shots"] < 1:
             raise ValueError(f"case[{i}]: shots debe ser un entero ≥ 1")
         curve = EllipticCurve(values["p"], values["a"], values["b"])
+        try:
+            encoding = _encoding(raw.get("encoding", "coordinates"))
+        except ValueError as exc:
+            raise ValueError(f"case[{i}]: {exc}") from None
         instance = synthetic_instance(
-            curve, (values["gx"], values["gy"]), values["exponent_qubits"], values["seed"]
+            curve,
+            (values["gx"], values["gy"]),
+            values["exponent_qubits"],
+            values["seed"],
+            encoding,
         )
         engines = raw.get("engines", ["reference"])
         names = cast("list[object]", engines) if isinstance(engines, list) else []
@@ -1179,7 +1294,7 @@ class EcdlpToyExperiment:
             "properties": {
                 "p": {"type": "integer", "minimum": 5, "maximum": MAX_CIRCUIT_PRIME},
                 "a": coordinate,
-                "b": {"type": "integer", "minimum": 1, "maximum": MAX_CIRCUIT_PRIME - 1},
+                "b": coordinate,
                 "gx": coordinate,
                 "gy": coordinate,
                 "qx": coordinate,
@@ -1189,6 +1304,7 @@ class EcdlpToyExperiment:
                     "minimum": 1,
                     "maximum": MAX_EXPONENT_QUBITS,
                 },
+                "encoding": {"type": "string", "enum": list(ENCODINGS)},
             },
         }
 

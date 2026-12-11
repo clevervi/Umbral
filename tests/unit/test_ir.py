@@ -189,11 +189,20 @@ def test_qasm3_round_trip_is_exact(build: object) -> None:
 
 
 def test_qasm2_cannot_express_large_mcx() -> None:
-    c = CircuitBuilder(4).mcx([0, 1, 2], 3).build()
+    c = CircuitBuilder(6).mcx([0, 1, 2, 3, 4], 5).build()
     with pytest.raises(QasmError, match="OpenQASM 3"):
         to_qasm2(c)
     small = CircuitBuilder(3).mcx([0, 1], 2).build()
     assert "ccx q[0], q[1], q[2];" in to_qasm2(small)
+
+
+def test_qasm2_writes_three_and_four_controls_as_qiskit_c3x_and_c4x() -> None:
+    """El adaptador de IBM transpila desde OpenQASM 2 (#91): c3x y c4x del qelib1.inc de Qiskit."""
+    c = CircuitBuilder(5).mcx([0, 1, 2], 3).mcx([4, 3, 2, 1], 0).build()
+    text = to_qasm2(c)
+    assert "c3x q[0], q[1], q[2], q[3];" in text
+    assert "c4x q[4], q[3], q[2], q[1], q[0];" in text
+    assert from_qasm(text, name=c.name) == c
 
 
 def test_qasm_reads_pi_expressions_comments_and_barriers() -> None:

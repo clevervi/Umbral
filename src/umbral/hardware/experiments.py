@@ -14,13 +14,13 @@ etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATE
 experimentos que aún no se pueden enviar, porque su etapa no está aprobada o porque se marcan
 como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
 hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
-(#104) con la del run 48702537154 y ``qft_qpe`` (#89) con la del run 48723892632. Hoy no hay
-ninguno.
+(#104) con la del run 48702537154 y ``qft_qpe`` (#89) con la del run 48723892632. Hoy lo es
+``ecdlp_toy`` (#91).
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
 usa siempre las cuentas en bruto. Un experimento puede rechazarla (``readout_mitigation=False``):
-``qft_qpe`` (#89) mide la degradación sin mitigar, como pide su issue.
+``qft_qpe`` (#89) y ``ecdlp_toy`` (#91) miden la degradación sin mitigar, como piden sus issues.
 """
 
 from __future__ import annotations
@@ -48,12 +48,22 @@ from umbral.hardware.limits import (
 from umbral.hardware.validation import (
     HardwareValidation,
     PhaseCase,
+    SignalCase,
     ghz_fidelity_metrics,
     validate_ghz,
     validate_ghz_fidelity,
     validate_parity,
     validate_phase_estimate,
     validate_phase_families,
+    validate_signal,
+    validate_signal_families,
+)
+from umbral.research.ecdlp_toy import EXPERIMENT_ID as ECDLP_ID
+from umbral.research.ecdlp_toy import (
+    EcdlpInstance,
+    EllipticCurve,
+    ecdlp_circuit,
+    successful_outcomes,
 )
 from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
 from umbral.research.entanglement import ghz_circuit
@@ -383,6 +393,93 @@ def _qft_qpe(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _EcdlpFamily:
+    """Familia de ``ecdlp_toy``: una curva, un generador P y t, con Q = k·P para cada k de
+    ``logarithms``; ``verdict`` si entra en el veredicto del experimento."""
+
+    label: str
+    curve: tuple[int, int, int]
+    generator: tuple[int, int]
+    exponent_qubits: int
+    logarithms: tuple[int, ...]
+    verdict: bool
+
+    def instances(self) -> tuple[EcdlpInstance, ...]:
+        """Una instancia por k, con etiquetas compactas. El circuito solo recibe P y Q."""
+        curve = EllipticCurve(*self.curve)
+        found: list[EcdlpInstance] = []
+        for k in self.logarithms:
+            target = curve.multiply(k, self.generator)
+            if target is None:
+                raise ValueError(f"{self.label}: k = {k} da el punto del infinito")
+            found.append(
+                EcdlpInstance(curve, self.generator, target, self.exponent_qubits, "labels")
+            )
+        return tuple(found)
+
+
+def _ecdlp_params(families: Sequence[_EcdlpFamily]) -> dict[str, JSONValue]:
+    """Parámetros públicos del lote, con la solución de cada instancia verificada por fuerza
+    bruta y paso de bebé, paso de gigante (:attr:`EcdlpInstance.logarithm`)."""
+    instances: list[JSONValue] = []
+    for family in families:
+        for instance in family.instances():
+            instances.append(
+                {
+                    **instance.to_params(),
+                    "family": family.label,
+                    "order": instance.order,
+                    "logarithm": instance.logarithm,
+                }
+            )
+    return {
+        "encoding": "labels",
+        "families": [family.label for family in families],
+        "verdict_families": [family.label for family in families if family.verdict],
+        "instances": instances,
+    }
+
+
+def _ecdlp(key: str, families: Sequence[_EcdlpFamily], description: str) -> HardwareExperiment:
+    instances = [(family.label, family.instances()) for family in families]
+    batch = tuple(
+        BatchCircuit(
+            build=partial(ecdlp_circuit, instance),
+            validator=partial(validate_signal, successes=successful_outcomes(instance)),
+        )
+        for _, group in instances
+        for instance in group
+    )
+    accepted = [successful_outcomes(instance) for _, group in instances for instance in group]
+    verdict = [family.label for family in families if family.verdict]
+
+    def analyzer(
+        counts: Sequence[Mapping[str, int]], references: Sequence[Mapping[str, float]]
+    ) -> HardwareValidation:
+        if len(counts) != len(accepted):
+            raise ValueError(f"{len(counts)} resultados para un lote de {len(accepted)} circuitos")
+        cases: list[SignalCase] = list(zip(counts, references, accepted, strict=True))
+        groups: list[tuple[str, Sequence[SignalCase]]] = []
+        start = 0
+        for label, group in instances:
+            groups.append((label, cases[start : start + len(group)]))
+            start += len(group)
+        return validate_signal_families(groups, verdict=verdict)
+
+    return HardwareExperiment(
+        key=key,
+        experiment_id=ECDLP_ID,
+        params=_ecdlp_params(families),
+        description=description,
+        batch=batch,
+        analyzer=analyzer,
+        max_qubits=QUBIT_STAGES[1],
+        candidate=True,
+        readout_mitigation=False,
+    )
+
+
 def _registry(
     *, approved: bool, **experiments: HardwareExperiment
 ) -> Mapping[str, HardwareExperiment]:
@@ -412,6 +509,18 @@ _QPE_PHASES: Final[Mapping[int, tuple[Fraction, ...]]] = MappingProxyType(
 )
 """Fases de la QPE por qubits de conteo t: dos exactas, 1/2 ± 1/2^t (numerador impar, así
 ninguna puerta controlada es la identidad), y dos que no lo son, 1/3 y 2/3."""
+_ECDLP_FAMILIES: Final = (
+    _EcdlpFamily("r2_t1", (5, 1, 2), (4, 0), 1, (1,), verdict=False),
+    _EcdlpFamily("r3_t2", (5, 4, 2), (3, 1), 2, (1, 2), verdict=True),
+    _EcdlpFamily("r4_t2", (5, 1, 2), (1, 2), 2, (1, 2, 3), verdict=True),
+    _EcdlpFamily("r5_t2", (5, 3, 2), (1, 1), 2, (1, 2, 3, 4), verdict=False),
+)
+"""Familias de ``ecdlp_toy`` (#91), de menos a más profundas, todas con etiquetas compactas, t = 2
+(t = 1 con r = 2) y todos los k no nulos de cada ⟨P⟩. El veredicto lo dan las instancias mínimas
+no triviales, r = 3 y 4 (6 qubits); r = 2 (Q = P, 4 qubits) es el ancla corta de la curva de
+degradación y r = 5 (7 qubits, el más ancho, que fija el layout compartido) la mide a unas cinco
+veces más ``cz``. Los registros de exponente y el de punto ocupan las mismas posiciones en todos
+los circuitos de t = 2, así que el prefijo del layout de r = 5 les sirve sin apenas SWAP."""
 
 EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
     approved=True,
@@ -444,9 +553,17 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=False,
+    ecdlp_toy=_ecdlp(
+        "ecdlp_toy",
+        _ECDLP_FAMILIES,
+        "ECDLP de juguete con etiquetas compactas, r = 2, 3, 4 y 5 en p = 5, todos los k "
+        "(10 circuitos de 4 a 7 qubits, sin mitigación)",
+    ),
+)
 """Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104) hasta que un
-PR publique su predicción y los apruebe. Hoy ninguno."""
+PR publique su predicción y los apruebe. Hoy ``ecdlp_toy`` (#91), en la etapa de 8 qubits."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}

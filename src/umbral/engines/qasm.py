@@ -24,6 +24,9 @@ class QasmError(ValueError):
 
 # Nombre IR -> nombre en qelib1.inc (OpenQASM 2.0).
 _QASM2_NAMES = {"p": "u1", "cp": "cu1", "u": "u3"}
+# mcx por número de qubits en OpenQASM 2.0: c3x y c4x son del qelib1.inc de Qiskit
+# (``qasm2.LEGACY_CUSTOM_INSTRUCTIONS``), no del de Cross et al. (2017).
+_QASM2_MCX = {2: "cx", 3: "ccx", 4: "c3x", 5: "c4x"}
 # Nombre IR -> nombre en stdgates.inc (OpenQASM 3); "u" es la puerta U nativa.
 _QASM3_NAMES = {"u": "U"}
 _RZZ3 = "gate rzz(theta) a, b { cx a, b; rz(theta) b; cx a, b; }"
@@ -42,7 +45,9 @@ def _qargs(qubits: tuple[int, ...]) -> str:
 
 
 def to_qasm2(circuit: Circuit) -> str:
-    """OpenQASM 2.0 con ``qelib1.inc``. ``mcx``/``mcz`` solo si caben en ``cx``/``ccx``/``cz``."""
+    """OpenQASM 2.0 con ``qelib1.inc``. ``mcx`` solo hasta 4 controles (``cx``, ``ccx`` y
+    ``c3x``/``c4x`` del qelib1.inc de Qiskit, que lee ``qasm2.LEGACY_CUSTOM_INSTRUCTIONS``) y
+    ``mcz`` solo como ``cz``."""
     lines = ["OPENQASM 2.0;", 'include "qelib1.inc";', f"qreg q[{circuit.num_qubits}];"]
     if circuit.num_clbits:
         lines.append(f"creg c[{circuit.num_clbits}];")
@@ -55,7 +60,7 @@ def to_qasm2(circuit: Circuit) -> str:
             name = ins.gate
             n = len(ins.qubits)
             if name == "mcx":
-                name = {2: "cx", 3: "ccx"}.get(n, "")
+                name = _QASM2_MCX.get(n, "")
             elif name == "mcz":
                 name = "cz" if n == 2 else ""
             if not name:
@@ -124,6 +129,8 @@ _FROM_QASM = {
     "U": "u",
     "cphase": "cp",
     "phase": "p",
+    "c3x": "mcx",
+    "c4x": "mcx",
 }
 _DECL2 = re.compile(r"^(qreg|creg)\s+(\w+)\s*\[\s*(\d+)\s*\]$")
 _DECL3 = re.compile(r"^(qubit|bit)\s*\[\s*(\d+)\s*\]\s+(\w+)$")

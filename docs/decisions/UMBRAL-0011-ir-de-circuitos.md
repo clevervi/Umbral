@@ -18,7 +18,7 @@ Opción 3, en [`umbral.engines.ir`](../../src/umbral/engines/ir.py):
 - `Circuit` (inmutable, satisface el Protocol `Circuit` del Core) con instrucciones `Operation`, `Measure` y `Reset`; `CircuitBuilder` para construirlos.
 - Conjunto de puertas: `id x y z h s sdg sx t tdg rx ry rz p u` (1 qubit), `cx cy cz swap cp rzz` (2), `ccx cswap` (3) y `mcx mcz` (n). Cubre GHZ, QFT/QPE, Shor pequeño, Grover, aritmética reversible y códigos de repetición/superficie. Cada puerta indica si es de Clifford.
 - Convenciones: controles primero y objetivo al final; matrices big-endian (qubit 0 = bit más significativo); `U(θ, φ, λ)` y `P(λ)` como en OpenQASM 3.
-- [`umbral.engines.qasm`](../../src/umbral/engines/qasm.py): `to_qasm2` (qelib1: `p→u1`, `cp→cu1`, `u→u3`; `mcx`/`mcz` solo hasta `ccx`/`cz`), `to_qasm3` (stdgates, `ctrl(k) @ x|z`, `rzz` definido en el propio programa) y `from_qasm` para el mismo subconjunto. Ángulos con `repr` de float: la ida y vuelta es exacta.
+- [`umbral.engines.qasm`](../../src/umbral/engines/qasm.py): `to_qasm2` (qelib1: `p→u1`, `cp→cu1`, `u→u3`; `mcx` hasta 4 controles, con `c3x` y `c4x` del qelib1.inc de Qiskit desde [#91](https://github.com/clevervi/Umbral/issues/91), y `mcz` solo como `cz`), `to_qasm3` (stdgates, `ctrl(k) @ x|z`, `rzz` definido en el propio programa) y `from_qasm` para el mismo subconjunto. Ángulos con `repr` de float: la ida y vuelta es exacta.
 - [`umbral.engines.unitary`](../../src/umbral/engines/unitary.py): matrices de puertas y unitario de referencia con NumPy (hasta 12 qubits), oráculo para tests y base del motor de referencia ([#30](https://github.com/clevervi/Umbral/issues/30)). NumPy pasa a ser dependencia del paquete, nunca de `umbral.core`.
 
 ## Justificación
