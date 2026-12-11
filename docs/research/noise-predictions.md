@@ -1,21 +1,22 @@
 # Predicciones con ruido
 
-Issue: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), M10. Estado: **2 predicciones publicadas** (2026-12-10). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU.
+Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18) y [#104](https://github.com/clevervi/Umbral/issues/104), M10. Estado: **3 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo.
 
 Una predicción con ruido (`umbral qpu predict`, `action = predict` en [`qpu.yml`](../../.github/workflows/qpu.yml)) pasa la misma barrera económica que un envío, compila el experimento como lo haría `submit`, lee la calibración que el backend publica en ese momento y simula el circuito transpilado con Qiskit Aer (matriz densidad). No envía ningún job ni gasta cuota. Todo lo que produce es clase `simulated` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): sirve para decidir si un experimento dará señal antes de gastar cuota, nunca como resultado de hardware. Cómo lanzarla: [activación de QPU](../operations/qpu-activation.md#predecir-con-ruido-antes-de-enviar).
 
-Cada etapa de qubits por encima de 5 (`QUBIT_STAGES` en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py)) se aprueba en su propio PR con la predicción del experimento que la usa. El registro `noise_prediction` se guarda en [`noise-predictions/`](noise-predictions/) porque los artefactos de Actions caducan a los 30 días.
+Cada etapa de qubits por encima de 5 (`QUBIT_STAGES` en [`umbral.hardware.limits`](../../src/umbral/hardware/limits.py)) se aprueba en su propio PR con la predicción del experimento que la usa. Un experimento nuevo en una etapa ya aprobada entra como candidato y se aprueba igual. El registro `noise_prediction` se guarda en [`noise-predictions/`](noise-predictions/) porque los artefactos de Actions caducan a los 30 días.
 
-[`tests/hardware/test_published_predictions.py`](../../tests/hardware/test_published_predictions.py) comprueba en CI que cada registro publicado es válido y canónico, que no contiene el CRN de la instancia, que es `simulated` sobre un backend físico del plan Open, que la referencia ideal, las cuentas esperadas y el veredicto de cada circuito se recalculan igual, que este documento lo cita y que cada etapa aprobada por encima de 5, y cada experimento que la usa, tiene una predicción publicada en la que pasan todos sus circuitos. En el job de hardware del CI, que instala Aer, también reproduce cada distribución predicha desde la calibración y el QASM transpilado guardados.
+[`tests/hardware/test_published_predictions.py`](../../tests/hardware/test_published_predictions.py) comprueba en CI que cada registro publicado es válido y canónico, que no contiene el CRN de la instancia, que es `simulated` sobre un backend físico del plan Open, que la referencia ideal, las cuentas esperadas y el veredicto de cada circuito se recalculan igual, que este documento lo cita y que cada etapa aprobada por encima de 5, y cada experimento que la usa, tiene una predicción publicada que pasa: el veredicto de conjunto si el experimento lo tiene (`ghz_parity`) y, si no, el de todos sus circuitos. En el job de hardware del CI, que instala Aer, también reproduce cada distribución predicha desde la calibración y el QASM transpilado guardados.
 
 ## Registro de predicciones
 
-| Fecha (UTC) | Run | Experimento | Backend y calibración | Etapa | Shots | P(ideal) predicha [IC 95 %] | Evidencia | Registro |
+| Fecha (UTC) | Run | Experimento | Backend y calibración | Etapa | Shots | Cifra predicha [IC 95 %] | Evidencia | Registro |
 |---|---|---|---|---|---:|---|---|---|
-| 2026-12-10 21:13 | [48648764998](https://github.com/clevervi/Umbral/actions/runs/48648764998) | `ghz8` (`ghz.v1`, n = 8) | `ibm_marrakesh`, calibración del 2026-12-10 18:20:11 | 8 (candidato al predecir) | 4096 | 0,874 [0,863, 0,884] | `simulated` | [JSON](noise-predictions/noise-prediction-01a261ce-4956-7187-9e2a-772751945fe6.json) |
-| 2026-12-10 21:15 | [48648883698](https://github.com/clevervi/Umbral/actions/runs/48648883698) | `ghz_sizes` (`ghz.v1`, n = 2, 3 y 5) | `ibm_marrakesh`, calibración del 2026-12-10 18:20:11 | 5 (aprobada) | 4096 por circuito | 0,967 / 0,960 / 0,916 | `simulated` | [JSON](noise-predictions/noise-prediction-01a261cf-a95d-72c2-bfab-afa3c2f56ab8.json) |
+| 2026-12-10 21:13 | [48648764998](https://github.com/clevervi/Umbral/actions/runs/48648764998) | `ghz8` (`ghz.v1`, n = 8) | `ibm_marrakesh`, calibración del 2026-12-10 18:20:11 | 8 (candidato al predecir) | 4096 | P(ideal) 0,874 [0,863, 0,884] | `simulated` | [JSON](noise-predictions/noise-prediction-01a261ce-4956-7187-9e2a-772751945fe6.json) |
+| 2026-12-10 21:15 | [48648883698](https://github.com/clevervi/Umbral/actions/runs/48648883698) | `ghz_sizes` (`ghz.v1`, n = 2, 3 y 5) | `ibm_marrakesh`, calibración del 2026-12-10 18:20:11 | 5 (aprobada) | 4096 por circuito | P(ideal) 0,967 / 0,960 / 0,916 | `simulated` | [JSON](noise-predictions/noise-prediction-01a261cf-a95d-72c2-bfab-afa3c2f56ab8.json) |
+| 2026-12-11 03:01 | [48702537154](https://github.com/clevervi/Umbral/actions/runs/48702537154) | `ghz_parity` (`ghz_parity.v1`, n = 2, 3, 5 y 8, 28 circuitos) | `ibm_marrakesh`, calibración del 2026-12-11 02:05:07 | 8 (candidato al predecir) | 1024 por circuito | F 0,955 / 0,937 / 0,896 / 0,828 | `simulated` | [JSON](noise-predictions/noise-prediction-01a2630c-408c-7f79-bbca-bfd518cd537a.json) |
 
-Las dos salen de main en `d5305e2`, con `run_id` `01a261ce-4956-7187-9e2a-772751945fe6` y `01a261cf-a95d-72c2-bfab-afa3c2f56ab8`. Usan los qubits físicos 0 a 7 y 0 a 4 de `ibm_marrakesh` (Heron r2), con nivel de optimización 1 y sin twirling ni desacoplamiento dinámico. El modelo incluye relajación térmica, un canal despolarizante que completa el error publicado de cada puerta y la matriz de lectura asimétrica de cada qubit. IBM informaba de 576 s de cuota restante al predecir; una predicción no la consume.
+Las dos primeras salen de main en `d5305e2`, con `run_id` `01a261ce-4956-7187-9e2a-772751945fe6` y `01a261cf-a95d-72c2-bfab-afa3c2f56ab8`; la de `ghz_parity`, de main en `8593064`, con `run_id` `01a2630c-408c-7f79-bbca-bfd518cd537a`. Usan los qubits físicos 0 a 7 y 0 a 4 de `ibm_marrakesh` (Heron r2), con nivel de optimización 1 y sin twirling ni desacoplamiento dinámico. El modelo incluye relajación térmica, un canal despolarizante que completa el error publicado de cada puerta y la matriz de lectura asimétrica de cada qubit. IBM informaba de 576 s de cuota restante en las dos primeras y de 565 s en la tercera; una predicción no la consume.
 
 ## Contraste con la ejecución 4
 
@@ -54,9 +55,30 @@ La [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_ma
 
 El error medido es 1,24 veces el predicho, dentro del margen que dio el contraste con la ejecución 4. El modelo vuelve a ser optimista, y la corrección pesimista fue conservadora.
 
+## `ghz_parity`: fidelidad GHZ por oscilaciones de paridad
+
+`ghz_parity` ([#104](https://github.com/clevervi/Umbral/issues/104), [METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)) estima la fidelidad con el GHZ, F = (P + C)/2, para n = 2, 3, 5 y 8 en un solo job: el GHZ medido tal cual da las poblaciones P y 3, 5, 7 y 9 circuitos de fase dan la coherencia C. Usa los qubits 0 a 7 de `ibm_marrakesh`, como la ejecución 5. Los circuitos de fase añaden una capa de `rz` y `sx` por qubit: `ghz8` tiene profundidad 32 y `ghz8_phi1`, 34. La calibración (2026-12-11 02:05:07) tiene los mismos T1, T2 y errores de dos qubits que la de la ejecución 5 (01:53:02); cambian los errores de lectura.
+
+| n | P predicha | C predicha | F predicha [IC 95 %] | Veredicto predicho |
+|---:|---:|---:|---|---|
+| 2 | 0,971 | 0,939 | 0,955 [0,939, 0,970] | pass |
+| 3 | 0,958 | 0,916 | 0,937 [0,923, 0,950] | pass |
+| 5 | 0,931 | 0,862 | 0,896 [0,883, 0,909] | pass |
+| 8 | 0,882 | 0,774 | 0,828 [0,813, 0,843] | pass |
+
+Todo es `simulated`, con 1024 shots por circuito. Los 24 circuitos de fase pasan también su validación propia (paridad con el signo de la ideal). La fase θ predicha es ≈ 0 porque el modelo no tiene errores coherentes. El modelo incluye el error de lectura, así que la predicción corresponde a las cuentas en bruto, que son las que deciden el veredicto.
+
+Lectura (`estimated`):
+
+- Con la corrección pesimista usada para `ghz8` (el error predicho por 1,61, el peor cociente visto), F queda en 0,927, 0,898, 0,833 y 0,723. Para que F de 8 qubits no pase el umbral de 0,5, el error real tendría que ser 2,9 veces el predicho.
+- Esos cocientes (1,24 a 1,61) se midieron sobre poblaciones. La coherencia es además sensible al desfase en reposo, que el modelo no incluye, y el qubit 0, que queda en superposición desde la primera puerta y espera mientras avanza la cadena de `cz`, tiene T2 = 30,6 µs, de 4 a 9 veces menos que los demás. El error de C puede ser, por tanto, proporcionalmente mayor que el de P. Aun con el error de C tres veces el predicho (C ≈ 0,32 para n = 8) y el de P 1,61 veces (P ≈ 0,81), F de 8 qubits sería ≈ 0,57.
+- Por eso el PR que publica esta predicción pasa `ghz_parity` de candidato a la lista de experimentos que se pueden enviar.
+
+Coste estimado del envío (fórmula de IBM, `estimated`): 22,07 s con 2048 shots sin mitigación (57 344 ejecuciones), y 17,77 s con `mitigation = m3` y 1024 shots (28 + 16 = 44 PUB, 45 056 ejecuciones). Son las mismas ejecuciones que la ejecución 4, que facturó 14 s. Con M3 y 2048 shots, o sin M3 y 4096, el job supera el tope de 65 536 ejecuciones y se rechaza. La predicción vale para `ibm_marrakesh` y la calibración que tenía al predecir.
+
 ## Limitaciones
 
 - Una predicción no es un resultado de hardware: sus cifras nunca se citan como medidas.
 - El modelo no incluye decoherencia en reposo entre puertas, diafonía, fugas ni la deriva entre calibraciones. El contraste con la ejecución 4 cuantifica su optimismo solo para 2 a 5 qubits de esta cadena y esta calibración.
-- La corrección de `ghz8` extrapola ese contraste de 5 a 8 qubits: es una estimación, no una medida.
+- La corrección de `ghz8` extrapola ese contraste de 5 a 8 qubits: es una estimación, no una medida. La de `ghz_parity` lo extrapola además de poblaciones a coherencias.
 - La calibración que usa es la que IBM publicaba al predecir. La del momento de enviar puede ser otra.

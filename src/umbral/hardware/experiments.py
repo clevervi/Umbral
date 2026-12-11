@@ -13,8 +13,8 @@ Cada experimento declara su tope de qubits (#102). :data:`EXPERIMENTS` solo admi
 etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATES` son
 experimentos que aún no se pueden enviar, porque su etapa no está aprobada o porque se marcan
 como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
-hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada. Hoy lo es
-``ghz_parity`` (#104), en la etapa de 8 qubits.
+hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada. Hoy no hay
+ninguno: ``ghz_parity`` (#104) se aprobó con la predicción del run 48702537154.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -292,7 +292,6 @@ def _ghz_parity(key: str, sizes: Sequence[int], description: str) -> HardwareExp
         analyzer=analyzer,
         max_qubits=max(sizes),
         mitigated_analyzer=mitigated,
-        candidate=True,
     )
 
 
@@ -322,19 +321,18 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             batch=tuple(_ghz_item(n) for n in _GHZ_SIZES),
         ),
         "ghz8": _ghz("ghz8", 8, "GHZ de 8 qubits", max_qubits=8),
+        "ghz_parity": _ghz_parity(
+            "ghz_parity",
+            _PARITY_SIZES,
+            "Fidelidad GHZ por oscilaciones de paridad, n = 2, 3, 5 y 8 en un solo job "
+            "(28 circuitos)",
+        ),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
-    approved=False,
-    ghz_parity=_ghz_parity(
-        "ghz_parity",
-        _PARITY_SIZES,
-        "Fidelidad GHZ por oscilaciones de paridad, n = 2, 3, 5 y 8 en un solo job (28 circuitos)",
-    ),
-)
-"""Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104)."""
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
+"""Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104). Hoy vacía."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
