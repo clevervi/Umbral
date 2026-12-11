@@ -1,6 +1,6 @@
 # QFT inversa y estimación de fase en QPU (`qft_qpe.v1`)
 
-Issue: [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), M10. Estado: **aprobado para enviar**. El experimento está implementado y verificado en simulación con el motor de referencia, Qiskit Aer y qsim. Entró como candidato y se aprobó con su predicción con ruido en `ibm_marrakesh` (run [48723892632](https://github.com/clevervi/Umbral/actions/runs/48723892632), `simulated`), en la que pasan los 24 circuitos, como se hizo con `ghz_parity` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia), [predicciones con ruido](noise-predictions.md#qft_qpe-qft-inversa-y-estimación-de-fase)). No hay ninguna ejecución en QPU todavía.
+Issue: [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), M10. Estado: **medido en QPU**. El experimento está implementado y verificado en simulación con el motor de referencia, Qiskit Aer y qsim. Entró como candidato y se aprobó con su predicción con ruido en `ibm_marrakesh` (run [48723892632](https://github.com/clevervi/Umbral/actions/runs/48723892632), `simulated`), como se hizo con `ghz_parity` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia), [predicciones con ruido](noise-predictions.md#qft_qpe-qft-inversa-y-estimación-de-fase)). La [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) (run [48727997367](https://github.com/clevervi/Umbral/actions/runs/48727997367), `hardware_measured`) dio **pass** en los 24 circuitos con las cuentas en bruto: P(estimación correcta) = 0,979, 0,910 y 0,797 en la QFT inversa de 2, 3 y 4 qubits y 0,896, 0,783 y 0,707 en la QPE con 2, 3 y 4 qubits de conteo. El límite práctico medido en esos qubits es de unas 80 `cz`.
 
 Código: [`umbral.research.phase_estimation`](../../src/umbral/research/phase_estimation.py) (circuitos y teoría), [`umbral.hardware.validation`](../../src/umbral/hardware/validation.py) (criterio) y [`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py) (lote `qft_qpe`).
 
@@ -53,16 +53,25 @@ Con la calibración de `ibm_marrakesh` del 2026-12-11 04:09:54, la [predicción 
 
 Los 24 circuitos con 1024 shots son 24 576 ejecuciones: la fórmula de IBM ([`umbral.hardware.cost`](../../src/umbral/hardware/cost.py)) da 10,60 s. Con 2048 shots son 49 152 ejecuciones y 19,20 s. Con 4096 shots se superaría el tope de 65 536 ejecuciones por job, y se rechaza. Las tres [ejecuciones publicadas](hardware-runs.md) de más de 10 s estimados facturaron entre el 77 y el 79 % de la estimación.
 
-## Límite práctico de profundidad (plan)
+## Límite práctico de profundidad
 
-El resultado de hardware se publicará con un ajuste de la retención frente al número de CZ transpiladas, P = P₀·(1 − ε)^m. El valor de ε se comparará con el error de CZ de la calibración registrada en el job, y la profundidad a la que P(estimación correcta) cae a 0,5 es m½ = ln(0,5/P₀)/ln(1 − ε). Con el Marrakesh falso, ε ≈ 0,27 % por CZ y m½ ≈ 260 CZ (`estimated`). Con la predicción publicada, ε ≈ 0,42 % por CZ y m½ ≈ 160 CZ. La búsqueda de orden de N = 15 necesita más de 4700, lo que da una probabilidad del orden de 10⁻⁶, coherente con la estimación de la [búsqueda de orden](shor-order-finding.md#lo-que-supone-para-la-qpu-estimated).
+Se ajusta la retención P/P_ideal frente al número de CZ transpiladas, P = P₀·(1 − ε)^m, y la profundidad a la que P(estimación correcta) cae a 0,5 es m½ = ln(0,5/P₀)/ln(1 − ε). Todas las cifras son `estimated`:
+
+| Fuente | ε por CZ | m½ |
+|---|---:|---:|
+| Marrakesh falso (calibración de 2025) | 0,27 % | ≈ 260 CZ |
+| Predicción con la calibración del día | 0,42 % | ≈ 160 CZ |
+| Solo los errores de CZ publicados en el job (media de 0,21 %) | 0,21 % | ≈ 330 CZ |
+| **Medida en la ejecución 7** | **0,89 % ± 0,12 %** | **≈ 81 CZ** |
+
+La pérdida medida por CZ es cuatro veces el error de CZ publicado, porque en este lote cada CZ de más llega con más bits leídos, más puertas de un qubit, más tiempo en reposo y más SWAP. El análisis completo, con el contraste con la calibración y el diagnóstico por qubit, está en la [ejecución 7](hardware-runs.md#límite-práctico-de-profundidad). La búsqueda de orden de N = 15 necesita más de 4700 CZ ([búsqueda de orden](shor-order-finding.md#lo-que-supone-para-la-qpu-estimated)): con la pérdida medida no daría ninguna señal.
 
 ## Cómo se ejecuta
 
 1. Hecho: `qpu.yml` con `action = predict`, `experiment = qft_qpe` y `shots = 2048` (run [48723892632](https://github.com/clevervi/Umbral/actions/runs/48723892632)). No envía ningún job ni gasta cuota.
 2. Hecho: el [PR 123](https://github.com/clevervi/Umbral/pull/123) publicó la predicción en [predicciones con ruido](noise-predictions.md) y pasó `qft_qpe` a la lista de experimentos que se pueden enviar.
-3. `qpu.yml` con `action = submit`, `experiment = qft_qpe`, `shots = 2048` y `mitigation = none`.
-4. El PR que publica el registro en [ejecuciones en QPU](hardware-runs.md), con la comparación con la predicción y el límite de profundidad, cierra #89.
+3. Hecho: `qpu.yml` con `action = submit`, `experiment = qft_qpe`, `shots = 2048` y `mitigation = none` (run [48727997367](https://github.com/clevervi/Umbral/actions/runs/48727997367), 15 s facturados).
+4. Hecho: el PR que publica el registro en [ejecuciones en QPU](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh), con la comparación con la predicción y el límite de profundidad, cierra #89.
 
 ## Limitaciones
 

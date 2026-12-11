@@ -1,6 +1,6 @@
 # Ejecuciones en QPU física
 
-Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#97](https://github.com/clevervi/Umbral/issues/97) (Q13), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14), [#101](https://github.com/clevervi/Umbral/issues/101) (Q17), [#102](https://github.com/clevervi/Umbral/issues/102) (Q18) y [#104](https://github.com/clevervi/Umbral/issues/104) (Q20), M10. Estado: **6 ejecuciones `hardware_measured` publicadas** (2026-12-10 y 2026-12-11), cuatro de ellas con mitigación de lectura M3. La sexta certifica entrelazamiento genuino de hasta 8 qubits.
+Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#97](https://github.com/clevervi/Umbral/issues/97) (Q13), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14), [#101](https://github.com/clevervi/Umbral/issues/101) (Q17), [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104) (Q20) y [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), M10. Estado: **7 ejecuciones `hardware_measured` publicadas** (2026-12-10 y 2026-12-11), cuatro de ellas con mitigación de lectura M3. La sexta certifica entrelazamiento genuino de hasta 8 qubits. La séptima mide la QFT inversa y la estimación de fase sin mitigación, y da el límite práctico de profundidad de esos qubits.
 
 Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Cada fila enlaza el run de GitHub Actions que la produjo y su registro `hardware_run`, que se guarda en [`hardware-runs/`](hardware-runs/) porque los artefactos de Actions caducan a los 30 días. Cada cifra lleva su clase de evidencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): `hardware_measured` para lo medido en la QPU, `hardware_mitigated` para las cifras corregidas con M3 (siempre junto a las brutas), `simulated` para la referencia ideal y `estimated` para las estimaciones previas al envío y las interpretaciones.
 
@@ -10,9 +10,9 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 
 - Las lanza a mano la persona propietaria con [`qpu.yml`](../../.github/workflows/qpu.yml), siguiendo la [guía de activación](../operations/qpu-activation.md). Ningún proceso automático lanza trabajos de QPU.
 - Proveedor: IBM Quantum, instancia Open Plan gratuita en `us-east`. La barrera económica se verifica antes de cada envío.
-- Lista cerrada de experimentos ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)), 256–4096 shots por circuito (8192 y 16 384 solo en circuitos marcados), hasta 48 circuitos (24 hasta la ejecución 5), 65 536 ejecuciones y 30 s de QPU por job. Las ejecuciones 1 a 3 y la 6 usaron 1024 shots, la 4, 4096, y la 5, 2048. Cada experimento tiene su tope de qubits: 5, salvo `ghz8` y `ghz_parity`, que usan la etapa de 8, aprobados con su [predicción con ruido](noise-predictions.md).
+- Lista cerrada de experimentos ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)), 256–4096 shots por circuito (8192 y 16 384 solo en circuitos marcados), hasta 48 circuitos (24 hasta la ejecución 5), 65 536 ejecuciones y 30 s de QPU por job. Las ejecuciones 1 a 3 y la 6 usaron 1024 shots, la 4, 4096, y la 5 y la 7, 2048. Cada experimento tiene su tope de qubits: 5, salvo `ghz8` y `ghz_parity`, que usan la etapa de 8, aprobados con su [predicción con ruido](noise-predictions.md).
 - Sin twirling ni desacoplamiento dinámico. La validación usa siempre las cuentas en bruto. La mitigación de lectura M3 es opcional desde la ejecución 3 y sus cifras van aparte, junto a las brutas.
-- La persona propietaria lanzó el primer `check-account` y la ejecución 1 antes de activar el revisor obligatorio del Environment `ibm-quantum-open`. Desde entonces, cada ejecución necesita su aprobación: las ejecuciones 2 a 6 la pidieron y la obtuvieron.
+- La persona propietaria lanzó el primer `check-account` y la ejecución 1 antes de activar el revisor obligatorio del Environment `ibm-quantum-open`. Desde entonces, cada ejecución necesita su aprobación: las ejecuciones 2 a 7 la pidieron y la obtuvieron.
 
 ## Registro de ejecuciones
 
@@ -24,8 +24,9 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 | 2026-12-10 19:43 | [48631465102](https://github.com/clevervi/Umbral/actions/runs/48631465102) | `ghz_sizes` con M3 (n = 2, 3 y 5 + 8 circuitos de calibración en un job) | `ibm_marrakesh` | `dcdg1u5orb1c738sde60` | 4096 por circuito | 14 s (estimado 17,77 s) | 0,952 / 0,936 / 0,886 | 0,048 / 0,064 / 0,114 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a2617b-b070-7842-86a8-d52fe2e572ea.json) |
 | 2026-12-11 02:16 | [48696620916](https://github.com/clevervi/Umbral/actions/runs/48696620916) | `ghz8` con M3 (`ghz.v1`, n = 8 + 16 circuitos de calibración en un job) | `ibm_marrakesh` | `dcdlpvnamn1s73aqbjm0` | 2048 por circuito | 11 s (estimado 14,19 s) | 0,843 [0,827, 0,858] | 0,157 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a262e3-2280-7464-a07a-e69332d92983.json) |
 | 2026-12-11 03:21 | [48705128504](https://github.com/clevervi/Umbral/actions/runs/48705128504) | `ghz_parity` con M3 (`ghz_parity.v1`, n = 2, 3, 5 y 8: 4 circuitos de poblaciones, 24 de fase y 16 de calibración en un job) | `ibm_marrakesh` | `dcdmoh8m0k8s738lbum0` | 1024 por circuito | 14 s (estimado 17,77 s) | F = 0,963 / 0,936 / 0,887 / 0,797; P(ideal) = 0,962 / 0,958 / 0,919 / 0,854 | 0,038 / 0,042 / 0,081 / 0,146 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a2631e-ca30-7895-94b8-93b033155b1d.json) |
+| 2026-12-11 06:24 | [48727997367](https://github.com/clevervi/Umbral/actions/runs/48727997367) | `qft_qpe` (`qft_qpe.v1`, QFT inversa de 2, 3 y 4 qubits y QPE con t = 2, 3 y 4: 24 circuitos en un job, sin mitigación) | `ibm_marrakesh` | `dcdpeadorb1c738sqpt0` | 2048 por circuito | 15 s (estimado 19,20 s) | P(estimación correcta) = 0,979 / 0,910 / 0,797 (QFT) y 0,896 / 0,783 / 0,707 (QPE) | 0,012 a 0,295 por circuito | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a263c6-5dd3-7470-b48e-7f4a01393b9a.json) |
 
-En la ejecución 6, la cifra que decide es la fidelidad GHZ F de cada tamaño, que certifica entrelazamiento. P(ideal) y la TVD son las de sus cuatro circuitos de poblaciones.
+En la ejecución 6, la cifra que decide es la fidelidad GHZ F de cada tamaño, que certifica entrelazamiento. P(ideal) y la TVD son las de sus cuatro circuitos de poblaciones. En la 7, la cifra es P(estimación correcta): la tabla da la de cada familia, juntando sus cuatro circuitos, y el veredicto se decide circuito a circuito.
 
 Antes de la ejecución 1, el run [48580106717](https://github.com/clevervi/Umbral/actions/runs/48580106717) (`check-account`, sin enviar ningún job) verificó la cuenta: plan `open` (`free`), región `us-east` y 600 s de cuota. Antes de la ejecución 3, el run [48614930718](https://github.com/clevervi/Umbral/actions/runs/48614930718) intentó el mismo envío y la API de IBM lo rechazó al crear el job: llevaba 9 etiquetas y el máximo es 8 (error 1204). No se creó ningún job ni se gastó cuota, y lo corrigió el [PR 110](https://github.com/clevervi/Umbral/pull/110).
 
@@ -509,3 +510,133 @@ Calibración de lectura medida en el job (16 circuitos de 1024 shots), comparada
 - La certificación depende del dispositivo: supone que las rotaciones de análisis y la medida hacen lo que dicen, como en Monz et al. (2011). No es una prueba independiente del dispositivo ni una tomografía. F es la fidelidad con el GHZ de fase óptima, no una caracterización completa del estado.
 - M3 supone errores de lectura independientes por qubit y corrige solo la lectura. Las cifras mitigadas no tienen intervalo de confianza, pueden superar 1 y no sustituyen a las brutas, que son las que deciden el veredicto.
 - Usa 8 qubits de 156 y profundidad 34. No dice nada sobre la viabilidad de algoritmos criptográficos de tamaño real ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)).
+
+## Ejecución 7: QFT inversa y estimación de fase en `ibm_marrakesh`
+
+Registro [`hardware-run-01a263c6-5dd3-7470-b48e-7f4a01393b9a.json`](hardware-runs/hardware-run-01a263c6-5dd3-7470-b48e-7f4a01393b9a.json) (`hardware_run.v2`, `run_id` `01a263c6-5dd3-7470-b48e-7f4a01393b9a`). Mide la QFT inversa de 2, 3 y 4 qubits y la estimación de fase (QPE) con 2, 3 y 4 qubits de conteo en un solo job de 24 circuitos, sin mitigación de errores, como pide el issue ([#89](https://github.com/clevervi/Umbral/issues/89), [QFT inversa y QPE](qft-phase-estimation.md)). `qft_qpe` se aprobó con su [predicción con ruido](noise-predictions.md#qft_qpe-qft-inversa-y-estimación-de-fase), y este job usa los mismos 24 circuitos transpilados y una calibración publicada con los mismos valores. Son 24 PUB · 2048 shots = 49 152 ejecuciones.
+
+### Ejecución
+
+| Campo | Valor |
+|---|---|
+| Procesador | `ibm_marrakesh`, Heron r2, 156 qubits, versión 1.0.21 |
+| Job | `dcdpeadorb1c738sqpt0`, estado del proveedor `DONE` |
+| Tiempos de IBM (UTC) | creado 06:24:41.56, en ejecución 06:24:42.64, terminado 06:25:02.78 (2026-12-11) |
+| Circuitos | QFT inversa sobre el estado de Fourier de x con n = 2 (x = 0 a 3), n = 3 (x = 0, 2, 5 y 7) y n = 4 (x = 0, 5, 10 y 15); QPE de U = p(2πφ) con t = 2 (φ = 1/4, 3/4, 1/3 y 2/3), t = 3 (3/8, 5/8, 1/3 y 2/3) y t = 4 (7/16, 9/16, 1/3 y 2/3) |
+| Circuitos transpilados | layout inicial compartido [55, 53, 52, 39, 54], es decir, los qubits 39 y 52 a 55. Tienen 5, 12 y 24 `cz` en la QFT inversa de 2, 3 y 4 qubits y 15, 24 y 35 en la QPE con t = 2, 3 y 4, y profundidad de 22 a 138. Como 55 y 53 no son vecinos, el enrutado añade SWAP: son la mitad de las 24 `cz` de la QFT de 4 qubits. Los 24 QASM son idénticos a los que simuló la predicción |
+| Opciones | Sampler en modo job, 2048 shots por PUB, `max_execution_time` 30 s para el job completo, tope de 65 536 ejecuciones, nivel de optimización 1, sin twirling, desacoplamiento dinámico ni mitigación |
+| Etiquetas | 7 |
+| Software | umbral 0.1.0.dev0 (commit `e441c77`), adaptador `ibm.v2`, qiskit 2.6.3, qiskit-ibm-runtime 0.52.1, Python 3.12.16 |
+
+### Resultados por familia (cuentas en bruto)
+
+Una estimación es correcta si está a distancia circular menor que 1/2^t de φ. Con φ exacta solo cuenta y = 2^t·φ, y con 1/3 y 2/3, las dos estimaciones más cercanas. Cada circuito pasa si el límite inferior del intervalo de Wilson al 95 % supera 0,5, y el experimento pasa si pasan todos. La probabilidad ideal sale del motor de referencia.
+
+| Familia | `cz` | P(estimación correcta) [IC 95 %] — `hardware_measured` | Ideal — `simulated` | Retención P/P_ideal | Predicha — `simulated` | Error medido / predicho |
+|---|---:|---|---:|---:|---:|---:|
+| `qft_n2` | 5 | 0,979 [0,975, 0,982] | 1 | 0,979 | 0,970 | 0,71 |
+| `qft_n3` | 12 | 0,910 [0,904, 0,916] | 1 | 0,910 | 0,946 | 1,67 |
+| `qft_n4` | 24 | 0,797 [0,789, 0,806] | 1 | 0,797 | 0,861 | 1,46 |
+| `qpe_t2` | 15 | 0,896 [0,889, 0,902] | 0,944 | 0,949 | 0,899 | 1,08 |
+| `qpe_t3` | 24 | 0,783 [0,774, 0,792] | 0,931 | 0,841 | 0,821 | 1,34 |
+| `qpe_t4` | 35 | 0,707 [0,697, 0,717] | 0,928 | 0,762 | 0,812 | 1,89 |
+
+Veredicto del experimento: **pass**. Pasan los 24 circuitos. El más bajo, `qpe_t4_phi2_3`, da 0,652 [0,631, 0,673] con un ideal de 0,857. En las tablas, el error es P_ideal − P.
+
+### Resultados por circuito (cuentas en bruto)
+
+| Circuito | `cz` | P(estimación correcta) [IC 95 %] — `hardware_measured` | Predicha — `simulated` | Ideal — `simulated` | Error medido / predicho | Veredicto |
+|---|---:|---|---:|---:|---:|---|
+| `qft_n2_x0` | 5 | 0,988 [0,983, 0,992] | 0,980 | 1 | 0,59 | **pass** |
+| `qft_n2_x1` | 5 | 0,985 [0,979, 0,989] | 0,970 | 1 | 0,50 | **pass** |
+| `qft_n2_x2` | 5 | 0,978 [0,970, 0,983] | 0,968 | 1 | 0,71 | **pass** |
+| `qft_n2_x3` | 5 | 0,964 [0,955, 0,971] | 0,962 | 1 | 0,95 | **pass** |
+| `qft_n3_x0` | 12 | 0,979 [0,971, 0,984] | 0,968 | 1 | 0,67 | **pass** |
+| `qft_n3_x2` | 12 | 0,954 [0,944, 0,962] | 0,961 | 1 | 1,19 | **pass** |
+| `qft_n3_x5` | 12 | 0,865 [0,849, 0,879] | 0,934 | 1 | 2,04 | **pass** |
+| `qft_n3_x7` | 12 | 0,843 [0,826, 0,858] | 0,922 | 1 | 2,01 | **pass** |
+| `qft_n4_x0` | 24 | 0,875 [0,860, 0,889] | 0,904 | 1 | 1,29 | **pass** |
+| `qft_n4_x5` | 24 | 0,768 [0,749, 0,785] | 0,858 | 1 | 1,64 | **pass** |
+| `qft_n4_x10` | 24 | 0,796 [0,778, 0,813] | 0,854 | 1 | 1,40 | **pass** |
+| `qft_n4_x15` | 24 | 0,750 [0,731, 0,769] | 0,829 | 1 | 1,46 | **pass** |
+| `qpe_t2_phi1_4` | 15 | 0,938 [0,927, 0,948] | 0,946 | 1 | 1,14 | **pass** |
+| `qpe_t2_phi3_4` | 15 | 0,928 [0,916, 0,938] | 0,937 | 1 | 1,15 | **pass** |
+| `qpe_t2_phi1_3` | 15 | 0,847 [0,831, 0,862] | 0,854 | 0,887 | 1,21 | **pass** |
+| `qpe_t2_phi2_3` | 15 | 0,869 [0,853, 0,883] | 0,859 | 0,887 | 0,66 | **pass** |
+| `qpe_t3_phi3_8` | 24 | 0,823 [0,806, 0,839] | 0,859 | 1 | 1,26 | **pass** |
+| `qpe_t3_phi5_8` | 24 | 0,815 [0,798, 0,831] | 0,861 | 1 | 1,33 | **pass** |
+| `qpe_t3_phi1_3` | 24 | 0,762 [0,743, 0,780] | 0,796 | 0,863 | 1,50 | **pass** |
+| `qpe_t3_phi2_3` | 24 | 0,732 [0,712, 0,751] | 0,767 | 0,863 | 1,37 | **pass** |
+| `qpe_t4_phi7_16` | 35 | 0,705 [0,684, 0,724] | 0,851 | 1 | 1,98 | **pass** |
+| `qpe_t4_phi9_16` | 35 | 0,805 [0,787, 0,821] | 0,875 | 1 | 1,56 | **pass** |
+| `qpe_t4_phi1_3` | 35 | 0,667 [0,646, 0,687] | 0,762 | 0,857 | 2,01 | **pass** |
+| `qpe_t4_phi2_3` | 35 | 0,652 [0,631, 0,673] | 0,758 | 0,857 | 2,06 | **pass** |
+
+Las cuentas completas de cada circuito están en el registro.
+
+### Dónde se aparta del modelo
+
+En los 18 circuitos con un único resultado ideal (las 12 QFT y las 6 QPE de fase exacta), cada bit medido se puede comparar con su valor ideal. Agrupados por el qubit físico que lo mide:
+
+| Qubit físico | Bit ideal | Circuitos | Bit erróneo — `hardware_measured` | Bit erróneo predicho — `simulated` | Cociente |
+|---:|---:|---:|---:|---:|---:|
+| 39 | 0 | 2 | 5,7 % | 4,1 % | 1,39 |
+| 39 | 1 | 4 | 8,0 % | 7,7 % | 1,03 |
+| 52 | 0 | 5 | 2,6 % | 1,5 % | 1,76 |
+| 52 | 1 | 5 | 12,7 % | 4,4 % | 2,90 |
+| 53 | 0 | 8 | 6,1 % | 3,3 % | 1,85 |
+| 53 | 1 | 10 | 6,7 % | 4,1 % | 1,63 |
+| 54 | 0 | 9 | 3,7 % | 2,7 % | 1,37 |
+| 54 | 1 | 9 | 6,0 % | 4,1 % | 1,47 |
+| 55 | 1 | 2 | 8,5 % | 6,3 % | 1,36 |
+
+El qubit 52 lee 0 cuando debería leer 1 en el 12,7 % de los disparos, casi tres veces lo predicho. Es el error más frecuente de `qft_n3_x5` y `qft_n3_x7` (`100` y `110`, 7,3 % y 8,1 %), de `qft_n4_x5` y `qft_n4_x15` (`0100` y `1110`, 9,2 % y 7,3 %) y de `qpe_t4_phi7_16` (`0101`, 6,7 %). Esos cinco circuitos están entre los que más se apartan de la predicción, con un error de 1,46 a 2,04 veces el predicho. La calibración publicada le da T1 = 103 µs y P(0|1) = 2,3 %. Una asimetría así apunta a una relajación o una lectura del qubit 52 peores que las publicadas en el momento del job; sin calibración de lectura en el job, que el issue excluye, no se pueden separar. El qubit 54, con T2 = 17,9 µs y que la predicción señalaba como riesgo, queda en 1,37 y 1,47 veces lo predicho, dentro de los cocientes de las ejecuciones anteriores.
+
+### Límite práctico de profundidad
+
+El ajuste de la retención de los 24 circuitos frente a sus `cz` transpiladas, P/P_ideal = P₀·(1 − ε)^m, da ε = 0,89 % ± 0,12 % por `cz` y P₀ = 1,03, y la retención cae a 0,5 en m½ = ln(0,5/P₀)/ln(1 − ε) ≈ 81 `cz` (`estimated`). P₀ supera 1 porque los circuitos de 5 `cz` retienen más de lo que da una sola exponencial. Con P₀ fijo en 1, ε = 0,76 % y m½ ≈ 91 `cz`. La predicción daba ε = 0,42 % y m½ ≈ 160 `cz`.
+
+Contraste con la calibración del job:
+
+- Los errores de `cz` publicados en las aristas usadas van de 0,13 % (53–54) a 0,43 % (39–53), con una media de 0,21 % por `cz` en estos circuitos. Si solo contaran ellos, m½ sería de unas 330 `cz`, cuatro veces más de lo medido.
+- La suma de los errores publicados de cada circuito (`cz`, puertas de un qubit y lectura de los bits medidos) va del 2,6 % (`qft_n2`) al 14,2 % (`qft_n4`). La pérdida medida, 1 − retención, es de 0,40 a 2,94 veces esa suma, con mediana 1,38.
+- Por eso ε no es el error de una `cz`. En este lote, cada `cz` de más llega con más bits leídos, más puertas de un qubit, circuitos más largos (decoherencia en reposo) y más SWAP de enrutado, y ε lo junta todo.
+
+Con estos qubits y esta calibración, la QPE con fase exacta da la estimación correcta en más de la mitad de los disparos hasta unas 80 `cz`. Es una extrapolación desde 35. La búsqueda de orden de N = 15 necesita más de 4700 `cz` ([búsqueda de orden](shor-order-finding.md#lo-que-supone-para-la-qpu-estimated)), y la misma exponencial le da una retención del orden de 10⁻¹⁸. El caso más pequeño del logaritmo discreto, con 1357 `cz` ([logaritmo discreto](discrete-log.md#por-qué-no-se-ejecuta-en-qpu-estimated)), queda en el orden de 10⁻⁵.
+
+### Calibración de los qubits usados
+
+`job.properties()` tiene `last_update` 2026-12-11 05:37:53 UTC, 47 min antes del job. Sus T1, T2, errores de lectura y errores de `cz` y `rzz` son los mismos que los de la calibración que usó la predicción (04:09:54): IBM renovó la fecha sin cambiar los valores.
+
+| Qubit físico | T1 (µs) | T2 (µs) | Error de lectura |
+|---:|---:|---:|---:|
+| 39 | 175,8 | 74,8 | 2,82 % |
+| 52 | 103,2 | 99,2 | 1,18 % |
+| 53 | 341,0 | 322,7 | 1,21 % |
+| 54 | 36,9 | 17,9 | 0,43 % |
+| 55 | 120,8 | 49,9 | 0,62 % |
+
+Errores de `cz` publicados: 0,13 % (53–54), 0,14 % (54–55), 0,19 % (52–53) y 0,43 % (39–53).
+
+### Uso de la cuota de Open Plan
+
+- Antes del envío, UMBRAL estimó 19,20 s (`estimated`): 2 s + 350 µs × 24 PUB × 2048 shots. IBM facturó **15 s**, el 78 % de lo estimado.
+- IBM registra 20,1 s entre «en ejecución» y «terminado».
+- Al verificar la cuenta, antes de enviar, IBM informaba 551 s restantes: confirma los 14 s de la ejecución 6. Después de este job lo esperable son unos 536 s. Las 7 ejecuciones suman 64 s facturados.
+- Con un coste fijo de 2 s, los 15 s equivalen a unos 264 µs por ejecución, o entre 244 y 285 µs si lo facturado se aparta hasta 1 s del tiempo real. Coincide con las ejecuciones 4 a 6.
+
+### Interpretación (`estimated`)
+
+- **La QFT inversa y la QPE dan la fase correcta en los 24 circuitos con las cuentas en bruto.** P(estimación correcta) va de 0,988 (`qft_n2_x0`) a 0,652 (`qpe_t4_phi2_3`), y el límite inferior más bajo, 0,631, queda lejos de 0,5.
+- **La degradación sigue al número de `cz`.** La retención baja de 0,96 a 0,99 con 5 `cz` a entre 0,70 y 0,80 con 35, y el ajuste da el límite práctico de unas 80 `cz` en estos qubits.
+- **El modelo es optimista, más que con GHZ.** El error medido es de 0,71 a 1,89 veces el predicho por familia y de 0,50 a 2,06 por circuito, por encima de los cocientes de 1,24 a 1,61 vistos con poblaciones de GHZ. La corrección pesimista con la que se aprobó el experimento (1,61) se superó en `qft_n3` y `qpe_t4`, pero no el margen de 2,8 veces que hacía falta para que un circuito fallara. La estimación local con relajación en reposo de la predicción se acerca más (de 0,71 a 1,41 veces por familia), y el resto se concentra en el qubit 52.
+- **La relajación hacia |0⟩ favorece las salidas con más ceros.** `qft_n4_x0` retiene 0,875 y las otras tres entradas de 4 qubits, de 0,750 a 0,796, como anticipaban las limitaciones del experimento. Los pares complementarios lo compensan en la cifra de cada familia, no circuito a circuito.
+
+### Limitaciones
+
+- Es una sola ejecución en un procesador concreto con la calibración de ese momento.
+- Los 24 PUB comparten qubits físicos, calibración y ventana de ejecución: sus resultados no son independientes.
+- Sin mitigación, como pide el issue: P incluye el error de lectura, y la anomalía del qubit 52 no se puede atribuir a la relajación o a la lectura.
+- El ajuste extrapola desde 35 `cz` y vale para estos qubits, este layout y esta calibración. ε junta errores de `cz`, de puertas de un qubit, de lectura y de reposo.
+- El diagnóstico por bit atribuye cada bit erróneo al qubit que lo mide, pero un error en cualquier punto del circuito puede acabar en ese bit.
+- Usa 5 qubits de 156 y profundidad 138. No dice nada sobre la viabilidad de algoritmos criptográficos de tamaño real ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)).
