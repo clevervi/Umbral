@@ -1,0 +1,399 @@
+"""Suma de puntos controlada con aritmética reversible, sin tablas (#134).
+
+Suma un punto clásico P = (x₂, y₂) a un punto cuántico R = (x₁, y₁) de una curva
+y² = x³ + a·x + b sobre F_p, en el sitio y controlada por un qubit c:
+(x, y) ← R + c·P. Es la operación que el algoritmo de Shor para el ECDLP repite 2n veces, con
+P = 2ʲ·G y 2ʲ·Q (Proos y Zalka, arXiv:quant-ph/0301141). La construcción sigue a Roetteler,
+Naehrig, Svore y Lauter (ASIACRYPT 2017, arXiv:1706.06752, algoritmo 1) sobre la aritmética de
+:mod:`umbral.research.reversible_arithmetic`:
+
+1. x ← x - c·x₂, y ← y - c·y₂;
+2. λ ← y/x (inversión, multiplicación y descomputación de la inversa);
+3. y ← y - c·λ·x, que deja y = 0 si c = 1;
+4. x ← x + c·(3x₂ - λ²), que deja x = x₂ - x₃;
+5. y ← y + c·λ·x, que deja y = y₃ + y₂;
+6. λ ← λ - y/x, que borra λ porque P, R y -(R + P) están en la misma recta;
+7. y ← y - c·y₂ y x ← c·(x₂ - x) + (1 - c)·x, que deja (x₃, y₃).
+
+Solo se controlan los pasos que cambian x e y: con c = 0, el paso 2 calcula y₁/x₁ y el 6 lo
+borra, así que el resultado es la identidad para cualquier punto afín.
+
+**Casos excepcionales.** La fórmula de la cuerda no vale si x₁ = x₂ (R = ±P) ni si x₃ = x₂
+(R = -2P), ni con el punto del infinito, que no tiene coordenadas afines. Con c = 1 en esos
+casos el resultado es incorrecto y, en general, λ queda sucio. Roetteler et al. los descartan
+porque en una curva de 256 bits su probabilidad es despreciable; en las curvas diminutas de
+este repositorio no lo es, y :func:`exceptional_rows` la mide. Nada aquí usa curvas ni claves
+reales (UMBRAL-0008): las curvas de 256 bits de los tests son sintéticas.
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from umbral.engines.ir import Circuit
+from umbral.research.ecdlp_toy import EllipticCurve, Point, synthetic_curve
+from umbral.research.reversible_arithmetic import (
+    BitSimulator,
+    BuilderSink,
+    GateCounter,
+    GateSink,
+    Machine,
+    QubitPool,
+    Step,
+    controlled_mod_add,
+    largest_prime_below,
+    mod_add_constant,
+    mod_inv,
+    mod_mul,
+    mod_square,
+)
+
+__all__ = [
+    "EXCEPTIONAL_SAMPLES",
+    "POINT_ADDITION_BITS",
+    "POINT_ADDITION_REGISTERS",
+    "ExceptionalRow",
+    "PointAdditionResources",
+    "build_point_addition",
+    "count_point_addition",
+    "evaluate_point_addition",
+    "exceptional_markdown",
+    "exceptional_paths",
+    "exceptional_rows",
+    "is_exceptional",
+    "point_add_constant",
+    "point_addition_markdown",
+    "point_addition_rows",
+    "toffoli_point_addition",
+]
+
+POINT_ADDITION_REGISTERS: Final = ("control", "x", "y")
+"""Registros de datos, en el orden en que se reservan: control (1 qubit), x e y (n + 1)."""
+
+
+def _run(steps: Sequence[Step], inverse: bool) -> None:
+    for step in reversed(steps) if inverse else steps:
+        step(inverse)
+
+
+def _divide(m: Machine, y: Sequence[int], x: Sequence[int], lam: list[int], p: int) -> Step:
+    """Paso que hace λ ← y/x con λ a 0 (0 si x = 0). Su inverso borra λ si vale y/x."""
+    n = len(x) - 1
+
+    def step(inv: bool) -> None:
+        t = m.borrow(n + 1)
+        _run(
+            [
+                lambda i: mod_inv(m, x[:n], t, p, inverse=i),
+                lambda i: mod_mul(m, y[:n], t[:n], lam, p, inverse=i),
+                lambda i: mod_inv(m, x[:n], t, p, inverse=not i),
+            ],
+            inv,
+        )
+        m.give_back(t)
+
+    return step
+
+
+def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino, signo y p
+    m: Machine,
+    control: int,
+    a: Sequence[int],
+    b: Sequence[int] | None,
+    target: Sequence[int],
+    p: int,
+    subtract: bool,
+) -> Step:
+    """Paso que hace target ← target ± c·a·b mod p (a² si ``b`` es ``None``), con a y b de
+    n + 1 qubits. Los registros se cortan al ejecutar el paso, no al crearlo, porque
+    ``mod_double`` reetiqueta en el sitio las listas que recibe (λ entre ellas)."""
+    n = len(a) - 1
+
+    def step(inv: bool) -> None:
+        t = m.borrow(n + 1)
+
+        def product(i: bool) -> None:
+            if b is None:
+                mod_square(m, a[:n], t, p, inverse=i)
+            else:
+                mod_mul(m, a[:n], b[:n], t, p, inverse=i)
+
+        _run(
+            [
+                product,
+                lambda i: controlled_mod_add(m, control, t[:n], target, p, inverse=i != subtract),
+                lambda i: product(not i),
+            ],
+            inv,
+        )
+        m.give_back(t)
+
+    return step
+
+
+def _controlled_negate(m: Machine, control: int, x: Sequence[int], p: int) -> Step:
+    """Paso que hace x ← -c·x + (1 - c)·x mod p con un registro auxiliar y un intercambio
+    controlado."""
+    n = len(x) - 1
+
+    def step(inv: bool) -> None:
+        t = m.borrow(n + 1)
+        swap: list[tuple[int, ...]] = []
+        for qa, qb in zip(x[:n], t[:n], strict=True):
+            swap += [(qb, qa), (control, qa, qb), (qb, qa)]
+        _run(
+            [
+                lambda i: controlled_mod_add(m, control, x[:n], t, p, inverse=not i),  # t = -cx
+                lambda i: controlled_mod_add(m, control, t[:n], x, p, inverse=i),  # x = (1-c)x
+                lambda i: m.gates(swap, i),
+            ],
+            inv,
+        )
+        m.give_back(t)
+
+    return step
+
+
+def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
+    m: Machine,
+    control: int,
+    x: Sequence[int],
+    y: Sequence[int],
+    point: tuple[int, int],
+    p: int,
+    *,
+    inverse: bool = False,
+) -> None:
+    """(x, y) ← (x, y) + c·P en el sitio, con x e y de n + 1 qubits en [0, p).
+
+    Correcto para todo punto afín R si c = 0, y para R afín no excepcional si c = 1
+    (:func:`is_exceptional`). Con ``inverse`` resta c·P.
+    """
+    n = len(x) - 1
+    if len(y) != n + 1 or p >> n:
+        raise ValueError(f"point_add_constant necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
+    x2, y2 = point[0] % p, point[1] % p
+    lam = m.borrow(n + 1)
+    steps: list[Step] = [
+        lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
+        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
+        _divide(m, y, x, lam, p),
+        _controlled_product(m, control, lam, x, y, p, subtract=True),
+        lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
+        _controlled_product(m, control, lam, None, x, p, subtract=True),
+        _controlled_product(m, control, lam, x, y, p, subtract=False),
+        lambda i: _divide(m, y, x, lam, p)(not i),
+        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
+        _controlled_negate(m, control, x, p),
+        lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i),
+    ]
+    _run(steps, inverse)
+    m.give_back(lam)
+
+
+def is_exceptional(p: int, first: tuple[int, int], second: tuple[int, int]) -> bool:
+    """Si R + P cae en un caso que la fórmula de la cuerda no cubre: x_R = x_P (R = ±P) o
+    x_{R+P} = x_P (R = -2P). Solo usa aritmética clásica módulo p."""
+    (x1, y1), (x2, y2) = first, second
+    if (x1 - x2) % p == 0:
+        return True
+    lam = (y1 - y2) * pow(x1 - x2, -1, p) % p
+    x3 = (lam * lam - x1 - x2) % p
+    return x3 == x2 % p
+
+
+@dataclass(frozen=True, slots=True)
+class PointAdditionResources:
+    """Recuento exacto de una suma de puntos controlada módulo p."""
+
+    field_bits: int
+    qubits: int
+    toffoli: int
+    cx: int
+    x: int
+
+
+def _apply(p: int, point: tuple[int, int], sink: GateSink) -> tuple[dict[str, list[int]], int]:
+    n = p.bit_length()
+    m = Machine(sink, QubitPool())
+    regs = {"control": m.pool.register(1), "x": m.pool.register(n + 1), "y": m.pool.register(n + 1)}
+    point_add_constant(m, regs["control"][0], regs["x"], regs["y"], point, p)
+    return regs, m.pool.num_qubits
+
+
+def build_point_addition(p: int, point: tuple[int, int]) -> Circuit:
+    """Circuito de la IR de la suma controlada de ``point`` módulo p."""
+    sink = BuilderSink()
+    _, total = _apply(p, point, sink)
+    return sink.circuit(total, name=f"point_add_p{p}")
+
+
+def count_point_addition(p: int, point: tuple[int, int]) -> PointAdditionResources:
+    """Recuento exacto del mismo generador que construye el circuito, sin guardar puertas."""
+    counter = GateCounter()
+    _, total = _apply(p, point, counter)
+    return PointAdditionResources(
+        p.bit_length(), total, counter.ccx_count, counter.cx_count, counter.x_count
+    )
+
+
+def toffoli_point_addition(n: int) -> int:
+    """Toffoli de la suma de puntos en función de n = bits de p, en forma cerrada: cuatro
+    inversiones (dos por división), ocho multiplicaciones o cuadrados, cinco sumas de constante
+    controladas y la negación controlada. Los tests la comparan con
+    :func:`count_point_addition`."""
+    return 616 * n * n + 331 * n + 8
+
+
+def evaluate_point_addition(
+    p: int, point: tuple[int, int], control: int, start: tuple[int, int]
+) -> tuple[int, int]:
+    """Aplica la suma controlada a un estado de la base con :class:`BitSimulator` y devuelve
+    (x, y). Falla con ``AssertionError`` si alguna ancilla queda sucia (casos excepcionales)."""
+    n = p.bit_length()
+    pool = QubitPool()
+    initial = {"control": pool.register(1), "x": pool.register(n + 1), "y": pool.register(n + 1)}
+    sim = BitSimulator()
+    sim.write(initial["control"], control)
+    sim.write(initial["x"], start[0] % p)
+    sim.write(initial["y"], start[1] % p)
+    regs, total = _apply(p, point, sim)
+    data = {q for reg in regs.values() for q in reg}
+    leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
+    if leftover:
+        raise AssertionError(f"ancillas sucias al final: {leftover}")
+    if sim.read(regs["control"]) != control:
+        raise AssertionError("el control cambió")
+    return sim.read(regs["x"]), sim.read(regs["y"])
+
+
+# --- Casos excepcionales en el algoritmo de Shor --------------------------------------------
+
+EXCEPTIONAL_SAMPLES: Final = 4096
+"""Caminos muestreados por curva cuando 4^t pasa de este número (si no, se recorren todos)."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExceptionalRow:
+    """Fracción de caminos (a, b) del algoritmo de Shor en que alguna suma controlada activa cae
+    en un caso excepcional, para una curva sintética de orden primo r con t = n + 1 qubits por
+    exponente. Con ``exhaustive`` se recorren los 4^t caminos; si no, una muestra."""
+
+    field_bits: int
+    prime: int
+    order: int
+    counting_qubits: int
+    paths: int
+    exceptional: int
+    exhaustive: bool
+
+    @property
+    def fraction(self) -> float:
+        return self.exceptional / self.paths
+
+
+def exceptional_paths(  # noqa: PLR0913 - curva, puntos, t, inicio y muestreo keyword-only
+    curve: EllipticCurve,
+    generator: tuple[int, int],
+    target: tuple[int, int],
+    counting_qubits: int,
+    start: tuple[int, int],
+    *,
+    samples: int | None = None,
+    seed: int = 0,
+) -> tuple[int, int]:
+    """(caminos, caminos excepcionales) del registro de punto que empieza en ``start`` y recibe,
+    por cada bit j a 1 de a y luego de b, la suma de 2ʲ·G y de 2ʲ·Q. Un camino es excepcional
+    si alguna de esas sumas tiene el registro en el infinito o cae en :func:`is_exceptional`.
+    Solo usa la ley de grupo clásica."""
+    t = counting_qubits
+    addends: list[Point] = []
+    for base in (generator, target):
+        point: Point = base
+        for _ in range(t):
+            addends.append(point)
+            point = curve.add(point, point)
+    p = curve.prime
+    total = 1 << (2 * t)
+    if samples is None or samples >= total:
+        paths: Iterator[int] = iter(range(total))
+        count = total
+    else:
+        rng = random.Random(seed)  # noqa: S311 - muestreo de caminos, no criptografía
+        paths = (rng.randrange(total) for _ in range(samples))
+        count = samples
+    exceptional = 0
+    for path in paths:
+        register: Point = start
+        for j, addend in enumerate(addends):
+            if not (path >> j) & 1 or addend is None:
+                continue
+            if register is None or is_exceptional(p, register, addend):
+                exceptional += 1
+                break
+            register = curve.add(register, addend)
+    return count, exceptional
+
+
+def exceptional_rows(bits: Sequence[int], seed: int = 41) -> list[ExceptionalRow]:
+    """Una fila por tamaño: la curva sintética de orden primo sobre el mayor primo de n bits
+    (``synthetic_curve(p, seed)``), Q = k·G y registro inicial s·G con k y s derivados de la
+    semilla, y t = n + 1. Exhaustivo si 4^t ≤ :data:`EXCEPTIONAL_SAMPLES`."""
+    rows: list[ExceptionalRow] = []
+    for n in bits:
+        p = largest_prime_below(n)
+        curve, generator = synthetic_curve(p, seed)
+        order = curve.cardinality()
+        rng = random.Random(f"{seed}-{p}")  # noqa: S311 - escalares de prueba, no claves
+        target = curve.multiply(1 + rng.randrange(order - 1), generator)
+        start = curve.multiply(1 + rng.randrange(order - 1), generator)
+        if target is None or start is None:
+            raise ValueError(f"curva degenerada para p = {p}")
+        t = n + 1
+        exhaustive = 4**t <= EXCEPTIONAL_SAMPLES
+        count, bad = exceptional_paths(
+            curve,
+            generator,
+            target,
+            t,
+            start,
+            samples=None if exhaustive else EXCEPTIONAL_SAMPLES,
+            seed=seed,
+        )
+        rows.append(ExceptionalRow(n, p, order, t, count, bad, exhaustive))
+    return rows
+
+
+# --- Tablas de docs/research/reversible-arithmetic.md -----------------------------------------
+
+POINT_ADDITION_BITS: Final = (4, 8, 16, 32, 64, 128, 256)
+
+
+def point_addition_rows(bits: Sequence[int] = POINT_ADDITION_BITS) -> list[tuple[int, int, int]]:
+    """(n, qubits, Toffoli) de la suma controlada, de las formas cerradas 14n + 10 y
+    :func:`toffoli_point_addition`. Los tests las comparan con :func:`count_point_addition`
+    hasta 64 bits; a 256 bits el recuento directo tarda unos 16 s y da lo mismo."""
+    return [(n, 14 * n + 10, toffoli_point_addition(n)) for n in bits]
+
+
+def point_addition_markdown(rows: Sequence[tuple[int, int, int]]) -> str:
+    lines = ["| n | Qubits | Toffoli |", "|---:|---:|---:|"]
+    lines += [f"| {n} | {q} | {t:,} |".replace(",", " ") for n, q, t in rows]
+    return "\n".join(lines)
+
+
+def exceptional_markdown(rows: Sequence[ExceptionalRow]) -> str:
+    lines = [
+        "| n | p | r | t | Caminos | Excepcionales | Fracción |",
+        "|---:|---:|---:|---:|---|---:|---:|",
+    ]
+    for row in rows:
+        paths = f"{row.paths} (todos)" if row.exhaustive else f"{row.paths} (muestra)"
+        lines.append(
+            f"| {row.field_bits} | {row.prime} | {row.order} | {row.counting_qubits} | {paths}"
+            f" | {row.exceptional} | {row.fraction:.4f} |".replace(".", ",")
+        )
+    return "\n".join(lines)
