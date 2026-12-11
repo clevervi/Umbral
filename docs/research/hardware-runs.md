@@ -1,6 +1,6 @@
 # Ejecuciones en QPU física
 
-Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#97](https://github.com/clevervi/Umbral/issues/97) (Q13), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14), [#101](https://github.com/clevervi/Umbral/issues/101) (Q17) y [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), M10. Estado: **5 ejecuciones `hardware_measured` publicadas** (2026-12-10 y 2026-12-11), tres de ellas con mitigación de lectura M3.
+Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#97](https://github.com/clevervi/Umbral/issues/97) (Q13), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14), [#101](https://github.com/clevervi/Umbral/issues/101) (Q17), [#102](https://github.com/clevervi/Umbral/issues/102) (Q18) y [#104](https://github.com/clevervi/Umbral/issues/104) (Q20), M10. Estado: **6 ejecuciones `hardware_measured` publicadas** (2026-12-10 y 2026-12-11), cuatro de ellas con mitigación de lectura M3. La sexta certifica entrelazamiento genuino de hasta 8 qubits.
 
 Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Cada fila enlaza el run de GitHub Actions que la produjo y su registro `hardware_run`, que se guarda en [`hardware-runs/`](hardware-runs/) porque los artefactos de Actions caducan a los 30 días. Cada cifra lleva su clase de evidencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): `hardware_measured` para lo medido en la QPU, `hardware_mitigated` para las cifras corregidas con M3 (siempre junto a las brutas), `simulated` para la referencia ideal y `estimated` para las estimaciones previas al envío y las interpretaciones.
 
@@ -10,9 +10,9 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 
 - Las lanza a mano la persona propietaria con [`qpu.yml`](../../.github/workflows/qpu.yml), siguiendo la [guía de activación](../operations/qpu-activation.md). Ningún proceso automático lanza trabajos de QPU.
 - Proveedor: IBM Quantum, instancia Open Plan gratuita en `us-east`. La barrera económica se verifica antes de cada envío.
-- Lista cerrada de experimentos ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)), 256–4096 shots por circuito (8192 y 16 384 solo en circuitos marcados), hasta 48 circuitos (24 hasta la ejecución 5), 65 536 ejecuciones y 30 s de QPU por job. Las ejecuciones 1 a 3 usaron 1024 shots, la 4, 4096, y la 5, 2048. Cada experimento tiene su tope de qubits: 5, salvo `ghz8` y `ghz_parity`, que usan la etapa de 8, aprobados con su [predicción con ruido](noise-predictions.md).
+- Lista cerrada de experimentos ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)), 256–4096 shots por circuito (8192 y 16 384 solo en circuitos marcados), hasta 48 circuitos (24 hasta la ejecución 5), 65 536 ejecuciones y 30 s de QPU por job. Las ejecuciones 1 a 3 y la 6 usaron 1024 shots, la 4, 4096, y la 5, 2048. Cada experimento tiene su tope de qubits: 5, salvo `ghz8` y `ghz_parity`, que usan la etapa de 8, aprobados con su [predicción con ruido](noise-predictions.md).
 - Sin twirling ni desacoplamiento dinámico. La validación usa siempre las cuentas en bruto. La mitigación de lectura M3 es opcional desde la ejecución 3 y sus cifras van aparte, junto a las brutas.
-- La persona propietaria lanzó el primer `check-account` y la ejecución 1 antes de activar el revisor obligatorio del Environment `ibm-quantum-open`. Desde entonces, cada ejecución necesita su aprobación: las ejecuciones 2 a 5 la pidieron y la obtuvieron.
+- La persona propietaria lanzó el primer `check-account` y la ejecución 1 antes de activar el revisor obligatorio del Environment `ibm-quantum-open`. Desde entonces, cada ejecución necesita su aprobación: las ejecuciones 2 a 6 la pidieron y la obtuvieron.
 
 ## Registro de ejecuciones
 
@@ -23,6 +23,9 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 | 2026-12-10 18:41 | [48617701703](https://github.com/clevervi/Umbral/actions/runs/48617701703) | `ghz_sizes` con M3 (n = 2, 3 y 5 + 8 circuitos de calibración en un job) | `ibm_marrakesh` | `dcdf4qlorb1c738sc7k0` | 1024 por circuito | 5 s (estimado 5,94 s) | 0,967 / 0,956 / 0,923 | 0,046 / 0,044 / 0,077 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a26142-d8f5-7737-aa9b-726438f8f0e6.json) |
 | 2026-12-10 19:43 | [48631465102](https://github.com/clevervi/Umbral/actions/runs/48631465102) | `ghz_sizes` con M3 (n = 2, 3 y 5 + 8 circuitos de calibración en un job) | `ibm_marrakesh` | `dcdg1u5orb1c738sde60` | 4096 por circuito | 14 s (estimado 17,77 s) | 0,952 / 0,936 / 0,886 | 0,048 / 0,064 / 0,114 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a2617b-b070-7842-86a8-d52fe2e572ea.json) |
 | 2026-12-11 02:16 | [48696620916](https://github.com/clevervi/Umbral/actions/runs/48696620916) | `ghz8` con M3 (`ghz.v1`, n = 8 + 16 circuitos de calibración en un job) | `ibm_marrakesh` | `dcdlpvnamn1s73aqbjm0` | 2048 por circuito | 11 s (estimado 14,19 s) | 0,843 [0,827, 0,858] | 0,157 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a262e3-2280-7464-a07a-e69332d92983.json) |
+| 2026-12-11 03:21 | [48705128504](https://github.com/clevervi/Umbral/actions/runs/48705128504) | `ghz_parity` con M3 (`ghz_parity.v1`, n = 2, 3, 5 y 8: 4 circuitos de poblaciones, 24 de fase y 16 de calibración en un job) | `ibm_marrakesh` | `dcdmoh8m0k8s738lbum0` | 1024 por circuito | 14 s (estimado 17,77 s) | F = 0,963 / 0,936 / 0,887 / 0,797; P(ideal) = 0,962 / 0,958 / 0,919 / 0,854 | 0,038 / 0,042 / 0,081 / 0,146 | `hardware_measured` (brutas) | [JSON](hardware-runs/hardware-run-01a2631e-ca30-7895-94b8-93b033155b1d.json) |
+
+En la ejecución 6, la cifra que decide es la fidelidad GHZ F de cada tamaño, que certifica entrelazamiento. P(ideal) y la TVD son las de sus cuatro circuitos de poblaciones.
 
 Antes de la ejecución 1, el run [48580106717](https://github.com/clevervi/Umbral/actions/runs/48580106717) (`check-account`, sin enviar ningún job) verificó la cuenta: plan `open` (`free`), región `us-east` y 600 s de cuota. Antes de la ejecución 3, el run [48614930718](https://github.com/clevervi/Umbral/actions/runs/48614930718) intentó el mismo envío y la API de IBM lo rechazó al crear el job: llevaba 9 etiquetas y el máximo es 8 (error 1204). No se creó ningún job ni se gastó cuota, y lo corrigió el [PR 110](https://github.com/clevervi/Umbral/pull/110).
 
@@ -393,3 +396,116 @@ Calibración de lectura medida en el job (16 circuitos de 2048 shots), comparada
 - M3 supone errores de lectura independientes por qubit y corrige solo la lectura. Las cifras mitigadas no tienen intervalo de confianza y no sustituyen a las brutas, que son las que deciden el veredicto.
 - Mide poblaciones, no entrelazamiento: la certificación por oscilaciones de paridad es [#104](https://github.com/clevervi/Umbral/issues/104).
 - Usa 8 qubits de 156 y profundidad 32. No dice nada sobre la viabilidad de algoritmos criptográficos de tamaño real ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)).
+
+## Ejecución 6: fidelidad GHZ por oscilaciones de paridad con M3 en `ibm_marrakesh`
+
+Registro [`hardware-run-01a2631e-ca30-7895-94b8-93b033155b1d.json`](hardware-runs/hardware-run-01a2631e-ca30-7895-94b8-93b033155b1d.json) (`hardware_run.v2`, `run_id` `01a2631e-ca30-7895-94b8-93b033155b1d`). Es la primera ejecución que certifica entrelazamiento, y no solo poblaciones: mide la fidelidad con el GHZ, F = (P + C)/2, para n = 2, 3, 5 y 8 en un solo job ([#104](https://github.com/clevervi/Umbral/issues/104), [METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). `ghz_parity` se aprobó con su [predicción con ruido](noise-predictions.md#ghz_parity-fidelidad-ghz-por-oscilaciones-de-paridad), y este job usa los mismos 28 circuitos transpilados y la misma calibración publicada que ella. El job tuvo 28 + 16 = 44 PUB · 1024 shots = 45 056 ejecuciones: con M3 y 2048 shots habría superado el tope de 65 536.
+
+### Ejecución
+
+| Campo | Valor |
+|---|---|
+| Procesador | `ibm_marrakesh`, Heron r2, 156 qubits, versión 1.0.21 |
+| Job | `dcdmoh8m0k8s738lbum0`, estado del proveedor `DONE` |
+| Tiempos de IBM (UTC) | creado 03:21:41.79, en ejecución 03:21:43.41, terminado 03:22:02.56 (2026-12-11) |
+| Circuitos | 4 GHZ medidos tal cual (`bell`, `ghz3`, `ghz5` y `ghz8`), que dan las poblaciones; 24 circuitos de fase (3, 5, 7 y 9 para n = 2, 3, 5 y 8), que dan la coherencia; y 16 circuitos de calibración balanceada sobre los qubits [0, 1, 2, 3, 4, 5, 6, 7] |
+| Circuitos transpilados | layout compartido [0, 1, 2, 3, 4, 5, 6, 7], sin enrutado (n − 1 `cz` en cada circuito), profundidad de 8 (`bell`) a 34 (fases de `ghz8`). `ghz8` tiene 7 `cz`, 15 `sx`, 30 `rz` y 8 medidas, y `ghz8_phi1`, 7 `cz`, 23 `sx`, 45 `rz` y 8 medidas. Los 28 QASM son idénticos a los que simuló la predicción |
+| Opciones | Sampler en modo job, 1024 shots por PUB, `max_execution_time` 30 s para el job completo, tope de 65 536 ejecuciones, nivel de optimización 1, sin twirling ni desacoplamiento dinámico |
+| Etiquetas | 8, el máximo de IBM |
+| Software | umbral 0.1.0.dev0 (commit `4d2ed40`), adaptador `ibm.v2`, qiskit 2.6.3, qiskit-ibm-runtime 0.52.1, Python 3.12.16 |
+
+### Fidelidad GHZ (cuentas en bruto)
+
+Criterio del experimento: F = (P + C)/2 por tamaño, con P = P(0…0) + P(1…1) y C = 2|I_n|, la componente de frecuencia n de la paridad en N fases equiespaciadas (N, el menor impar mayor que n), con intervalo normal al 95 % por propagación de errores. Cada tamaño pasa si el límite inferior supera 0,5, el umbral del entrelazamiento genuino de n qubits. El veredicto usa solo las cuentas en bruto. La referencia ideal (`simulated`, motor `reference`) da P = C = F = 1.
+
+| n | Fases | P — `hardware_measured` | C ± σ — `hardware_measured` | θ (rad) | F [IC 95 %] — `hardware_measured` | Veredicto | F predicha — `simulated` | F mitigada — `hardware_mitigated` |
+|---:|---:|---:|---:|---:|---|---|---:|---:|
+| 2 | 3 | 0,962 | 0,964 ± 0,014 | −0,001 | 0,963 [0,948, 0,978] | **pass** | 0,955 | 1,006 |
+| 3 | 5 | 0,958 | 0,914 ± 0,012 | 0,019 | 0,936 [0,923, 0,949] | **pass** | 0,937 | 0,987 |
+| 5 | 7 | 0,919 | 0,855 ± 0,011 | −0,002 | 0,887 [0,873, 0,901] | **pass** | 0,896 | 0,974 |
+| 8 | 9 | 0,854 | 0,740 ± 0,011 | −0,114 | 0,797 [0,781, 0,812] | **pass** | 0,828 | 0,904 |
+
+Veredicto del experimento: **pass**. El límite inferior de F supera 0,5 en los cuatro tamaños, por 37 desviaciones típicas o más.
+
+### Oscilación de paridad de 8 qubits
+
+Cada circuito de fase tiene además su propia validación: pasa si el intervalo al 95 % de su paridad excluye 0 con el signo de la ideal. Pasan 23 de los 24. El que no pasa es `ghz8_phi2`, que queda **inconclusive**. Su paridad ideal es pequeña (0,174), y con la coherencia y la fase medidas se espera 0,045, así que con 1024 shots su intervalo contiene 0.
+
+| j | φ_j | Paridad ideal — `simulated` | Paridad predicha — `simulated` | Paridad medida [IC 95 %] — `hardware_measured` | C cos(8φ_j + θ) con C y θ medidos | Veredicto |
+|---:|---:|---:|---:|---|---:|---|
+| 0 | 0° | 1,000 | 0,750 | 0,756 [0,716, 0,796] | 0,735 | pass |
+| 1 | 40° | 0,766 | 0,570 | 0,541 [0,490, 0,593] | 0,509 | pass |
+| 2 | 80° | 0,174 | 0,143 | 0,051 [−0,010, 0,112] | 0,045 | inconclusive |
+| 3 | 120° | −0,500 | −0,400 | −0,453 [−0,508, −0,399] | −0,440 | pass |
+| 4 | 160° | −0,940 | −0,750 | −0,699 [−0,743, −0,655] | −0,719 | pass |
+| 5 | 200° | −0,940 | −0,750 | −0,637 [−0,684, −0,589] | −0,662 | pass |
+| 6 | 240° | −0,500 | −0,400 | −0,283 [−0,342, −0,224] | −0,295 | pass |
+| 7 | 280° | 0,174 | 0,143 | 0,221 [0,161, 0,280] | 0,210 | pass |
+| 8 | 320° | 0,766 | 0,570 | 0,607 [0,559, 0,656] | 0,617 | pass |
+
+Las 9 paridades medidas se apartan de C cos(8φ_j + θ) como mucho 1,2 desviaciones típicas. La asimetría entre fases simétricas (j = 2 y 7, 3 y 6, 4 y 5) es la huella de θ.
+
+### Poblaciones (cuentas en bruto)
+
+Los 4 circuitos medidos tal cual llevan también la validación de `ghz.v1`: P(0…0 o 1…1) con intervalo de Wilson al 95 %, **pass** si el límite inferior supera 0,5.
+
+| Circuito | Qubits | Profundidad | 0…0 / 1…1 | P(ideal) — `hardware_measured` | IC 95 % (Wilson) | TVD | Veredicto |
+|---|---:|---:|---|---:|---|---:|---|
+| `bell` | 2 | 8 | 495 / 490 | 985/1024 = 0,9619 | [0,9484, 0,9720] | 0,0381 | **pass** |
+| `ghz3` | 3 | 12 | 496 / 485 | 981/1024 = 0,9580 | [0,9439, 0,9687] | 0,0420 | **pass** |
+| `ghz5` | 5 | 20 | 496 / 445 | 941/1024 = 0,9189 | [0,9006, 0,9341] | 0,0811 | **pass** |
+| `ghz8` | 8 | 32 | 446 / 428 | 874/1024 = 0,8535 | [0,8305, 0,8739] | 0,1465 | **pass** |
+
+### Mitigación de lectura M3
+
+Cifras corregidas con las matrices de asignación medidas en este mismo job. Son cuasiprobabilidades sin intervalo de confianza. Su dispersión es mayor que la de las brutas en un factor √‖W⁻¹‖₁², que va de 1,07 (`bell`) a 1,30 (fases de `ghz8`).
+
+| n | P mitigada | C mitigada | F mitigada | θ mitigada (rad) | TVD de poblaciones bruta / mitigada | ‖W⁻¹‖₁² de poblaciones |
+|---:|---:|---:|---:|---:|---|---:|
+| 2 | 0,990 | 1,023 | 1,006 | −0,001 | 0,038 / 0,010 | 1,15 |
+| 3 | 0,993 | 0,982 | 0,987 | 0,018 | 0,042 / 0,013 | 1,21 |
+| 5 | 0,978 | 0,969 | 0,974 | −0,002 | 0,081 / 0,051 | 1,35 |
+| 8 | 0,945 | 0,863 | 0,904 | −0,117 | 0,146 / 0,070 | 1,61 |
+
+Para n = 2, C y F mitigadas superan 1, lo que ningún estado físico puede dar. Es la incertidumbre de las cuasiprobabilidades: la C bruta de n = 2 ya tiene σ = 0,014.
+
+Calibración de lectura medida en el job (16 circuitos de 1024 shots), comparada con la que IBM publicaba al ejecutar, que es la misma que usó la predicción:
+
+| Qubit físico | P(0\|0) — `hardware_measured` | P(1\|1) — `hardware_measured` | Error medio en el job | Error de lectura según IBM |
+|---:|---:|---:|---:|---:|
+| 0 | 0,9987 | 0,9937 | 0,38 % | 0,56 % |
+| 1 | 0,9784 | 0,9718 | 2,49 % | 2,20 % |
+| 2 | 0,9998 | 0,9873 | 0,65 % | 1,11 % |
+| 3 | 0,9934 | 0,9939 | 0,63 % | 0,78 % |
+| 4 | 0,9797 | 0,9779 | 2,12 % | 1,65 % |
+| 5 | 0,9988 | 0,9875 | 0,68 % | 0,92 % |
+| 6 | 0,9978 | 0,9888 | 0,67 % | 0,96 % |
+| 7 | 0,9695 | 0,9733 | 2,86 % | 2,50 % |
+
+### Calibración de los qubits usados
+
+`job.properties()` tiene `last_update` 2026-12-11 02:05:07 UTC, 1 h 16 min antes del job. Es la misma calibración que usó la predicción: T1, T2, errores de lectura y errores de `cz` y `rzz` coinciden. El qubit 0 tiene T2 = 30,6 µs, de 4 a 9 veces menos que los demás. Errores de `cz` publicados: 0,25 % (0–1), 0,14 % (1–2), 0,21 % (2–3), 0,22 % (3–4), 0,22 % (4–5), 0,30 % (5–6) y 0,32 % (6–7), que suman 0,82 % en la cadena de `ghz5` y 1,66 % en la de `ghz8`.
+
+### Uso de la cuota de Open Plan
+
+- Antes del envío, UMBRAL estimó 17,77 s (`estimated`): 2 s + 350 µs × 44 PUB × 1024 shots. IBM facturó **14 s**, lo mismo que en la ejecución 4, que tuvo las mismas 45 056 ejecuciones.
+- IBM registra 19,2 s entre «en ejecución» y «terminado».
+- Al verificar la cuenta, antes de enviar, IBM informaba 565 s restantes: confirma los 11 s de la ejecución 5. Después de este job lo esperable son unos 551 s. Las 6 ejecuciones suman 49 s facturados.
+
+### Interpretación (`estimated`)
+
+- **Entrelazamiento genuino de 2, 3, 5 y 8 qubits, certificado con las cuentas en bruto.** El límite inferior al 95 % de F es 0,948, 0,923, 0,873 y 0,781, todos por encima de 0,5. El veredicto no depende de la mitigación. Vale para el estado preparado y medido en este job, en los qubits 0 a 7 de `ibm_marrakesh`.
+- **La predicción acierta más que en las ejecuciones anteriores.** El error medido, 1 − F, es 0,82, 1,01, 1,09 y 1,18 veces el predicho para n = 2, 3, 5 y 8, por debajo de los cocientes de 1,24 a 1,61 vistos con poblaciones. El job y la predicción usan la misma calibración publicada, como la ejecución 4 y la predicción de `ghz_sizes`; en la ejecución 5, IBM había renovado la lectura entre una y otro. La corrección pesimista con la que se aprobó el experimento daba F = 0,723 para n = 8, y la QPU dio 0,797.
+- **La coherencia no se degradó más de lo predicho.** La predicción advertía que el T2 de 30,6 µs del qubit 0 podía hacer que el error de C fuera mucho mayor que el predicho. El error medido de C es de 0,59 a 1,15 veces el predicho. Para n = 2, C medida (0,964) supera a la predicha (0,939), así que el modelo penalizó este circuito más que la QPU. El T2 publicado del qubit 0 es la causa más probable.
+- **Hay un giro de fase en 8 qubits.** θ = −0,114 rad (−6,5°) está a 7,4 desviaciones típicas de 0, mientras que n = 2, 3 y 5 dan |θ| ≤ 0,019 rad (1,4 desviaciones típicas como mucho). El modelo de ruido no tiene errores coherentes y predice θ = 0. Como n = 5 usa los qubits 0 a 4 y no muestra giro, este viene de los qubits 5 a 7 o de la mayor duración del circuito; este job no permite separarlos. El giro no baja F: C usa el módulo de I_n, y un GHZ con otra fase es igual de entrelazado (difiere en una rotación local). La fidelidad con el GHZ de fase 0 sería (P + C cos θ)/2 = 0,794.
+- **Los cuatro tamaños comparten job, qubits y calibración.** Por eso esta curva de F frente a n no tiene la deriva entre jobs que impidió comparar `ghz5` y `ghz8` entre las ejecuciones 4 y 5. Tras M3, el error de poblaciones que queda es 2,2 % para `ghz5` y 5,5 % para `ghz8`, 2,6 y 3,3 veces la suma de los errores de `cz` publicados en sus cadenas. En la ejecución 5, `ghz8` dejó 5,7 %. Es el primer punto de la curva de degradación que usará [#92](https://github.com/clevervi/Umbral/issues/92).
+- **Estimación frente a facturación.** Con un coste fijo de 2 s, los 14 s facturados equivalen a unos 266 µs por ejecución, o entre 244 y 289 µs si lo facturado se aparta hasta 1 s del tiempo real por redondeo. Coincide con las ejecuciones 4 y 5.
+
+### Limitaciones
+
+- Es una sola ejecución en un procesador concreto con la calibración de ese momento.
+- Los 44 PUB comparten qubits físicos, calibración y ventana de ejecución, y la calibración M3 corrige con datos del mismo job.
+- El intervalo de F es normal, por el método delta. C está sesgada hacia arriba en ~σ²/C, unas 2 diezmilésimas para n = 8.
+- La certificación depende del dispositivo: supone que las rotaciones de análisis y la medida hacen lo que dicen, como en Monz et al. (2011). No es una prueba independiente del dispositivo ni una tomografía. F es la fidelidad con el GHZ de fase óptima, no una caracterización completa del estado.
+- M3 supone errores de lectura independientes por qubit y corrige solo la lectura. Las cifras mitigadas no tienen intervalo de confianza, pueden superar 1 y no sustituyen a las brutas, que son las que deciden el veredicto.
+- Usa 8 qubits de 156 y profundidad 34. No dice nada sobre la viabilidad de algoritmos criptográficos de tamaño real ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)).

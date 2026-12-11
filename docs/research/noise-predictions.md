@@ -1,6 +1,6 @@
 # Predicciones con ruido
 
-Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18) y [#104](https://github.com/clevervi/Umbral/issues/104), M10. Estado: **3 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo.
+Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18) y [#104](https://github.com/clevervi/Umbral/issues/104), M10. Estado: **3 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después.
 
 Una predicción con ruido (`umbral qpu predict`, `action = predict` en [`qpu.yml`](../../.github/workflows/qpu.yml)) pasa la misma barrera económica que un envío, compila el experimento como lo haría `submit`, lee la calibración que el backend publica en ese momento y simula el circuito transpilado con Qiskit Aer (matriz densidad). No envía ningún job ni gasta cuota. Todo lo que produce es clase `simulated` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): sirve para decidir si un experimento dará señal antes de gastar cuota, nunca como resultado de hardware. Cómo lanzarla: [activación de QPU](../operations/qpu-activation.md#predecir-con-ruido-antes-de-enviar).
 
@@ -72,9 +72,22 @@ Lectura (`estimated`):
 
 - Con la corrección pesimista usada para `ghz8` (el error predicho por 1,61, el peor cociente visto), F queda en 0,927, 0,898, 0,833 y 0,723. Para que F de 8 qubits no pase el umbral de 0,5, el error real tendría que ser 2,9 veces el predicho.
 - Esos cocientes (1,24 a 1,61) se midieron sobre poblaciones. La coherencia es además sensible al desfase en reposo, que el modelo no incluye, y el qubit 0, que queda en superposición desde la primera puerta y espera mientras avanza la cadena de `cz`, tiene T2 = 30,6 µs, de 4 a 9 veces menos que los demás. El error de C puede ser, por tanto, proporcionalmente mayor que el de P. Aun con el error de C tres veces el predicho (C ≈ 0,32 para n = 8) y el de P 1,61 veces (P ≈ 0,81), F de 8 qubits sería ≈ 0,57.
-- Por eso el PR que publica esta predicción pasa `ghz_parity` de candidato a la lista de experimentos que se pueden enviar.
+- Por eso el [PR 119](https://github.com/clevervi/Umbral/pull/119) pasó `ghz_parity` de candidato a la lista de experimentos que se pueden enviar.
 
 Coste estimado del envío (fórmula de IBM, `estimated`): 22,07 s con 2048 shots sin mitigación (57 344 ejecuciones), y 17,77 s con `mitigation = m3` y 1024 shots (28 + 16 = 44 PUB, 45 056 ejecuciones). Son las mismas ejecuciones que la ejecución 4, que facturó 14 s. Con M3 y 2048 shots, o sin M3 y 4096, el job supera el tope de 65 536 ejecuciones y se rechaza. La predicción vale para `ibm_marrakesh` y la calibración que tenía al predecir.
+
+### Resultado en la QPU
+
+La [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) (run [48705128504](https://github.com/clevervi/Umbral/actions/runs/48705128504)) envió `ghz_parity` a `ibm_marrakesh` con 1024 shots y M3. Los 28 QASM transpilados son los de la predicción, y la calibración publicada era la misma (2026-12-11 02:05:07).
+
+| n | F predicha — `simulated` | Corrección pesimista — `estimated` | F medida en bruto [IC 95 %] — `hardware_measured` | F mitigada con M3 — `hardware_mitigated` | Error medido / predicho |
+|---:|---:|---:|---|---:|---:|
+| 2 | 0,955 | 0,927 | 0,963 [0,948, 0,978], **pass** | 1,006 | 0,82 |
+| 3 | 0,937 | 0,898 | 0,936 [0,923, 0,949], **pass** | 0,987 | 1,01 |
+| 5 | 0,896 | 0,833 | 0,887 [0,873, 0,901], **pass** | 0,974 | 1,09 |
+| 8 | 0,828 | 0,723 | 0,797 [0,781, 0,812], **pass** | 0,904 | 1,18 |
+
+El error medido, 1 − F, queda entre 0,82 y 1,18 veces el predicho, más cerca que en los contrastes con poblaciones (1,24 a 1,61). El temor a que la coherencia se degradara mucho más que lo predicho por el T2 del qubit 0 no se cumplió: el error de C fue de 0,59 a 1,15 veces el predicho. Lo que el modelo no previó es un giro de fase de −0,114 rad en 8 qubits, porque no tiene errores coherentes. No baja F, pero deja `ghz8_phi2`, cuya paridad ideal es pequeña, en **inconclusive** en lugar del **pass** predicho.
 
 ## Limitaciones
 
