@@ -1,11 +1,12 @@
-"""Aritmética modular reversible escalable, sin tablas (#132).
+"""Aritmética modular reversible escalable, sin tablas (#132, #133).
 
 Primer bloque de la suma de puntos de Shor para el ECDLP (Roetteler, Naehrig, Svore y Lauter,
-ASIACRYPT 2017, arXiv:1706.06752): suma, resta, duplicación, multiplicación y cuadrado módulo
-un primo p, construidos solo con ``x``, ``cx`` y ``ccx`` (Toffoli). Al contrario que la suma de
-puntos por tabla de :mod:`umbral.research.ecdlp_toy` (``CONSTRUCTION = "table"``), el número de
-puertas crece de forma polinómica con n = bits de p y ningún circuito depende de los valores de
-los registros: solo entran p y, en las operaciones con constante, la constante.
+ASIACRYPT 2017, arXiv:1706.06752): suma, resta, duplicación, multiplicación, cuadrado e
+inversión módulo un primo p, construidos solo con ``x``, ``cx`` y ``ccx`` (Toffoli). Al
+contrario que la suma de puntos por tabla de :mod:`umbral.research.ecdlp_toy`
+(``CONSTRUCTION = "table"``), el número de puertas crece de forma polinómica con n = bits de
+p y ningún circuito depende de los valores de los registros: solo entran p y, en las
+operaciones con constante, la constante.
 
 **Un generador, tres destinos.** Cada operación emite sus puertas a un :class:`GateSink`:
 
@@ -31,17 +32,19 @@ Construcciones (todas reversibles; la inversa recorre los pasos al revés):
   ``cx`` desde un control) y se suma con el sumador anterior.
 - **Suma modular** b ← (a + b) mod p: suma, resta de p, el bit alto decide si se vuelve a
   sumar p, y la bandera se descomputa comparando el resultado con a (Vedral, Barenco y Ekert,
-  arXiv:quant-ph/9511018; Roetteler et al. 2017, §3). 10n + 4 Toffoli.
+  arXiv:quant-ph/9511018; Roetteler et al. 2017). 10n + 4 Toffoli.
 - **Suma modular controlada**: copia c·a a un registro auxiliar con n Toffoli, suma modular y
   borra la copia. 12n + 4 Toffoli.
 - **Duplicación modular** x ← 2x mod p: desplazamiento por reetiquetado (sin puertas), resta
   de p y suma controlada de p; la bandera se descomputa con la paridad, porque p es impar
-  (Roetteler et al. 2017, §3.2). 4n + 4 Toffoli.
+  (Roetteler et al. 2017). 4n + 4 Toffoli.
 - **Multiplicación modular** z ← x·y mod p, fuera de sitio, por duplicar y sumar (Horner):
   n sumas modulares controladas y n - 1 duplicaciones. 16n² + 4n - 4 Toffoli. El **cuadrado**
   es la misma construcción con y = x.
 - **Multiplicación por una constante** z ← z + k·x mod p: n sumas modulares de constantes
   controladas por los bits de x. 10n² + 4n Toffoli.
+- **Inversión modular** z ← z + x⁻¹ mod p: Euclides binario de Kaliski con 2n iteraciones fijas,
+  r y s reducidos módulo p, y Bennett (calcular, copiar, descomputar). 122n² + 48n Toffoli.
 
 No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
 de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
@@ -59,7 +62,7 @@ from dataclasses import dataclass
 from typing import Final, Literal, Protocol
 
 from umbral.engines.ir import Circuit, CircuitBuilder
-from umbral.research.arithmetic import is_prime
+from umbral.research.arithmetic import is_prime, mod_inverse
 
 __all__ = [
     "CONSTRUCTION",
@@ -86,6 +89,7 @@ __all__ = [
     "mod_add",
     "mod_add_constant",
     "mod_double",
+    "mod_inv",
     "mod_mul",
     "mod_mul_constant",
     "mod_square",
@@ -109,6 +113,7 @@ OperationName = Literal[
     "mod_mul",
     "mod_square",
     "mod_mul_constant",
+    "mod_inv",
 ]
 
 OPERATIONS: Final[tuple[OperationName, ...]] = (
@@ -121,6 +126,7 @@ OPERATIONS: Final[tuple[OperationName, ...]] = (
     "mod_mul",
     "mod_square",
     "mod_mul_constant",
+    "mod_inv",
 )
 """Operaciones que :func:`build_operation`, :func:`count_operation` y
 :func:`evaluate_operation` saben montar con sus registros."""
@@ -560,6 +566,134 @@ def mod_mul_constant(  # noqa: PLR0913 - registros, módulo y opciones keyword-o
     _run(steps, inverse)
 
 
+# --- Inversión modular (#133) --------------------------------------------------------------
+
+
+def _cswap_gates(control: int, a: Sequence[int], b: Sequence[int]) -> list[tuple[int, ...]]:
+    """Intercambio controlado de dos registros: un Toffoli y dos ``cx`` por qubit (Fredkin)."""
+    gates: list[tuple[int, ...]] = []
+    for qa, qb in zip(a, b, strict=True):
+        gates += [(qb, qa), (control, qa, qb), (qb, qa)]
+    return gates
+
+
+def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia y p
+    m: Machine,
+    u: list[int],
+    v: list[int],
+    r: list[int],
+    s: list[int],
+    history: tuple[int, int],
+    p: int,
+) -> list[Step]:
+    """Una iteración del Euclides binario de Kaliski, con aritmética módulo p en r y s.
+
+    Casos (u y v nunca son pares a la vez porque mcd(u, v) = 1):
+
+    - u par: u ← u/2, s ← 2s;
+    - u impar, v par: v ← v/2, r ← 2r;
+    - u, v impares, u > v: u ← (u - v)/2, r ← r + s, s ← 2s;
+    - u, v impares, u ≤ v: v ← (v - u)/2, s ← s + r, r ← 2r.
+
+    Los dos últimos de cada par son el primero con (u, s) y (v, r) intercambiados, así que se
+    guardan dos bits: h = ¬(u₀ ∧ v₀) (algún par) y sw = «hay que intercambiar» (u impar y, o
+    bien v par, o bien u ≤ v). Con el intercambio hecho, la iteración es siempre: si ¬h,
+    u ← u - v y r ← r + s; después s ← 2s y u ← u/2 (un reetiquetado: u es par). Cuando v ya
+    vale 0, u = 1 y la iteración solo duplica r, así que el número de iteraciones es fijo.
+    """
+    h, sw = history
+    n = len(u)
+
+    def parity(inv: bool) -> None:
+        m.gates([(u[0], v[0], h), (h,)], inv)
+
+    def swap_flag(inv: bool) -> None:
+        def odd_even(inv2: bool) -> None:
+            m.gates([(v[0],), (u[0], v[0], sw), (v[0],)], inv2)
+
+        (borrow,) = m.borrow(1)
+        steps: list[Step] = [
+            odd_even,
+            lambda inv2: add(m, u, v, borrow, inverse=not inv2),  # borrow = [v < u]
+            lambda inv2: m.gates([(h,), (borrow,), (h, borrow, sw), (borrow,), (h,)], inv2),
+            lambda inv2: add(m, u, v, borrow, inverse=inv2),
+        ]
+        _run(steps, inv)
+        m.give_back([borrow])
+
+    def swap(inv: bool) -> None:
+        m.gates(_cswap_gates(sw, u, v) + _cswap_gates(sw, r[:n], s[:n]), inv)
+
+    def subtract(inv: bool) -> None:
+        tmp = m.borrow(n)
+        copy = [(h,), *[(h, q, t) for q, t in zip(v, tmp, strict=True)], (h,)]
+        m.gates(copy, False)
+        add(m, tmp, u, inverse=not inv)
+        m.gates(copy, True)
+        m.give_back(tmp)
+
+    def accumulate(inv: bool) -> None:
+        m.gates([(h,)], False)
+        controlled_mod_add(m, h, s[:n], r, p, inverse=inv)
+        m.gates([(h,)], True)
+
+    def halve(inv: bool) -> None:
+        u[:] = u[-1:] + u[:-1] if inv else u[1:] + u[:1]
+
+    return [
+        parity,
+        swap_flag,
+        swap,
+        subtract,
+        accumulate,
+        lambda inv: mod_double(m, s, p, inverse=inv),
+        halve,
+        swap,
+    ]
+
+
+def mod_inv(
+    m: Machine, x: Sequence[int], z: Sequence[int], p: int, *, inverse: bool = False
+) -> None:
+    """z ← z + x⁻¹ mod p fuera de sitio (0 si x = 0), con x de n qubits y z de n + 1, en [0, p).
+
+    Euclides binario de Kaliski (*IEEE Trans. Computers* 44(8), 1995), como en Roetteler et al.
+    (2017) pero con r y s reducidos módulo p en cada paso: tras exactamente 2n
+    iteraciones, r ≡ -x⁻¹·2²ⁿ (mod p) y la corrección es una multiplicación por la constante
+    -2⁻²ⁿ mod p. Cada iteración deja dos bits de historia (4n qubits en total), así que se usa
+    el esquema de Bennett: calcular, copiar el resultado a z y descomputar, y todos los
+    registros auxiliares vuelven a |0⟩. Con ``inverse`` resta x⁻¹ de z.
+    """
+    _prime(p)
+    n = len(x)
+    if len(z) != n + 1 or p >> n:
+        raise ValueError(f"mod_inv necesita p < 2ⁿ, x de n qubits y z de n + 1 (n = {n})")
+    _check_distinct(x, z)
+    u, v = m.borrow(n), m.borrow(n)
+    r, s = m.borrow(n + 1), m.borrow(n + 1)
+    history = m.borrow(4 * n)
+    load: list[tuple[int, ...]] = [
+        *[(q,) for i, q in enumerate(u) if (p >> i) & 1],
+        (s[0],),
+        *[(a, b) for a, b in zip(x, v, strict=True)],
+    ]
+    kaliski: list[Step] = [lambda inv: m.gates(load, inv)]
+    for i in range(2 * n):
+        kaliski += _kaliski_iteration(m, u, v, r, s, (history[2 * i], history[2 * i + 1]), p)
+    correction = (-pow(2, -2 * n, p)) % p
+    steps: list[Step] = [
+        lambda inv: _run(kaliski, inv),
+        lambda inv: mod_mul_constant(m, correction, r[:n], z, p, inverse=inv),
+        lambda inv: _run(kaliski, not inv),
+    ]
+    _run(steps, inverse)
+    m.give_back(history)
+    m.give_back(s)
+    m.give_back(r)
+    m.give_back(v)
+    m.give_back(u)
+
+
 # --- Operaciones completas: registros, circuito, recuento y evaluación ----------------------
 
 
@@ -603,7 +737,7 @@ def operation_registers(name: OperationName, n: int) -> dict[str, int]:  # noqa:
             return {"x": n, "y": n, "z": n + 1}
         case "mod_square":
             return {"x": n, "z": n + 1}
-        case "mod_mul_constant":
+        case "mod_mul_constant" | "mod_inv":
             return {"x": n, "z": n + 1}
     raise ValueError(f"operación desconocida: {name!r}")
 
@@ -634,6 +768,8 @@ def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> Operat
             mod_square(m, regs["x"], regs["z"], p)
         case "mod_mul_constant":
             mod_mul_constant(m, constant, regs["x"], regs["z"], p)
+        case "mod_inv":
+            mod_inv(m, regs["x"], regs["z"], p)
     return OperationResult({k: tuple(v) for k, v in regs.items()}, m.pool.num_qubits)
 
 
@@ -674,6 +810,7 @@ def toffoli_formula(name: OperationName, n: int) -> int:
         "mod_mul": 16 * n * n + 4 * n - 4,
         "mod_square": 16 * n * n + 2 * n - 4,
         "mod_mul_constant": 10 * n * n + 4 * n,
+        "mod_inv": 122 * n * n + 48 * n,
     }
     if name not in formulas:
         raise ValueError(f"operación desconocida: {name!r}")
@@ -705,6 +842,9 @@ def expected_output(
             out["z"] = inputs["x"] * inputs["x"] % p
         case "mod_mul_constant":
             out["z"] = (inputs["z"] + constant * inputs["x"]) % p
+        case "mod_inv":
+            inv = mod_inverse(inputs["x"], p) if inputs["x"] % p else 0
+            out["z"] = (inputs.get("z", 0) + inv) % p
     return out
 
 
@@ -748,6 +888,7 @@ SCALING_OPERATIONS: Final[tuple[OperationName, ...]] = (
     "mod_mul",
     "mod_square",
     "mod_mul_constant",
+    "mod_inv",
 )
 
 _LARGE_PRIME_OFFSETS: Final = {128: 159, 256: 189}
