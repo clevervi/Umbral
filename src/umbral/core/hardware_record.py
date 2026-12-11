@@ -25,7 +25,8 @@ expresa, para cada circuito:
 - (v2) la calibración de lectura, si existe, tiene preparaciones del mismo ancho que sus qubits,
   nombres únicos, cuentas de todos sus circuitos o de ninguno (y solo si los circuitos del
   experimento tienen las suyas), y una matriz por qubit calibrado; una versión mitigada exige
-  cuentas, matrices y cuasiprobabilidades que sumen 1 con el ancho del circuito;
+  cuentas, matrices y cuasiprobabilidades que sumen 1 con el ancho del circuito, y el análisis
+  mitigado del experimento (``analysis_mitigated``, #104) exige la versión mitigada de todos;
 - a partir de ``submitted`` hay un job con identificador remoto;
 - ``hardware_measured`` equivale a que todas las comprobaciones de procedencia sean verdaderas.
 
@@ -192,7 +193,10 @@ def _readout_invariants(data: Mapping[str, Any], measured: bool) -> list[str]:
     circuits = cast("Sequence[Mapping[str, Any]]", data["circuits"])
     mitigated = [i for i, c in enumerate(circuits) if c.get("mitigated") is not None]
     if readout is None:
-        return [f"circuits/{i}/mitigated exige readout_mitigation" for i in mitigated]
+        errors = [f"circuits/{i}/mitigated exige readout_mitigation" for i in mitigated]
+        if data.get("analysis_mitigated") is not None:
+            errors.append("analysis_mitigated exige readout_mitigation")
+        return errors
     errors = _calibration_invariants(data, readout, measured)
     assignment = readout["assignment"]
     for index in mitigated:
@@ -205,6 +209,8 @@ def _readout_invariants(data: Mapping[str, Any], measured: bool) -> list[str]:
             errors.append(f"{prefix}: claves de ancho distinto de num_clbits")
         if abs(math.fsum(quasi.values()) - 1.0) > PROBABILITY_TOLERANCE:
             errors.append(f"{prefix}: las cuasiprobabilidades no suman 1")
+    if data.get("analysis_mitigated") is not None and len(mitigated) != len(circuits):
+        errors.append("analysis_mitigated exige la versión mitigada de todos los circuitos")
     return errors
 
 

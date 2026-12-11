@@ -5,8 +5,8 @@
 #   pasan por env: y los valida `umbral qpu check-request` antes de pedir ninguna aprobación.
 #   Un experimento puede llevar varios circuitos, que viajan en un solo job (#96).
 # - `predict` (#102) simula el experimento con la calibración publicada del backend: no envía
-#   ningún job ni gasta cuota. Es la única acción que admiten los candidatos de una etapa de
-#   qubits aún no aprobada (hoy ninguno; ghz8 se aprobó con su predicción).
+#   ningún job ni gasta cuota. Es la única acción que admiten los candidatos (hoy ghz_parity,
+#   #104) hasta que un PR publique su predicción y los apruebe.
 # - El job `prepare` no recibe secretos. El job `qpu` usa el Environment `ibm-quantum-open`
 #   (solo rama main y revisor obligatorio); los secretos solo se exponen a los pasos que hablan
 #   con IBM.
@@ -26,9 +26,9 @@ on:
         options: [check-account, submit, recover, predict]
         default: check-account
       experiment:
-        description: "Experimento de la lista cerrada (ghz8: GHZ de 8 qubits, etapa de 8 qubits)"
+        description: "Experimento de la lista cerrada (ghz_parity: fidelidad GHZ por paridad, n = 2, 3, 5 y 8; solo predict hasta aprobarlo)"
         type: choice
-        options: [bell, ghz3, ghz5, ghz_sizes, ghz8]
+        options: [bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity]
         default: bell
       shots:
         description: "Disparos por circuito (más disparos, más tiempo de QPU; tope de 65 536 ejecuciones por job)"

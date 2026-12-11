@@ -591,9 +591,9 @@ def fakes() -> SimpleNamespace:
 
 @pytest.fixture
 def candidate(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
-    """Candidato de una etapa sin aprobar (GHZ de 9 qubits), inyectado en las listas de
-    experimentos y en la CLI. Desde que ``ghz8`` se aprobó no hay candidatos reales, y las
-    pruebas de «solo predict» necesitan uno."""
+    """Candidato de una etapa sin aprobar (GHZ de 9 qubits), añadido a las listas de
+    experimentos y a la CLI. El único candidato real, ``ghz_parity`` (#104), está en una etapa
+    aprobada; las pruebas de una etapa sin aprobar necesitan este."""
     ghz9 = HardwareExperiment(
         key="ghz9",
         experiment_id=GHZ_ID,
@@ -602,7 +602,7 @@ def candidate(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
         batch=(BatchCircuit(build=lambda: ghz_circuit(9), validator=validate_ghz),),
         max_qubits=9,
     )
-    candidates = MappingProxyType({"ghz9": ghz9})
+    candidates = MappingProxyType({**experiments.CANDIDATES, "ghz9": ghz9})
     predictable = MappingProxyType({**experiments.EXPERIMENTS, **candidates})
     monkeypatch.setattr(experiments, "CANDIDATES", candidates)
     monkeypatch.setattr(experiments, "PREDICTABLE", predictable)

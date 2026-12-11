@@ -129,6 +129,15 @@ def test_mitigation_recomputes_from_calibration_counts(path: Path) -> None:
         metrics = mitigated_metrics(result.quasi_probabilities, entry["reference"]["probabilities"])
         for name, value in metrics.items():
             assert math.isclose(stored["metrics"][name], value, abs_tol=1e-9)
+    quasi = [entry["mitigated"]["quasi_probabilities"] for entry in record["circuits"]]
+    analysis = experiment_for(record).analyze_mitigated(quasi)
+    stored_analysis = record.get("analysis_mitigated")
+    assert (analysis is None) == (stored_analysis is None)
+    if analysis is not None and stored_analysis is not None:
+        assert stored_analysis["evidence_class"] == "hardware_mitigated"
+        assert set(analysis) == set(stored_analysis["metrics"])
+        for name, value in analysis.items():
+            assert math.isclose(stored_analysis["metrics"][name], value, abs_tol=1e-9)
 
 
 @pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)

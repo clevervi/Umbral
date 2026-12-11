@@ -414,6 +414,48 @@ def test_readout_counts_follow_the_experiment_counts(make_record: RecordFactory)
         validate_hardware_run_dict(record)
 
 
+_ANALYSIS_MITIGATED: dict[str, Any] = {
+    "evidence_class": "hardware_mitigated",
+    "method": "m3",
+    "metrics": {"n2_fidelity": 0.99, "n2_coherence": 0.98},
+}
+
+
+def test_mitigated_analysis_is_optional_and_needs_every_circuit_mitigated(
+    make_record: RecordFactory,
+) -> None:
+    record = _readout(make_record())
+    validate_hardware_run_dict(record)  # ausente: registros anteriores a #104
+    record["analysis_mitigated"] = None
+    validate_hardware_run_dict(record)
+    record["analysis_mitigated"] = copy.deepcopy(_ANALYSIS_MITIGATED)
+    validate_hardware_run_dict(record)
+    unmitigated = _readout(make_record(), mitigated=False)
+    unmitigated["analysis_mitigated"] = copy.deepcopy(_ANALYSIS_MITIGATED)
+    with pytest.raises(HardwareRunValidationError, match="mitigada de todos los circuitos"):
+        validate_hardware_run_dict(unmitigated)
+    raw = make_record()
+    raw["analysis_mitigated"] = copy.deepcopy(_ANALYSIS_MITIGATED)
+    with pytest.raises(HardwareRunValidationError, match="analysis_mitigated exige readout"):
+        validate_hardware_run_dict(raw)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"evidence_class": "hardware_measured"},
+        {"metrics": {}},
+        {"metrics": {"n2_fidelity": "0.9"}},
+        {"verdict": "pass"},
+    ],
+)
+def test_mitigated_analysis_schema(make_record: RecordFactory, change: dict[str, Any]) -> None:
+    record = _readout(make_record())
+    record["analysis_mitigated"] = {**_ANALYSIS_MITIGATED, **change}
+    with pytest.raises(HardwareRunValidationError, match="analysis_mitigated"):
+        validate_hardware_run_dict(record)
+
+
 def test_mitigated_class_is_fixed(make_record: RecordFactory) -> None:
     record = _readout(make_record())
     record["circuits"][0]["mitigated"]["evidence_class"] = "hardware_measured"

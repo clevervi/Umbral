@@ -56,9 +56,13 @@ MAX_EXECUTION_TIME_S: Final = 30
 """Tope de tiempo de QPU por job completo, con todos sus circuitos (``max_execution_time`` del
 Sampler); el proveedor cancela el job si lo supera."""
 
-MAX_CIRCUITS: Final = 24
-"""Circuitos (PUB) por job (#96). Todos se envían en un solo ``Sampler.run`` para pagar una
-vez el coste fijo por job; el tope de tiempo y la cuota se aplican al job completo."""
+MAX_CIRCUITS: Final = 48
+"""Circuitos (PUB) por job (#96), calibración de lectura incluida. Todos se envían en un solo
+``Sampler.run`` para pagar una vez el coste fijo por job; el tope de tiempo y la cuota se aplican
+al job completo. IBM no limita el número de PUB por job, sino las ejecuciones y los bits de
+salida (https://quantum.cloud.ibm.com/docs/en/guides/job-limits); lo que manda aquí es
+:data:`MAX_EXECUTIONS_PER_JOB`. Se subió de 24 a 48 para ``ghz_parity`` (#104): 28 circuitos y,
+con M3 en 8 qubits, 16 de calibración."""
 
 MAX_EXECUTIONS_PER_JOB: Final = 65_536
 """Ejecuciones (PUB · shots) por job (#97), p. ej. 16 circuitos de 4096 shots. Con la fórmula de

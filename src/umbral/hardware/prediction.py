@@ -7,7 +7,8 @@ para los qubits que usarían los circuitos y los simula con ese ruido
 
 El resultado es un registro ``noise_prediction`` (:mod:`umbral.core.prediction_record`) con la
 distribución exacta predicha, las cuentas esperadas con los shots pedidos y el veredicto que
-daría el criterio de validación del experimento con ellas. Su clase de evidencia es
+daría el criterio de validación de cada circuito con ellas (y el del experimento completo, si
+define uno: ``analysis``). Su clase de evidencia es
 ``simulated``: sirve para decidir si un experimento dará señal, nunca como resultado de hardware.
 
 Admite los experimentos enviables y los candidatos de etapas aún no aprobadas
@@ -193,5 +194,8 @@ def predict(
         "circuits": entries,
         "evidence": {"class": "simulated"},
     }
+    analysis = experiment.analyze([entry["predicted"]["expected_counts"] for entry in entries])
+    if analysis is not None:
+        record["analysis"] = analysis.to_dict()
     path = save_prediction(record, prediction_path(out_dir, record["run_id"]))
     return record, path

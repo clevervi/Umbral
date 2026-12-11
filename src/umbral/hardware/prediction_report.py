@@ -26,7 +26,7 @@ _LIMITATIONS = (
     "ser otra.",
     "Las cuentas esperadas son la distribución por los shots, sin muestreo: el veredicto "
     "predicho no incluye la variación estadística de una ejecución real más allá del intervalo "
-    "de Wilson.",
+    "de cada criterio.",
 )
 
 
@@ -43,7 +43,7 @@ def _stage(record: Mapping[str, Any]) -> str:
     if execution["stage_approved"]:
         return f"etapa aprobada de {execution['max_qubits']} qubits (se puede enviar)"
     return (
-        f"candidato de la etapa de {execution['max_qubits']} qubits, aún no aprobada (solo predict)"
+        f"candidato de {execution['max_qubits']} qubits, aún no aprobado para enviar (solo predict)"
     )
 
 
@@ -70,6 +70,8 @@ def render_prediction_summary(record: Mapping[str, Any]) -> str:
         f"  - `{c['name']}` ({c['num_qubits']} qubits): {_verdict(c['predicted']['validation'])}"
         for c in record["circuits"]
     ]
+    if record.get("analysis"):
+        lines.append(f"- Veredicto predicho del experimento: {_verdict(record['analysis'])}")
     return "\n".join(lines) + "\n"
 
 
@@ -145,6 +147,25 @@ def _circuit_section(index: int, circuit: Mapping[str, Any], shots: int) -> list
     return lines
 
 
+def _analysis_section(record: Mapping[str, Any]) -> list[str]:
+    analysis = record.get("analysis")
+    if not analysis:
+        return []
+    return [
+        "## Veredicto predicho del experimento",
+        "",
+        f"Criterio: {analysis['criterion']}",
+        "",
+        "| Métrica predicha | Valor |",
+        "|---|---:|",
+        *[f"| `{k}` | {_fmt(v)} |" for k, v in sorted(analysis["metrics"].items())],
+        "",
+        f"Veredicto predicho: **{analysis['verdict']['status']}** — "
+        f"{analysis['verdict']['detail']}",
+        "",
+    ]
+
+
 def render_prediction_report(record: Mapping[str, Any]) -> str:
     """Informe completo: procedencia, modelo, resumen, sección por circuito y calibración."""
     provider = record["provider"]
@@ -184,6 +205,7 @@ def render_prediction_report(record: Mapping[str, Any]) -> str:
             for i, c in enumerate(record["circuits"])
         ],
         "",
+        *_analysis_section(record),
         "## Predicción por circuito",
         "",
     ]

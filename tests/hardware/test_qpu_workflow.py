@@ -10,11 +10,12 @@ import dataclasses
 import io
 import re
 from pathlib import Path
+from types import MappingProxyType
 
 import pytest
 
 from umbral.core.hardware import ExecutionLimits
-from umbral.hardware import cli
+from umbral.hardware import cli, experiments
 from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
 from umbral.hardware.experiments import EXPERIMENTS, PREDICTABLE, HardwareExperiment
 from umbral.hardware.limits import ALLOWED_SHOTS, SHOT_CHOICES, execution_limits
@@ -183,7 +184,7 @@ def test_check_request_predict_never_submits() -> None:
 def test_check_request_predict_of_a_candidate(candidate: HardwareExperiment) -> None:
     code, out = _request("--action", "predict", "--experiment", candidate.key, "--shots", "1024")
     assert code == 0
-    assert "candidato de la etapa de 9 qubits, aún no aprobada" in out
+    assert "candidato de 9 qubits, aún no aprobado para enviar (solo predict)" in out
 
 
 def test_check_request_rejects_a_submit_of_a_candidate(candidate: HardwareExperiment) -> None:
@@ -218,6 +219,43 @@ def test_check_request_submits_ghz8_in_its_stage() -> None:
     assert "Tiempo de QPU estimado: 14.19 s para 34816 ejecuciones" in out
 
 
+def test_check_request_ghz_parity_is_prediction_only() -> None:
+    code, out = _request("--action", "predict", "--experiment", "ghz_parity", "--shots", "2048")
+    assert code == 0
+    assert "28 circuitos, 2048 shots por circuito" in out
+    assert "candidato de 8 qubits, aún no aprobado para enviar (solo predict)" in out
+    code, out = _request(
+        "--action", "submit", "--experiment", "ghz_parity", "--shots", "1024",
+        "--confirm", CONFIRMATION,
+    )  # fmt: skip
+    assert code == 4
+    assert "ghz_parity es candidato: solo admite 'predict'" in out
+
+
+def test_check_request_costs_of_ghz_parity_once_approved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    approved = dataclasses.replace(experiments.CANDIDATES["ghz_parity"], candidate=False)
+    predictable = MappingProxyType({**PREDICTABLE, "ghz_parity": approved})
+    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
+    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
+    submit = ("--action", "submit", "--experiment", "ghz_parity", "--confirm", CONFIRMATION)
+    code, out = _request(*submit, "--shots", "2048")
+    assert code == 0
+    assert "Tiempo de QPU estimado: 22.07 s para 57344 ejecuciones" in out
+    assert "≤ 48 circuitos" in out
+    code, out = _request(*submit, "--shots", "1024", "--mitigation", "m3")
+    assert code == 0
+    assert "M3, 16 circuitos de calibración en el mismo job" in out
+    assert "Tiempo de QPU estimado: 17.77 s para 45056 ejecuciones" in out
+    code, out = _request(*submit, "--shots", "2048", "--mitigation", "m3")
+    assert code == 4
+    assert "90112 ejecuciones (44 circuitos · 2048 shots) y supera el tope de 65536" in out
+    code, out = _request(*submit, "--shots", "4096")
+    assert code == 4
+    assert "114688 ejecuciones (28 circuitos · 4096 shots)" in out
+
+
 def _status() -> str:
     out = io.StringIO()
     assert main(["status"], environ={}, stdout=out) == 0
@@ -228,11 +266,11 @@ def test_status_shows_the_approved_stages() -> None:
     out = _status()
     assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8" in out
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos" not in out
+    assert "candidatos (solo predict): ghz_parity\n" in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): {candidate.key}" in _status()
+    assert f"candidatos (solo predict): ghz_parity, {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:
@@ -266,7 +304,7 @@ def test_check_request_rejects_a_submit_over_the_execution_cap(
     def tight(shots: int, **kwargs: int) -> ExecutionLimits:
         return dataclasses.replace(execution_limits(shots, **kwargs), max_executions=3071)
 
-    monkeypatch.setattr(cli, "execution_limits", tight)
+    monkeypatch.setattr(experiments, "execution_limits", tight)
     code, out = _request("--action", "submit", *SIZES, "--confirm", CONFIRMATION)
     assert code == 4
     assert "3072 ejecuciones (3 circuitos · 1024 shots) y supera el tope de 3071" in out
@@ -276,7 +314,7 @@ def test_check_request_rejects_a_submit_over_the_job_cap(monkeypatch: pytest.Mon
     def tight(shots: int, **kwargs: int) -> ExecutionLimits:
         return dataclasses.replace(execution_limits(shots, **kwargs), max_execution_time_s=2)
 
-    monkeypatch.setattr(cli, "execution_limits", tight)
+    monkeypatch.setattr(experiments, "execution_limits", tight)
     code, out = _request("--action", "submit", *BASE, "--confirm", CONFIRMATION)
     assert code == 4
     assert "petición rechazada: [umbral] el job estimado (2.36 s para 1024 ejecuciones)" in out

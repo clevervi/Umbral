@@ -220,6 +220,26 @@
       "description": "Veredicto del experimento completo, calculado con las cuentas de todos los circuitos; null si el experimento no lo define o aún no hay cuentas.",
       "oneOf": [{"type": "null"}, {"$ref": "#/$defs/validation"}]
     },
+    "analysis_mitigated": {
+      "description": "Métricas del experimento completo con las cuasiprobabilidades mitigadas de todos los circuitos (#104). Clase hardware_mitigated, sin veredicto ni intervalo: el veredicto es el de analysis, con las cuentas en bruto. Opcional: null o ausente si no hay mitigación de todos los circuitos o el experimento no la define.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["evidence_class", "method", "metrics"],
+          "properties": {
+            "evidence_class": {"const": "hardware_mitigated"},
+            "method": {"$ref": "#/$defs/nonEmptyString"},
+            "metrics": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {"type": "number"}
+            }
+          }
+        }
+      ]
+    },
     "evidence": {
       "type": "object",
       "additionalProperties": false,

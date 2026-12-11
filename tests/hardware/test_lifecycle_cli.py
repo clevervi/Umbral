@@ -16,6 +16,7 @@ import json
 import math
 from collections.abc import Callable
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -29,11 +30,13 @@ from umbral.core.hardware import (
 )
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.engines.ir import CircuitBuilder
-from umbral.hardware import lifecycle
+from umbral.hardware import experiments, lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.cost import estimate_job
 from umbral.hardware.experiments import (
+    CANDIDATES,
     EXPERIMENTS,
+    PREDICTABLE,
     BatchCircuit,
     HardwareExperiment,
     get_experiment,
@@ -52,12 +55,13 @@ from umbral.hardware.lifecycle import (
     save_record,
     submit,
 )
-from umbral.hardware.limits import MAX_EXECUTIONS_PER_JOB, MAX_JOB_TAGS
+from umbral.hardware.limits import MAX_CIRCUITS, MAX_EXECUTIONS_PER_JOB, MAX_JOB_TAGS
 from umbral.hardware.readout import (
     MITIGATION_CHOICES,
     AssignmentMatrix,
     balanced_preparations,
 )
+from umbral.hardware.report import render_report, render_summary
 from umbral.hardware.validation import validate_ghz
 from umbral.research.entanglement import ghz_circuit, ideal_distribution
 
@@ -133,7 +137,7 @@ def test_new_record_is_prepared_and_offline(
     assert circuit["name"] == "ghz3"
     assert circuit["reference"]["probabilities"] == pytest.approx(ideal_distribution(3))
     assert circuit["result"] is None
-    assert loaded["execution"]["max_circuits"] == 24
+    assert loaded["execution"]["max_circuits"] == MAX_CIRCUITS == 48
     assert loaded["execution"]["initial_layout"] is None
     assert loaded["analysis"] is None
     assert loaded["cost_estimate"] == estimate_job(1, 512).to_dict()
@@ -505,6 +509,9 @@ _READOUT = {
     12: AssignmentMatrix(1.0, 3 / 4),
     13: AssignmentMatrix(63 / 64, 31 / 32),
     14: AssignmentMatrix(15 / 16, 15 / 16),
+    15: AssignmentMatrix(31 / 32, 7 / 8),
+    16: AssignmentMatrix(63 / 64, 15 / 16),
+    17: AssignmentMatrix(15 / 16, 31 / 32),
 }
 _M3: dict[str, Any] = {"backend_name": "ibm_free", "mitigation": "m3"}
 
@@ -516,15 +523,18 @@ def _noisy_counts(
 
     def counts(circuit: Any, shots: int | None) -> dict[str, int]:
         total = shots or 1024
-        matrices = [readout[10 + k].matrix() for k in range(circuit.num_clbits)]
-        ideal = reference_probabilities(circuit)
-        measured: dict[str, float] = {}
-        for bits in itertools.product("01", repeat=circuit.num_clbits):
-            key = "".join(bits)
-            measured[key] = sum(
-                p * math.prod(m[int(key[k]), int(true[k])] for k, m in enumerate(matrices))
-                for true, p in ideal.items()
-            )
+        measured: dict[str, float] = {
+            "".join(bits): 0.0 for bits in itertools.product("01", repeat=circuit.num_clbits)
+        }
+        measured |= reference_probabilities(circuit)
+        for k in range(circuit.num_clbits):  # error de lectura del bit k, qubit a qubit
+            m = readout[10 + k].matrix()
+            measured = {
+                key: sum(
+                    m[int(key[k]), b] * measured[key[:k] + str(b) + key[k + 1 :]] for b in (0, 1)
+                )
+                for key in measured
+            }
         floors = {k: math.floor(p * total) for k, p in measured.items()}
         rest = total - sum(floors.values())
         for key in sorted(measured, key=lambda k: floors[k] - measured[k] * total)[:rest]:
@@ -725,9 +735,9 @@ def test_m3_options_are_validated(
 
 
 @pytest.mark.parametrize("mitigation", MITIGATION_CHOICES)
-@pytest.mark.parametrize("key", sorted(EXPERIMENTS))
+@pytest.mark.parametrize("key", sorted(PREDICTABLE))
 def test_job_tags_fit_the_ibm_maximum(key: str, mitigation: str) -> None:
-    experiment = get_experiment(key)
+    experiment = PREDICTABLE[key]
     widest = max(c.num_qubits for c in experiment.circuits())
     initial = list(range(100, 100 + widest))
     record = {
@@ -742,6 +752,138 @@ def test_job_tags_fit_the_ibm_maximum(key: str, mitigation: str) -> None:
     assert len(tags) == MAX_JOB_TAGS  # todas las opciones caben en una etiqueta
     options = parse_tags(tags)["opt"].split(".")
     assert options == (["prefix", "m3"] if mitigation == "m3" else ["prefix"])
+
+
+# --- ghz_parity (#104): 28 circuitos y M3 en un job -------------------------------------------
+
+
+@pytest.fixture
+def approved_parity(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
+    """``ghz_parity`` como si un PR lo hubiera aprobado: hoy es candidato y no se puede enviar."""
+    approved = dataclasses.replace(CANDIDATES["ghz_parity"], candidate=False)
+    registry = MappingProxyType({**EXPERIMENTS, "ghz_parity": approved})
+    monkeypatch.setattr(experiments, "EXPERIMENTS", registry)
+    monkeypatch.setattr(lifecycle, "EXPERIMENTS", registry)
+    return approved
+
+
+def test_a_candidate_cannot_be_submitted(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    session = _session(factory, ibm_env)
+    with pytest.raises(PlanNotAllowedError, match="ghz_parity es candidato") as info:
+        submit(session, CANDIDATES["ghz_parity"], shots=1024, out_dir=tmp_path)
+    assert info.value.exit_code == 4
+    assert fake_sdk.service_calls == []  # antes de cualquier red
+    assert list(tmp_path.iterdir()) == []
+    with pytest.raises(PlanNotAllowedError, match="es candidato"):
+        new_record(CANDIDATES["ghz_parity"], shots=1024, session=session)
+
+
+def test_ghz_parity_with_m3_gives_raw_verdict_and_mitigated_fidelity(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    approved_parity: HardwareExperiment,
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session = _session(factory, ibm_env)
+    submitted, path = submit(session, approved_parity, shots=1024, out_dir=tmp_path, **_M3)
+    (sampler,) = fake_sdk.samplers
+    assert len(sampler.runs[0]["pubs"]) == 28 + 16  # 16 de calibración para 8 qubits
+    assert submitted["cost_estimate"] == estimate_job(44, 1024).to_dict()
+    assert submitted["execution"]["initial_layout"] == list(range(10, 18))
+    assert parse_tags(submitted["job"]["tags"])["exp"] == "ghz_parity"
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert load_record(path) == record
+    assert record["readout_mitigation"]["notes"] == []
+    analysis = record["analysis"]
+    mitigated = record["analysis_mitigated"]
+    assert mitigated["evidence_class"] == "hardware_mitigated"
+    for n in (2, 3, 5, 8):
+        raw = analysis["metrics"][f"n{n}_fidelity"]
+        fixed = mitigated["metrics"][f"n{n}_fidelity"]
+        assert raw < fixed  # el error de lectura baja F; M3 lo recupera
+        assert fixed == pytest.approx(1.0, abs=0.02)
+    # Con este error de lectura (hasta 1/8 por qubit), F bruta de 8 qubits queda bajo 0.5 con
+    # todo su intervalo: el veredicto usa las cuentas en bruto y falla aunque M3 dé ~0.99.
+    assert analysis["verdict"]["status"] == "fail"
+    assert analysis["metrics"]["n8_fidelity_ci95_high"] <= 0.5
+    assert analysis["metrics"]["n2_fidelity_ci95_low"] > 0.5
+    assert set(mitigated["metrics"]) == {
+        f"n{n}_{name}"
+        for n in (2, 3, 5, 8)
+        for name in ("fidelity", "populations", "coherence", "phase")
+    }
+    phase = next(c for c in record["circuits"] if c["name"] == "ghz8_phi1")
+    assert set(phase["validation"]["metrics"]) >= {"parity", "parity_ideal"}
+    report = render_report(record)
+    assert "## Análisis mitigado del experimento (M3) — `hardware_mitigated`" in report
+    assert "| `parity` |" in report
+    assert "(paridad) |" in report
+    assert "F > 0.5 certifica entrelazamiento genuino" in report
+    assert "resultados más (" in report  # 256 resultados posibles; la tabla muestra 32
+    summary = render_summary(record)
+    assert "`ghz8_phi1`: paridad bruta " in summary
+    assert "Análisis mitigado del experimento (`hardware_mitigated`, sin veredicto)" in summary
+
+
+def test_a_failing_mitigated_analysis_is_noted_not_fatal(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*_args: Any) -> dict[str, float]:
+        raise ValueError("prueba")
+
+    experiment = dataclasses.replace(
+        CANDIDATES["ghz_parity"], candidate=False, mitigated_analyzer=broken
+    )
+    monkeypatch.setattr(lifecycle, "EXPERIMENTS", {"ghz_parity": experiment})
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session = _session(factory, ibm_env)
+    _, path = submit(session, experiment, shots=1024, out_dir=tmp_path, **_M3)
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert record["status"] == "done"
+    assert "analysis_mitigated" not in record
+    assert record["readout_mitigation"]["notes"] == ["análisis mitigado no calculable: prueba"]
+    assert load_record(path) == record
+
+
+def test_ghz_parity_without_m3_has_no_mitigated_analysis(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    approved_parity: HardwareExperiment,
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts({q: AssignmentMatrix(1.0, 1.0) for q in range(10, 18)})
+    session = _session(factory, ibm_env)
+    _, path = submit(
+        session, approved_parity, shots=2048, out_dir=tmp_path, backend_name="ibm_free"
+    )
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert record["cost_estimate"] == estimate_job(28, 2048).to_dict()
+    assert record["cost_estimate"]["executions"] == 57344
+    assert record["analysis"]["verdict"]["status"] == "pass"
+    assert "analysis_mitigated" not in record
+    assert "Análisis mitigado" not in render_report(record)
+
+
+def test_ghz_parity_over_the_execution_cap_with_m3(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    approved_parity: HardwareExperiment,
+) -> None:
+    session = _session(factory, ibm_env)
+    with pytest.raises(PlanNotAllowedError, match="90112 ejecuciones"):
+        submit(session, approved_parity, shots=2048, out_dir=tmp_path, **_M3)
+    assert fake_sdk.samplers == []
 
 
 def _marked_experiment() -> HardwareExperiment:

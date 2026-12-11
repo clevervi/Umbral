@@ -11,9 +11,14 @@ cuentas de todo el lote en un veredicto de experimento.
 
 Cada experimento declara su tope de qubits (#102). :data:`EXPERIMENTS` solo admite topes de
 etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATES` son
-experimentos de una etapa aún no aprobada, que solo se pueden predecir con ruido
-(``umbral qpu predict``) hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción
-publicada. Hoy no hay ninguno: ``ghz8`` pasó a la etapa de 8 qubits.
+experimentos que aún no se pueden enviar, porque su etapa no está aprobada o porque se marcan
+como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
+hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada. Hoy lo es
+``ghz_parity`` (#104), en la etapa de 8 qubits.
+
+Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
+experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
+usa siempre las cuentas en bruto.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from types import MappingProxyType
 from typing import Final
 
 from umbral.core.contracts import EngineOptions, JSONValue
+from umbral.core.hardware import ExecutionLimits, PlanNotAllowedError
 from umbral.engines.ir import Circuit
 from umbral.engines.reference import REFERENCE_VERSION, ReferenceEngine
 from umbral.hardware.limits import (
@@ -33,10 +39,19 @@ from umbral.hardware.limits import (
     MAX_QUBITS,
     PREDICT_MAX_QUBITS,
     QUBIT_STAGES,
+    execution_limits,
 )
-from umbral.hardware.validation import HardwareValidation, validate_ghz
+from umbral.hardware.validation import (
+    HardwareValidation,
+    ghz_fidelity_metrics,
+    validate_ghz,
+    validate_ghz_fidelity,
+    validate_parity,
+)
 from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
 from umbral.research.entanglement import ghz_circuit
+from umbral.research.ghz_parity import EXPERIMENT_ID as GHZ_PARITY_ID
+from umbral.research.ghz_parity import parity_circuit, phase_count
 
 __all__ = [
     "CANDIDATES",
@@ -47,10 +62,12 @@ __all__ = [
     "Analyzer",
     "BatchCircuit",
     "HardwareExperiment",
+    "MitigatedAnalyzer",
     "Validator",
     "get_experiment",
     "get_predictable",
     "reference_probabilities",
+    "submission_limits",
 ]
 
 REFERENCE_ENGINE: Final = "reference"
@@ -64,6 +81,12 @@ type Analyzer = Callable[
     [Sequence[Mapping[str, int]], Sequence[Mapping[str, float]]], HardwareValidation
 ]
 """Combina las cuentas y referencias de todos los circuitos de un lote (en orden de envío)."""
+
+type MitigatedAnalyzer = Callable[
+    [Sequence[Mapping[str, float]], Sequence[Mapping[str, float]]], Mapping[str, float]
+]
+"""Métricas del experimento con las cuasiprobabilidades mitigadas de todo el lote (en orden de
+envío) y sus referencias. Sin veredicto ni intervalo: no hay modelo binomial válido para ellas."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +112,8 @@ class HardwareExperiment:
     de validación. El orden de ``batch`` es el orden de los PUB en el job y en el registro.
 
     ``max_qubits`` es el tope de qubits del experimento (#102): ningún circuito del lote puede
-    superarlo, y solo se envía a la QPU si es una etapa aprobada.
+    superarlo, y solo se envía a la QPU si es una etapa aprobada. ``candidate`` impide enviarlo
+    aunque lo sea, hasta que un PR publique su predicción y lo apruebe (#104).
     """
 
     key: str
@@ -99,6 +123,8 @@ class HardwareExperiment:
     batch: tuple[BatchCircuit, ...]
     analyzer: Analyzer | None = None
     max_qubits: int = MAX_QUBITS
+    mitigated_analyzer: MitigatedAnalyzer | None = None
+    candidate: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
@@ -118,8 +144,8 @@ class HardwareExperiment:
 
     @property
     def approved(self) -> bool:
-        """Si su tope de qubits es una etapa aprobada: solo entonces se puede enviar."""
-        return self.max_qubits in QUBIT_STAGES
+        """Si se puede enviar: su tope de qubits es una etapa aprobada y no es candidato."""
+        return self.max_qubits in QUBIT_STAGES and not self.candidate
 
     def circuits(self) -> tuple[Circuit, ...]:
         """Circuitos del lote, en orden. Nombres únicos y como mucho ``max_qubits`` qubits.
@@ -167,6 +193,34 @@ class HardwareExperiment:
             )
         return self.analyzer(counts, self.references())
 
+    def analyze_mitigated(self, quasi: Sequence[Mapping[str, float]]) -> Mapping[str, float] | None:
+        """Métricas del experimento con cuasiprobabilidades mitigadas, o ``None`` si el lote no
+        define ``mitigated_analyzer``."""
+        if self.mitigated_analyzer is None:
+            return None
+        if len(quasi) != len(self.batch):
+            raise ValueError(
+                f"{self.key}: {len(quasi)} distribuciones para {len(self.batch)} circuitos"
+            )
+        return self.mitigated_analyzer(quasi, self.references())
+
+
+def submission_limits(experiment: HardwareExperiment, shots: int) -> ExecutionLimits:
+    """Límites para enviar ``experiment`` a la QPU con ``shots`` por circuito.
+
+    Raises:
+        ValueError: ``shots`` no admitidos.
+        PlanNotAllowedError: el experimento es candidato, su tope de qubits no es una etapa
+            aprobada o los shots superan su máximo (código de salida 4).
+    """
+    if experiment.candidate:
+        raise PlanNotAllowedError(
+            "umbral",
+            f"{experiment.key} es candidato: solo admite 'predict' hasta que un PR publique su "
+            "predicción y lo apruebe",
+        )
+    return execution_limits(shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits)
+
 
 def reference_probabilities(circuit: Circuit) -> dict[str, float]:
     """Distribución ideal (clase ``simulated``) con el motor de referencia, exacta y sin
@@ -192,6 +246,56 @@ def _ghz(key: str, n: int, description: str, max_qubits: int = MAX_QUBITS) -> Ha
     )
 
 
+def _parity_item(n: int, index: int) -> BatchCircuit:
+    return BatchCircuit(build=lambda: parity_circuit(n, index), validator=validate_parity)
+
+
+def _parity_batch(sizes: Sequence[int]) -> tuple[BatchCircuit, ...]:
+    """Por cada tamaño, el GHZ medido tal cual y después sus circuitos de fase."""
+    items: list[BatchCircuit] = []
+    for n in sizes:
+        items.append(_ghz_item(n))
+        items += [_parity_item(n, j) for j in range(phase_count(n))]
+    return tuple(items)
+
+
+def _parity_groups[T](sizes: Sequence[int], items: Sequence[T]) -> list[tuple[T, Sequence[T]]]:
+    """Parte los resultados del lote de :func:`_parity_batch` en ``(GHZ, fases)`` por tamaño."""
+    groups: list[tuple[T, Sequence[T]]] = []
+    start = 0
+    for n in sizes:
+        end = start + 1 + phase_count(n)
+        groups.append((items[start], items[start + 1 : end]))
+        start = end
+    if start != len(items):
+        raise ValueError(f"{len(items)} resultados para un lote de {start} circuitos")
+    return groups
+
+
+def _ghz_parity(key: str, sizes: Sequence[int], description: str) -> HardwareExperiment:
+    def analyzer(
+        counts: Sequence[Mapping[str, int]], _references: Sequence[Mapping[str, float]]
+    ) -> HardwareValidation:
+        return validate_ghz_fidelity(_parity_groups(sizes, counts))
+
+    def mitigated(
+        quasi: Sequence[Mapping[str, float]], _references: Sequence[Mapping[str, float]]
+    ) -> Mapping[str, float]:
+        return ghz_fidelity_metrics(_parity_groups(sizes, quasi))
+
+    return HardwareExperiment(
+        key=key,
+        experiment_id=GHZ_PARITY_ID,
+        params={"n": list(sizes), "phases": [phase_count(n) for n in sizes]},
+        description=description,
+        batch=_parity_batch(sizes),
+        analyzer=analyzer,
+        max_qubits=max(sizes),
+        mitigated_analyzer=mitigated,
+        candidate=True,
+    )
+
+
 def _registry(
     *, approved: bool, **experiments: HardwareExperiment
 ) -> Mapping[str, HardwareExperiment]:
@@ -202,6 +306,7 @@ def _registry(
 
 
 _GHZ_SIZES: Final = (2, 3, 5)
+_PARITY_SIZES: Final = (2, 3, 5, 8)
 
 EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
     approved=True,
@@ -221,8 +326,15 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
-"""Experimentos de etapas aún no aprobadas: solo admiten ``predict`` (#102). Hoy vacía."""
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=False,
+    ghz_parity=_ghz_parity(
+        "ghz_parity",
+        _PARITY_SIZES,
+        "Fidelidad GHZ por oscilaciones de paridad, n = 2, 3, 5 y 8 en un solo job (28 circuitos)",
+    ),
+)
+"""Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104)."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
