@@ -1,6 +1,6 @@
 # QFT inversa y estimación de fase en QPU (`qft_qpe.v1`)
 
-Issue: [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), M10. Estado: **candidato** (solo `predict`). El experimento está implementado y verificado en simulación con el motor de referencia, Qiskit Aer y qsim. Para enviarlo falta publicar su predicción con ruido y aprobarlo en un PR, como se hizo con `ghz_parity` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). No hay ninguna ejecución en QPU todavía.
+Issue: [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), M10. Estado: **aprobado para enviar**. El experimento está implementado y verificado en simulación con el motor de referencia, Qiskit Aer y qsim. Entró como candidato y se aprobó con su predicción con ruido en `ibm_marrakesh` (run [48723892632](https://github.com/clevervi/Umbral/actions/runs/48723892632), `simulated`), en la que pasan los 24 circuitos, como se hizo con `ghz_parity` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia), [predicciones con ruido](noise-predictions.md#qft_qpe-qft-inversa-y-estimación-de-fase)). No hay ninguna ejecución en QPU todavía.
 
 Código: [`umbral.research.phase_estimation`](../../src/umbral/research/phase_estimation.py) (circuitos y teoría), [`umbral.hardware.validation`](../../src/umbral/hardware/validation.py) (criterio) y [`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py) (lote `qft_qpe`).
 
@@ -49,16 +49,18 @@ El issue excluye la mitigación de errores en esta fase: se mide la degradación
 
 Con el Marrakesh falso de `qiskit-ibm-runtime` 0.52.1 (calibración de 2025-02-26, no la actual) y la transpilación de `submit` (nivel 1, layout compartido), los circuitos tienen 5, 12 y 24 CZ en la QFT inversa de 2, 3 y 4 qubits, y 15, 24 y 35 CZ en la QPE con 2, 3 y 4 qubits de conteo. Allí la QFT de 2 qubits paga un SWAP, porque sus qubits son los dos primeros del layout de la QPE más ancha y no son vecinos. Con el modelo de ruido de `predict`, la estimación es correcta en el 98 % de los disparos para `qft_n2` y en el 80 % para la QPE de 1/3 con t = 4. Todos los circuitos pasan.
 
+Con la calibración de `ibm_marrakesh` del 2026-12-11 04:09:54, la [predicción publicada](noise-predictions.md#qft_qpe-qft-inversa-y-estimación-de-fase) da las mismas CZ y una P(estimación correcta) de 0,970, 0,946 y 0,861 en la QFT inversa de 2, 3 y 4 qubits, y de 0,899, 0,821 y 0,812 en la QPE con 2, 3 y 4 qubits de conteo (`simulated`). Todos los circuitos pasan.
+
 Los 24 circuitos con 1024 shots son 24 576 ejecuciones: la fórmula de IBM ([`umbral.hardware.cost`](../../src/umbral/hardware/cost.py)) da 10,60 s. Con 2048 shots son 49 152 ejecuciones y 19,20 s. Con 4096 shots se superaría el tope de 65 536 ejecuciones por job, y se rechaza. Las tres [ejecuciones publicadas](hardware-runs.md) de más de 10 s estimados facturaron entre el 77 y el 79 % de la estimación.
 
 ## Límite práctico de profundidad (plan)
 
-El resultado de hardware se publicará con un ajuste de la retención frente al número de CZ transpiladas, P = P₀·(1 − ε)^m. El valor de ε se comparará con el error de CZ de la calibración registrada en el job, y la profundidad a la que P(estimación correcta) cae a 0,5 es m½ = ln(0,5/P₀)/ln(1 − ε). Con el Marrakesh falso, ε ≈ 0,27 % por CZ y m½ ≈ 260 CZ (`estimated`). La búsqueda de orden de N = 15 necesita más de 4700, lo que da una probabilidad del orden de 10⁻⁶, coherente con la estimación de la [búsqueda de orden](shor-order-finding.md#lo-que-supone-para-la-qpu-estimated).
+El resultado de hardware se publicará con un ajuste de la retención frente al número de CZ transpiladas, P = P₀·(1 − ε)^m. El valor de ε se comparará con el error de CZ de la calibración registrada en el job, y la profundidad a la que P(estimación correcta) cae a 0,5 es m½ = ln(0,5/P₀)/ln(1 − ε). Con el Marrakesh falso, ε ≈ 0,27 % por CZ y m½ ≈ 260 CZ (`estimated`). Con la predicción publicada, ε ≈ 0,42 % por CZ y m½ ≈ 160 CZ. La búsqueda de orden de N = 15 necesita más de 4700, lo que da una probabilidad del orden de 10⁻⁶, coherente con la estimación de la [búsqueda de orden](shor-order-finding.md#lo-que-supone-para-la-qpu-estimated).
 
 ## Cómo se ejecuta
 
-1. Tras fusionar este experimento, `qpu.yml` con `action = predict`, `experiment = qft_qpe` y `shots = 2048`. No envía ningún job ni gasta cuota.
-2. Un PR publica la predicción en [predicciones con ruido](noise-predictions.md) y pasa `qft_qpe` a la lista de experimentos que se pueden enviar.
+1. Hecho: `qpu.yml` con `action = predict`, `experiment = qft_qpe` y `shots = 2048` (run [48723892632](https://github.com/clevervi/Umbral/actions/runs/48723892632)). No envía ningún job ni gasta cuota.
+2. Hecho: el [PR 123](https://github.com/clevervi/Umbral/pull/123) publicó la predicción en [predicciones con ruido](noise-predictions.md) y pasó `qft_qpe` a la lista de experimentos que se pueden enviar.
 3. `qpu.yml` con `action = submit`, `experiment = qft_qpe`, `shots = 2048` y `mitigation = none`.
 4. El PR que publica el registro en [ejecuciones en QPU](hardware-runs.md), con la comparación con la predicción y el límite de profundidad, cierra #89.
 
@@ -68,4 +70,4 @@ El resultado de hardware se publicará con un ajuste de la retención frente al 
 - U es una fase de un qubit, no una multiplicación modular: la QPE mide el retroceso de fase y la QFT inversa, no la aritmética de Shor.
 - La QFT con x = 0 y las estimaciones con más ceros se benefician de la relajación hacia |0⟩; los pares complementarios lo compensan en el promedio de la familia, no circuito a circuito.
 - Transpilación de nivel 1, sin desacoplamiento dinámico ni twirling ([#99](https://github.com/clevervi/Umbral/issues/99), [#100](https://github.com/clevervi/Umbral/issues/100)).
-- Las cifras de recursos y la predicción de esta página salen de un backend falso con una calibración antigua: orientan el diseño, no sustituyen a la predicción con la calibración del día ni a la medida.
+- Las primeras cifras de recursos y de predicción de esta página salen de un backend falso con una calibración antigua: orientaron el diseño. La predicción con la calibración del día está en [predicciones con ruido](noise-predictions.md#qft_qpe-qft-inversa-y-estimación-de-fase), y ninguna sustituye a la medida.

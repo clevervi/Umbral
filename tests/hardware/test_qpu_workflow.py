@@ -259,25 +259,18 @@ def test_check_request_costs_of_ghz_parity() -> None:
     assert "114688 ejecuciones (28 circuitos · 4096 shots)" in out
 
 
-def test_check_request_of_the_qft_qpe_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_request_of_qft_qpe(monkeypatch: pytest.MonkeyPatch) -> None:
     code, out = _request("--action", "predict", "--experiment", "qft_qpe", "--shots", "2048")
     assert code == 0
     assert "24 circuitos, 2048 shots por circuito" in out
-    assert "candidato de 5 qubits, aún no aprobado para enviar (solo predict)" in out
+    assert "etapa aprobada de 5 qubits" in out
     code, out = _request(
         "--action", "check-account", "--experiment", "qft_qpe", "--shots", "2048"
     )  # fmt: skip
     assert code == 0
     assert "Tiempo de QPU estimado: 19.20 s para 49152 ejecuciones" in out
+    # Rechaza M3 y los 4096 shots, y admite 1024 y 2048 sin mitigación.
     submit = ("--action", "submit", "--experiment", "qft_qpe", "--confirm", CONFIRMATION)
-    code, out = _request(*submit, "--shots", "2048")
-    assert code == 4
-    assert "qft_qpe es candidato: solo admite 'predict'" in out
-    # Aprobado, rechaza M3 y los 4096 shots, y admite 1024 y 2048 sin mitigación.
-    approved = dataclasses.replace(experiments.CANDIDATES["qft_qpe"], candidate=False)
-    predictable = MappingProxyType({**PREDICTABLE, "qft_qpe": approved})
-    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
-    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
     code, out = _request(*submit, "--shots", "2048")
     assert code == 0
     assert "Mitigación de lectura: ninguna (cuentas en bruto)" in out
@@ -291,6 +284,17 @@ def test_check_request_of_the_qft_qpe_candidate(monkeypatch: pytest.MonkeyPatch)
     code, out = _request(*submit, "--shots", "1024", "--mitigation", "m3")
     assert code == 4
     assert "qft_qpe no admite mitigación de lectura (m3)" in out
+    # Como candidato, solo admite predict.
+    candidate = dataclasses.replace(EXPERIMENTS["qft_qpe"], candidate=True)
+    predictable = MappingProxyType({**PREDICTABLE, "qft_qpe": candidate})
+    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
+    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
+    code, out = _request("--action", "predict", "--experiment", "qft_qpe", "--shots", "2048")
+    assert code == 0
+    assert "candidato de 5 qubits, aún no aprobado para enviar (solo predict)" in out
+    code, out = _request(*submit, "--shots", "2048")
+    assert code == 4
+    assert "qft_qpe es candidato: solo admite 'predict'" in out
 
 
 def _status() -> str:
@@ -301,13 +305,13 @@ def _status() -> str:
 
 def test_status_shows_the_approved_stages() -> None:
     out = _status()
-    assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity" in out
+    assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity, qft_qpe" in out
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos (solo predict): qft_qpe\n" in out
+    assert "candidatos" not in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): qft_qpe, {candidate.key}\n" in _status()
+    assert f"candidatos (solo predict): {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:

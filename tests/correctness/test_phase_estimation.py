@@ -18,7 +18,7 @@ from umbral.core.contracts import EngineOptions, Precision
 from umbral.engines.base import default_registry
 from umbral.engines.conformance import TOLERANCES
 from umbral.engines.ir import Circuit
-from umbral.hardware.experiments import CANDIDATES
+from umbral.hardware.experiments import EXPERIMENTS
 from umbral.research.phase_estimation import (
     correct_outcomes,
     ideal_distribution,
@@ -37,7 +37,7 @@ SHOTS = 4096
 
 def _qpu_cases() -> list[tuple[Circuit, int, Fraction]]:
     """Los circuitos del experimento de QPU, reconstruidos desde sus parámetros."""
-    params = CANDIDATES["qft_qpe"].params
+    params = EXPERIMENTS["qft_qpe"].params
     qft = zip(
         cast("list[int]", params["qft_qubits"]),
         cast("list[list[int]]", params["qft_inputs"]),
@@ -119,4 +119,4 @@ def test_correct_estimates_at_the_theoretical_rate(
 
 
 def test_the_qpu_cases_are_the_experiment() -> None:
-    assert tuple(c for c, _, _ in _qpu_cases()) == CANDIDATES["qft_qpe"].circuits()
+    assert tuple(c for c, _, _ in _qpu_cases()) == EXPERIMENTS["qft_qpe"].circuits()

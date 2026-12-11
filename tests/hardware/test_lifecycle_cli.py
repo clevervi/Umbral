@@ -29,11 +29,10 @@ from umbral.core.hardware import (
 )
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.engines.ir import CircuitBuilder
-from umbral.hardware import experiments, lifecycle
+from umbral.hardware import lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.cost import estimate_job
 from umbral.hardware.experiments import (
-    CANDIDATES,
     EXPERIMENTS,
     PREDICTABLE,
     BatchCircuit,
@@ -1271,23 +1270,9 @@ def test_umbral_entry_point_dispatches_qpu(
 
 
 @pytest.fixture
-def approved_qft_qpe(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
-    """``qft_qpe`` como quedará al aprobarlo con su predicción (hoy es candidato)."""
-    experiment = dataclasses.replace(CANDIDATES["qft_qpe"], candidate=False)
-    approved = {**EXPERIMENTS, "qft_qpe": experiment}
-    monkeypatch.setattr(lifecycle, "EXPERIMENTS", approved)
-    monkeypatch.setattr(experiments, "EXPERIMENTS", approved)
-    return experiment
-
-
-def test_the_qft_qpe_candidate_cannot_be_submitted(
-    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
-) -> None:
-    with pytest.raises(PlanNotAllowedError, match="qft_qpe es candidato") as info:
-        submit(_session(factory, ibm_env), CANDIDATES["qft_qpe"], shots=1024, out_dir=tmp_path)
-    assert info.value.exit_code == 4
-    assert fake_sdk.service_calls == []
-    assert list(tmp_path.iterdir()) == []
+def approved_qft_qpe() -> HardwareExperiment:
+    """``qft_qpe``, aprobado con la predicción del run 48723892632."""
+    return EXPERIMENTS["qft_qpe"]
 
 
 def test_qft_qpe_runs_end_to_end_with_raw_counts(

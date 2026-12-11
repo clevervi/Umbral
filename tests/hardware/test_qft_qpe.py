@@ -35,7 +35,7 @@ from umbral.research.phase_estimation import (
     success_probability,
 )
 
-EXPERIMENT = CANDIDATES["qft_qpe"]
+EXPERIMENT = EXPERIMENTS["qft_qpe"]
 FAMILIES = ("qft_n2", "qft_n3", "qft_n4", "qpe_t2", "qpe_t3", "qpe_t4")
 
 
@@ -172,15 +172,14 @@ def test_families_reject_bad_input() -> None:
 # --- Experimento de la lista cerrada ----------------------------------------------------
 
 
-def test_qft_qpe_is_a_candidate_batch_of_24_circuits_without_mitigation() -> None:
-    """Experimento nuevo en la etapa aprobada de 5 qubits: entra como candidato (solo predict)
-    hasta que un PR publique su predicción, como ``ghz_parity`` (#104)."""
-    assert tuple(CANDIDATES) == ("qft_qpe",)
-    assert "qft_qpe" not in EXPERIMENTS
+def test_qft_qpe_is_an_approved_batch_of_24_circuits_without_mitigation() -> None:
+    """Experimento nuevo en la etapa aprobada de 5 qubits: entró como candidato (solo predict) y
+    se aprobó con la predicción del run 48723892632, como ``ghz_parity`` (#104)."""
+    assert "qft_qpe" not in CANDIDATES
     assert get_predictable("qft_qpe") is EXPERIMENT is PREDICTABLE["qft_qpe"]
     assert EXPERIMENT.experiment_id == "qft_qpe.v1"
-    assert EXPERIMENT.candidate
-    assert not EXPERIMENT.approved
+    assert not EXPERIMENT.candidate
+    assert EXPERIMENT.approved
     assert EXPERIMENT.max_qubits == 5 in QUBIT_STAGES
     assert not EXPERIMENT.readout_mitigation
     assert EXPERIMENT.analyzer is not None
@@ -260,17 +259,19 @@ def test_the_analyzer_checks_the_number_of_results() -> None:
         EXPERIMENT.analyzer([{"00": 1}] * 23, [{"00": 1.0}] * 23)
 
 
-def test_submission_rejects_the_candidate_and_readout_mitigation() -> None:
-    with pytest.raises(PlanNotAllowedError, match="qft_qpe es candidato") as info:
-        submission_limits(EXPERIMENT, 1024)
-    assert info.value.exit_code == 4
-    approved = dataclasses.replace(EXPERIMENT, candidate=False)
-    assert approved.approved
+def test_submission_rejects_readout_mitigation_and_a_candidate() -> None:
+    assert submission_limits(EXPERIMENT, 2048).max_qubits == 5
     with pytest.raises(PlanNotAllowedError, match="no admite mitigación de lectura") as info:
-        submission_limits(approved, 1024, mitigation="m3")
+        submission_limits(EXPERIMENT, 1024, mitigation="m3")
     assert info.value.exit_code == 4
-    assert submission_limits(approved, 2048).max_qubits == 5
     assert submission_limits(EXPERIMENTS["ghz_parity"], 1024, mitigation="m3").max_qubits == 8
+    # Como candidato, la marca se comprueba antes que la mitigación.
+    candidate = dataclasses.replace(EXPERIMENT, candidate=True)
+    assert not candidate.approved
+    for mitigation in ("none", "m3"):
+        with pytest.raises(PlanNotAllowedError, match="qft_qpe es candidato") as info:
+            submission_limits(candidate, 1024, mitigation=mitigation)
+        assert info.value.exit_code == 4
 
 
 @pytest.mark.parametrize(("shots", "fits"), [(1024, True), (2048, True), (4096, False)])
