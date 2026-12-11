@@ -1,6 +1,6 @@
 # Predicciones con ruido
 
-Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104) y [#89](https://github.com/clevervi/Umbral/issues/89), M10. Estado: **4 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después. La de `qft_qpe` aprobó ese experimento para enviarlo; aún no se ha ejecutado en la QPU.
+Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104) y [#89](https://github.com/clevervi/Umbral/issues/89), M10. Estado: **4 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después. La de `qft_qpe` aprobó ese experimento para enviarlo, y la [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) lo midió después.
 
 Una predicción con ruido (`umbral qpu predict`, `action = predict` en [`qpu.yml`](../../.github/workflows/qpu.yml)) pasa la misma barrera económica que un envío, compila el experimento como lo haría `submit`, lee la calibración que el backend publica en ese momento y simula el circuito transpilado con Qiskit Aer (matriz densidad). No envía ningún job ni gasta cuota. Todo lo que produce es clase `simulated` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): sirve para decidir si un experimento dará señal antes de gastar cuota, nunca como resultado de hardware. Cómo lanzarla: [activación de QPU](../operations/qpu-activation.md#predecir-con-ruido-antes-de-enviar).
 
@@ -103,7 +103,7 @@ El error medido, 1 − F, queda entre 0,82 y 1,18 veces el predicho, más cerca 
 | `qpe_t3` | 24 | 0,821 [0,812, 0,829] | 0,931 | 0,881 | `qpe_t3_phi2_3`, 0,767 |
 | `qpe_t4` | 35 | 0,812 [0,803, 0,820] | 0,928 | 0,874 | `qpe_t4_phi2_3`, 0,758 |
 
-Todo es `simulated`, con 2048 shots por circuito. Los 24 circuitos pasan, y con ellos el experimento. Sin mitigación, la predicción incluye el error de lectura, como las cuentas en bruto que decidirán el veredicto. La retención baja con las CZ: el ajuste P/P_ideal = P₀·(1 − ε)^m a los 24 circuitos da ε ≈ 0,42 % por CZ y m½ ≈ 160 CZ, más pesimista que con el Marrakesh falso (0,27 % y 260 CZ; [límite de profundidad](qft-phase-estimation.md#límite-práctico-de-profundidad-plan)).
+Todo es `simulated`, con 2048 shots por circuito. Los 24 circuitos pasan, y con ellos el experimento. Sin mitigación, la predicción incluye el error de lectura, como las cuentas en bruto que decidirán el veredicto. La retención baja con las CZ: el ajuste P/P_ideal = P₀·(1 − ε)^m a los 24 circuitos da ε ≈ 0,42 % por CZ y m½ ≈ 160 CZ, más pesimista que con el Marrakesh falso (0,27 % y 260 CZ; [límite de profundidad](qft-phase-estimation.md#límite-práctico-de-profundidad)).
 
 Lectura (`estimated`):
 
@@ -113,6 +113,21 @@ Lectura (`estimated`):
 - Por eso el [PR 123](https://github.com/clevervi/Umbral/pull/123) pasó `qft_qpe` de candidato a la lista de experimentos que se pueden enviar.
 
 Coste estimado del envío (fórmula de IBM, `estimated`): 19,20 s con 2048 shots (49 152 ejecuciones) y 10,60 s con 1024. Con 4096 shots se supera el tope de 65 536 ejecuciones, y el experimento no admite M3. La predicción vale para `ibm_marrakesh` y la calibración que tenía al predecir: si IBM publica otra antes del envío, el transpilador puede elegir otros qubits.
+
+### Resultado en la QPU
+
+La [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) (run [48727997367](https://github.com/clevervi/Umbral/actions/runs/48727997367)) envió `qft_qpe` a `ibm_marrakesh` con 2048 shots y sin mitigación. Los 24 QASM transpilados son los de la predicción, y la calibración publicada tenía los mismos valores (con fecha 2026-12-11 05:37:53).
+
+| Familia | Predicha — `simulated` | Con relajación en reposo — `estimated` | Corrección pesimista — `estimated` | Medida en bruto [IC 95 %] — `hardware_measured` | Error medido / predicho |
+|---|---:|---:|---:|---|---:|
+| `qft_n2` | 0,970 | 0,970 | 0,952 | 0,979 [0,975, 0,982] | 0,71 |
+| `qft_n3` | 0,946 | 0,936 | 0,913 | 0,910 [0,904, 0,916] | 1,67 |
+| `qft_n4` | 0,861 | 0,841 | 0,777 | 0,797 [0,789, 0,806] | 1,46 |
+| `qpe_t2` | 0,899 | 0,883 | 0,872 | 0,896 [0,889, 0,902] | 1,08 |
+| `qpe_t3` | 0,821 | 0,785 | 0,754 | 0,783 [0,774, 0,792] | 1,34 |
+| `qpe_t4` | 0,812 | 0,753 | 0,740 | 0,707 [0,697, 0,717] | 1,89 |
+
+Los 24 circuitos pasan, como se predijo. El error medido es de 0,71 a 1,89 veces el predicho por familia y de 0,50 a 2,06 por circuito: el modelo es más optimista aquí que con GHZ (1,24 a 1,61). La corrección pesimista se superó en `qft_n3` y `qpe_t4`, pero ningún circuito se acercó al margen de 2,8 veces que hacía falta para fallar. La estimación con relajación en reposo explica parte de la diferencia (el error medido es de 0,71 a 1,41 veces el suyo). El resto se concentra en el qubit 52, que lee 0 cuando debería leer 1 tres veces más de lo predicho; el qubit 54, el que preocupaba por su T2, queda en 1,4 a 1,5 veces. El ajuste de profundidad medido da ε = 0,89 % por `cz` y m½ ≈ 81 `cz`, frente a 0,42 % y 160 `cz` de la predicción.
 
 ## Limitaciones
 
