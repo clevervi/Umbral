@@ -33,6 +33,7 @@ Laboratorio público y reproducible para investigar computación cuántica **en 
 | [QFT inversa y estimación de fase](docs/research/qft-phase-estimation.md) | Circuitos, criterio, recursos y procedimiento del experimento de QPU `qft_qpe.v1` |
 | [Logaritmo discreto sintético](docs/research/discrete-log.md) | Circuito genérico, verificación clásica, teoría, casos y recursos del experimento `discrete_log.v1` en simulación |
 | [ECDLP de juguete](docs/research/ecdlp-toy.md) | Curvas sintéticas, baselines clásicos, circuito de Shor por tabla e informe de escalado frente a log₂ p del experimento `ecdlp_toy.v1` |
+| [Brecha hasta secp256k1](docs/research/secp256k1-gap.md) | Curva de recursos de Shor frente a log₂ p hasta 256 bits, estimaciones publicadas, modelo de código de superficie y brecha con lo medido en QPU |
 | [METHODOLOGY](docs/methodology/METHODOLOGY.md) | Protocolo experimental, benchmarks, pruebas y criterios de aceptación |
 | [RESEARCH_ROADMAP](docs/roadmap/RESEARCH_ROADMAP.md) | Milestones, grafo de dependencias, riesgos y primera tarea |
 | [Registros de decisión UMBRAL](docs/decisions/README.md) | Decisiones arquitectónicas `UMBRAL-NNNN` |

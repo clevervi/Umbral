@@ -115,7 +115,7 @@ Lectura:
 - **Tabla.** Con curvas de orden primo hay 2(n + 1)·(r − 1) `mcx` de 2n controles, y cada bit más de p duplica r: los Toffolis crecen como n²·2ⁿ. Es la construcción que se simula, no una que escale.
 - **Aritmética escalable.** La cota de RNSL crece como n³·log n. Hasta n = 13 la tabla necesita menos Toffolis que esa cota (en n = 13 las dos rondan 10⁷); desde n = 14 la tabla es mayor, y la diferencia casi se duplica con cada bit. Para n = 256 la tabla necesitaría del orden de 2²⁵⁶ transposiciones, mientras que la fórmula da 2330 qubits y 1,29·10¹¹ Toffolis como cota. Las estimaciones posteriores bajan esas cifras ([estimaciones publicadas](SCIENTIFIC_BACKGROUND.md#2-estimaciones-publicadas-de-recursos-no-reproducidas)).
 
-La comparación es solo de orden de magnitud. La fórmula de RNSL es una cota pensada para n grande y usa una QFT semiclásica con un solo qubit de control, mientras que el circuito por tabla usa los dos registros completos. Los recuentos de la tabla no incluyen las rotaciones de la QFT. La estimación detallada de recursos lógicos es [#47](https://github.com/clevervi/Umbral/issues/47).
+La comparación es solo de orden de magnitud. La fórmula de RNSL es una cota pensada para n grande y usa una QFT semiclásica con un solo qubit de control, mientras que el circuito por tabla usa los dos registros completos. Los recuentos de la tabla no incluyen las rotaciones de la QFT. La curva de recursos hasta 256 bits con la aritmética escalable de UMBRAL, las estimaciones publicadas y la brecha con el hardware medido están en [brecha hasta secp256k1](secp256k1-gap.md) ([#92](https://github.com/clevervi/Umbral/issues/92)).
 
 ## En QPU: versión mínima con etiquetas ([#91](https://github.com/clevervi/Umbral/issues/91))
 
