@@ -29,6 +29,7 @@ Laboratorio público y reproducible para investigar computación cuántica **en 
 | [ARCHITECTURE](docs/architecture/ARCHITECTURE.md) | Módulos, contratos, flujo de datos, workflows y modelo de permisos |
 | [TECHNOLOGY_MATRIX](docs/research/TECHNOLOGY_MATRIX.md) | Comparativa de motores, herramientas e infraestructura, con fuentes |
 | [SCIENTIFIC_BACKGROUND](docs/research/SCIENTIFIC_BACKGROUND.md) | Algoritmos, QEC, redes tensoriales, PQC, Bitcoin y estimaciones publicadas |
+| [Búsqueda de orden de Shor](docs/research/shor-order-finding.md) | Circuito genérico, teoría, casos y recursos del experimento `shor_order.v1` en simulación |
 | [METHODOLOGY](docs/methodology/METHODOLOGY.md) | Protocolo experimental, benchmarks, pruebas y criterios de aceptación |
 | [RESEARCH_ROADMAP](docs/roadmap/RESEARCH_ROADMAP.md) | Milestones, grafo de dependencias, riesgos y primera tarea |
 | [Registros de decisión UMBRAL](docs/decisions/README.md) | Decisiones arquitectónicas `UMBRAL-NNNN` |
@@ -44,7 +45,8 @@ Laboratorio público y reproducible para investigar computación cuántica **en 
 | [M2 — Core y contratos](https://github.com/clevervi/Umbral/milestone/3) | Contratos, esquema `result.v1` y semillas listos; catálogo y CLI pendientes |
 | [M3 — Motores](https://github.com/clevervi/Umbral/milestone/4) | IR, motor de referencia, suite de conformidad, qsim y Qiskit Aer listos; Stim y quimb pendientes (auxiliares) |
 | [M10 — Hardware cuántico físico](https://github.com/clevervi/Umbral/milestone/11) | Contrato `QPUProvider`, adaptador IBM con barrera económica, ciclo de vida del job, `qpu.yml` y Bell/GHZ implementados; varios circuitos por job, estimación de coste antes del envío, mitigación de lectura M3, hasta 4096 shots por circuito y predicción con ruido antes de enviar; etapa de 8 qubits (`ghz8`) aprobada con su predicción ([predicciones](docs/research/noise-predictions.md)); fidelidad GHZ por oscilaciones de paridad (`ghz_parity`, n = 2, 3, 5 y 8) medida en QPU, con entrelazamiento genuino certificado hasta 8 qubits ([#104](https://github.com/clevervi/Umbral/issues/104)); seis ejecuciones `hardware_measured` publicadas ([ejecuciones](docs/research/hardware-runs.md)); siguiente: QFT/QPE en QPU ([#89](https://github.com/clevervi/Umbral/issues/89)) |
-| M4–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
+| [M4 — Experimentos científicos](https://github.com/clevervi/Umbral/milestone/5) | Oráculos de aritmética modular listos; búsqueda de orden de Shor con exponenciación modular genérica verificada en simulación con tres motores ([#39](https://github.com/clevervi/Umbral/issues/39), [búsqueda de orden](docs/research/shor-order-finding.md)); Grover, ECDLP de juguete, QEC y redes tensoriales pendientes |
+| M5–M9 | Planificados, ver [roadmap](docs/roadmap/RESEARCH_ROADMAP.md) |
 
 ## Licencia
 
