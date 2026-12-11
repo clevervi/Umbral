@@ -407,16 +407,15 @@ def test_predict_ecdlp_toy_with_the_real_transpiler(
         return sdk.transpile(circuit, chain, initial_layout)
 
     monkeypatch.setattr(fake_sdk, "transpile", transpile)
-    candidate = PREDICTABLE["ecdlp_toy"]
     families = [f for f in _ECDLP_FAMILIES if f.verdict]
-    experiment = _ecdlp("ecdlp_toy", families, candidate.description)
+    experiment = _ecdlp("ecdlp_toy", families, PREDICTABLE["ecdlp_toy"].description)
     assert [f.label for f in families] == ["r3_t2", "r4_t2"]
     record, path = predict(
         session, experiment, shots=4096, out_dir=tmp_path, backend_name="ibm_free"
     )
     assert fake_sdk.samplers == []
     assert load_prediction(path) == record
-    assert record["execution"]["stage_approved"] is False
+    assert record["execution"]["stage_approved"] is True
     assert record["execution"]["max_qubits"] == 8
     assert record["experiment_id"] == "ecdlp_toy.v1"
     assert [c["num_qubits"] for c in record["circuits"]] == [6] * 5
@@ -433,4 +432,4 @@ def test_predict_ecdlp_toy_with_the_real_transpiler(
         assert metrics[f"{family}_in_verdict"] == 1.0
     summary = render_prediction_summary(record)
     assert "Veredicto predicho del experimento: `pass` — r3_t2: P = " in summary
-    assert "candidato de 8 qubits" in render_prediction_report(record)
+    assert "etapa aprobada de 8 qubits (se puede enviar)" in render_prediction_report(record)

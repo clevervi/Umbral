@@ -91,9 +91,9 @@ def test_parameters_schema_matches_limits() -> None:
 
 def test_closed_list() -> None:
     assert tuple(EXPERIMENTS) == (
-        "bell", "ghz3", "ghz5", "ghz_sizes", "ghz8", "ghz_parity", "qft_qpe"
+        "bell", "ghz3", "ghz5", "ghz_sizes", "ghz8", "ghz_parity", "qft_qpe", "ecdlp_toy"
     )  # fmt: skip
-    ids = {"ghz_parity": "ghz_parity.v1", "qft_qpe": "qft_qpe.v1"}
+    ids = {"ghz_parity": "ghz_parity.v1", "qft_qpe": "qft_qpe.v1", "ecdlp_toy": "ecdlp_toy.v1"}
     for key, experiment in EXPERIMENTS.items():
         assert experiment.key == key
         assert experiment.experiment_id == ids.get(key, "ghz.v1")
@@ -102,7 +102,7 @@ def test_closed_list() -> None:
         assert len(circuits) == len(experiment.batch)
         for circuit, reference in zip(circuits, experiment.references(), strict=True):
             assert circuit.num_qubits <= experiment.max_qubits
-            if key == "qft_qpe":  # la QPE no mide su qubit objetivo
+            if key in {"qft_qpe", "ecdlp_toy"}:  # no miden el objetivo ni el registro de punto
                 assert 1 <= circuit.num_clbits <= circuit.num_qubits
             else:
                 assert circuit.num_clbits == circuit.num_qubits
