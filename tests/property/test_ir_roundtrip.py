@@ -37,7 +37,7 @@ def circuits(draw: st.DrawFn) -> Circuit:
 
 def _qasm2_expressible(c: Circuit) -> bool:
     return all(
-        not (op.gate == "mcx" and len(op.qubits) > 3)
+        not (op.gate == "mcx" and len(op.qubits) > 5)
         and not (op.gate == "mcz" and len(op.qubits) > 2)
         for op in c.operations
     )

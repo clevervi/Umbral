@@ -1340,3 +1340,62 @@ def test_qft_qpe_rejects_m3_before_any_network(
     assert list(tmp_path.iterdir()) == []
     with pytest.raises(PlanNotAllowedError, match="no admite mitigación de lectura"):
         new_record(approved_qft_qpe, shots=1024, session=session, mitigation="m3")
+
+
+# --- ecdlp_toy (#91): 10 circuitos, sin mitigación, candidato ----------------------------------
+
+
+def test_the_ecdlp_toy_candidate_cannot_be_submitted(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    candidate = PREDICTABLE["ecdlp_toy"]
+    with pytest.raises(PlanNotAllowedError, match="ecdlp_toy es candidato") as info:
+        submit(_session(factory, ibm_env), candidate, shots=4096, out_dir=tmp_path)
+    assert info.value.exit_code == 4
+    assert fake_sdk.service_calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_ecdlp_toy_runs_end_to_end_once_approved(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``ecdlp_toy`` como quedará al aprobarlo con su predicción: un job de 10 PUB sin
+    calibración de lectura, verificación clásica de cada disparo y veredicto de r = 3 y 4."""
+    experiment = dataclasses.replace(PREDICTABLE["ecdlp_toy"], candidate=False)
+    monkeypatch.setattr(lifecycle, "EXPERIMENTS", {**EXPERIMENTS, "ecdlp_toy": experiment})
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session = _session(factory, ibm_env)
+    submitted, path = submit(session, experiment, shots=4096, out_dir=tmp_path, **_FREE)
+    (sampler,) = fake_sdk.samplers
+    assert len(sampler.runs[0]["pubs"]) == 10
+    assert submitted["readout_mitigation"] is None
+    assert submitted["cost_estimate"] == estimate_job(10, 4096).to_dict()
+    assert submitted["execution"]["initial_layout"] == list(range(10, 17))
+    assert parse_tags(submitted["job"]["tags"])["exp"] == "ecdlp_toy"
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert record["status"] == "done"
+    assert record["experiment_id"] == "ecdlp_toy.v1"
+    assert record["params"] == dict(experiment.params)
+    assert [c["num_qubits"] for c in record["circuits"]] == [4, 6, 6, 6, 6, 6, 7, 7, 7, 7]
+    r5 = record["circuits"][6]
+    assert r5["name"] == "ecdlp_p5_a3_b2_P1_1_Q1_1_t2_labels"
+    assert r5["layout"] == list(range(10, 17))
+    metrics = r5["validation"]["metrics"]
+    assert set(metrics) >= {"p_success", "uniform_baseline", "visibility"}
+    # Solo error de lectura (hasta un 25 % en el qubit 12): todo sigue sobre el azar.
+    assert {c["validation"]["verdict"]["status"] for c in record["circuits"]} == {"pass"}
+    analysis = record["analysis"]
+    assert analysis["verdict"]["status"] == "pass"
+    visibility = [analysis["metrics"][f"{f}_visibility"] for f in ("r2_t1", "r3_t2", "r4_t2")]
+    assert all(0.3 < v < 1.0 for v in visibility)
+    # r = 2 solo mide 2 bits: no lee el qubit 12 y retiene más que los de 4 bits.
+    assert visibility[0] == max(visibility)
+    assert record["evidence"]["class"] == "hardware_measured"
+    report = render_report(record)
+    assert "## Veredicto del experimento" in report
+    assert "r5_t2: P = " in report
+    assert "sin veredicto" in report

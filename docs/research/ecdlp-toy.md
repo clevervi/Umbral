@@ -1,6 +1,6 @@
 # ECDLP de juguete
 
-Issue: [#41](https://github.com/clevervi/Umbral/issues/41) (S44), M4. Estado: **implementado y verificado en simulación** con el motor de referencia, Qiskit Aer y qsim. **No se ejecuta en QPU** en este paso: eso lo pide [#91](https://github.com/clevervi/Umbral/issues/91), y el caso más pequeño necesita 550 `cz` en heavy-hex.
+Issue: [#41](https://github.com/clevervi/Umbral/issues/41) (S44), M4. Estado: **implementado y verificado en simulación** con el motor de referencia, Qiskit Aer y qsim. **En QPU** ([#91](https://github.com/clevervi/Umbral/issues/91)): la versión con coordenadas no cabe (550 `cz` en heavy-hex el caso más pequeño); la versión mínima, con etiquetas compactas, es el experimento candidato `ecdlp_toy`, pendiente de su predicción con ruido y de la ejecución ([En QPU](#en-qpu-versión-mínima-con-etiquetas-91)).
 
 El experimento `ecdlp_toy.v1` ([`umbral.research.ecdlp_toy`](../../src/umbral/research/ecdlp_toy.py)) resuelve Q = k·P en curvas elípticas sintéticas con el algoritmo de Shor para curvas (Proos y Zalka, arXiv:quant-ph/0301141, 2003). Es el paso 5 de la [progresión hacia el ECDLP](SCIENTIFIC_BACKGROUND.md): el mismo esquema que el [logaritmo discreto](discrete-log.md) en (ℤ/pℤ)*, con la ley de grupo de la curva en lugar de la multiplicación modular. Las cifras de los circuitos y de los algoritmos clásicos son `simulated`; las de la aritmética escalable son `estimate`, de las fórmulas publicadas por Roetteler, Naehrig, Svore y Lauter (ASIACRYPT 2017, arXiv:1706.06752).
 
@@ -40,6 +40,8 @@ Con t qubits por exponente y n = bits de p, el circuito usa 2t + 2n qubits:
 
 El registro de punto guarda el entero x + 2ⁿ·y, con el bit i en su qubit i. El infinito es (0, 0), que no está en la curva porque se exige b ≠ 0, así que el registro empieza en \|0⟩ sin ninguna puerta. Tras las sumas controladas se aplica la QFT inversa a cada registro de exponente y se miden los dos: los t primeros bits de la cadena son c y los t últimos d.
 
+Con `encoding = "labels"` ([#91](https://github.com/clevervi/Umbral/issues/91)) el registro de punto guarda en cambio la **etiqueta** del punto: su posición en `EllipticCurve.points()`, que pone primero el infinito (etiqueta 0) y luego los puntos afines ordenados por (x, y). Ocupa ⌈log₂ #E⌉ qubits en lugar de 2n, admite b = 0 y deja fijas las etiquetas ≥ #E. La etiqueta es pública y la fijan las coordenadas, no k: en y² = x³ + x + 2 sobre F_5, P = (1, 2), 2P = (4, 0) y 3P = (1, 3) llevan las etiquetas 1, 3 y 2. El resto del circuito, la distribución y el posprocesado no cambian.
+
 ### Suma de puntos por tabla, no aritmética
 
 El módulo declara `CONSTRUCTION = "table"`. La suma de un punto fijo A, R ↦ R + A, es una permutación de los puntos de E(F_p). El módulo la descompone en ciclos y cada ciclo (c₀ c₁ … c_{L−1}) en las transposiciones (c_{L−2} c_{L−1}), …, (c₀ c₁) de estados base. Cada transposición de dos estados u y v se hace con:
@@ -49,7 +51,7 @@ El módulo declara `CONSTRUCTION = "table"`. La suma de un punto fijo A, R ↦ R
 3. un `mcx` controlado por el qubit de exponente y por los otros 2n − 1 bits del registro, con el pivote como objetivo;
 4. las mismas `x` y `cx` para deshacer la conjugación.
 
-Se cancelan las puertas autoinversas idénticas y consecutivas. La suma vale para cualquier punto del registro, deja fijas las codificaciones que no son puntos y no usa k: solo entran la curva y los puntos públicos 2ʲ·P y 2ʲ·Q. [`tests/unit/test_ecdlp_toy.py`](../../tests/unit/test_ecdlp_toy.py) lo comprueba con un simulador de puertas clásicas sobre las 2²ⁿ codificaciones, con el control a 0 y a 1, y comprueba que las sumas llevan cada \|a⟩\|b⟩\|O⟩ a \|a⟩\|b⟩\|a·P + b·Q⟩. Hypothesis repite la primera comprobación en curvas con p ≤ 13.
+Se cancelan las puertas autoinversas idénticas y consecutivas. La suma vale para cualquier punto del registro, deja fijas las codificaciones que no son puntos y no usa k: solo entran la curva y los puntos públicos 2ʲ·P y 2ʲ·Q. [`tests/unit/test_ecdlp_toy.py`](../../tests/unit/test_ecdlp_toy.py) lo comprueba con un simulador de puertas clásicas sobre todas las codificaciones del registro, con el control a 0 y a 1, y comprueba que las sumas llevan cada \|a⟩\|b⟩\|O⟩ a \|a⟩\|b⟩\|a·P + b·Q⟩, con coordenadas y con etiquetas. Hypothesis repite la primera comprobación en curvas con p ≤ 13 (coordenadas) y p ≤ 61 (etiquetas, también con b = 0).
 
 El precio es que la tabla recorre los #E ≈ p puntos. Sintetizarla cuesta O(p) operaciones clásicas, tantas como la fuerza bruta, y el circuito tiene #E − #E/ord(A) `mcx` por suma: crece de forma exponencial con n. Sirve para simular y medir instancias diminutas, no como algoritmo. La construcción escalable, con inversión modular reversible (Roetteler et al. 2017; Häner, Jaques, Naehrig, Roetteler y Soeken, PQCrypto 2020, arXiv:2001.09580), no se construye aquí: su coste solo se estima con las fórmulas publicadas.
 
@@ -64,17 +66,19 @@ Criterios de [`tests/correctness/test_ecdlp_toy.py`](../../tests/correctness/tes
 
 ## Casos y recursos
 
-Los casos están en [`experiments/ecdlp_toy.toml`](../../experiments/ecdlp_toy.toml). El CI de cada PR corre con el motor de referencia los cinco de hasta 16 qubits. El workflow manual [`conformance.yml`](../../.github/workflows/conformance.yml) corre los siete con Aer y qsim, así que cada caso se compara en al menos dos motores. Los recuentos son los del circuito de la IR (clase `simulated`); «Puertas» no cuenta las medidas.
+Los casos están en [`experiments/ecdlp_toy.toml`](../../experiments/ecdlp_toy.toml). El CI de cada PR corre con el motor de referencia los siete de hasta 16 qubits. El workflow manual [`conformance.yml`](../../.github/workflows/conformance.yml) corre los nueve con Aer y qsim, así que cada caso se compara en al menos dos motores. Los recuentos son los del circuito de la IR (clase `simulated`); «Puertas» no cuenta las medidas.
 
-| p | a, b | P | #E | r | k | t | Qubits | Puertas | `mcx` (controles) | `cx` + `cp` | Profundidad | P(éxito) teórica | Motores |
-|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| 5 | 1, 2 | (1, 2) | 4 | 4 | 2 | 2 | 10 | 85 | 7 (6) | 12 | 31 | 0,500 | referencia, Aer, qsim |
-| 5 | 3, 2 | (1, 1) | 5 | 5 | 2 | 3 | 12 | 282 | 24 (6) | 78 | 113 | 0,608 | referencia, Aer, qsim |
-| 7 | 0, 3 | (1, 2) | 13 | 13 | 11 | 4 | 14 | 1030 | 96 (6) | 438 | 566 | 0,645 | referencia, Aer, qsim |
-| 11 | 1, 1 | (0, 1) | 14 | 7 (subgrupo) | 2 | 3 | 14 | 1154 | 72 (8) | 398 | 477 | 0,536 | referencia, Aer, qsim |
-| 13 | 4, 3 | (0, 4) | 16 | 16 | 13 | 4 | 16 | 1548 | 98 (8) | 576 | 727 | 0,500 | referencia, Aer, qsim |
-| 17 | 2, 2 | (0, 6) | 19 | 19 | 5 | 5 | 20 | 3538 | 180 (10) | 1278 | 1491 | 0,757 | Aer, qsim |
-| 31 | 1, 19 | (0, 9) | 37 | 37 | 3 | 5 | 20 | 6672 | 360 (10) | 2952 | 3204 | 0,506 | Aer, qsim |
+| p | a, b | P | #E | r | k | t | Codificación | Qubits | Puertas | `mcx` (controles) | `cx` + `cp` | Profundidad | P(éxito) teórica | Motores |
+|---:|---|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---|
+| 5 | 1, 2 | (1, 2) | 4 | 4 | 2 | 2 | coordenadas | 10 | 85 | 7 (6) | 12 | 31 | 0,500 | referencia, Aer, qsim |
+| 5 | 3, 2 | (1, 1) | 5 | 5 | 2 | 3 | coordenadas | 12 | 282 | 24 (6) | 78 | 113 | 0,608 | referencia, Aer, qsim |
+| 7 | 0, 3 | (1, 2) | 13 | 13 | 11 | 4 | coordenadas | 14 | 1030 | 96 (6) | 438 | 566 | 0,645 | referencia, Aer, qsim |
+| 11 | 1, 1 | (0, 1) | 14 | 7 (subgrupo) | 2 | 3 | coordenadas | 14 | 1154 | 72 (8) | 398 | 477 | 0,536 | referencia, Aer, qsim |
+| 13 | 4, 3 | (0, 4) | 16 | 16 | 13 | 4 | coordenadas | 16 | 1548 | 98 (8) | 576 | 727 | 0,500 | referencia, Aer, qsim |
+| 5 | 3, 2 | (1, 1) | 5 | 5 | 2 | 2 | etiquetas | 7 | 90 | 16 (3) | 26 | 57 | 0,219 | referencia, Aer, qsim |
+| 13 | 4, 3 | (0, 4) | 16 | 16 | 13 | 4 | etiquetas | 12 | 636 | 98 (4) | 254 | 436 | 0,500 | referencia, Aer, qsim |
+| 17 | 2, 2 | (0, 6) | 19 | 19 | 5 | 5 | coordenadas | 20 | 3538 | 180 (10) | 1278 | 1491 | 0,757 | Aer, qsim |
+| 31 | 1, 19 | (0, 9) | 37 | 37 | 3 | 5 | coordenadas | 20 | 6672 | 360 (10) | 2952 | 3204 | 0,506 | Aer, qsim |
 
 Con r = Q (#E = 4 y 16) la probabilidad de éxito es exactamente φ(r)/r = 1/2. En el caso de p = 11, P genera un subgrupo de orden 7 y la tabla recorre los 14 puntos de la curva, aunque el registro solo visite siete.
 
@@ -113,13 +117,63 @@ Lectura:
 
 La comparación es solo de orden de magnitud. La fórmula de RNSL es una cota pensada para n grande y usa una QFT semiclásica con un solo qubit de control, mientras que el circuito por tabla usa los dos registros completos. Los recuentos de la tabla no incluyen las rotaciones de la QFT. La estimación detallada de recursos lógicos es [#47](https://github.com/clevervi/Umbral/issues/47).
 
-## Por qué no se ejecuta en QPU aquí (`estimated`)
+## En QPU: versión mínima con etiquetas ([#91](https://github.com/clevervi/Umbral/issues/91))
 
-El caso más pequeño (p = 5, t = 2, 10 qubits) compilado con Qiskit 2.6.3 (`optimization_level=3`, base `cz`, `rz`, `sx`, `x`, semilla 41) necesita 262 puertas `cz` sin restricciones de conectividad y 550 sobre un acoplamiento heavy-hex, con profundidad 1551. El de 12 qubits sube a 2397 `cz` y el de 14 a 10 018. Con la pérdida de 0,89 % por `cz` que se midió en [#89](https://github.com/clevervi/Umbral/issues/89) ([límite de profundidad](hardware-runs.md#límite-práctico-de-profundidad)), 550 `cz` dejarían una fracción de la señal de 0,9911⁵⁵⁰ ≈ 0,007, indistinguible del ruido. Medir esa degradación, y buscar una versión más corta, es el objeto de [#91](https://github.com/clevervi/Umbral/issues/91).
+### La versión con coordenadas no cabe (`estimated`)
+
+El caso más pequeño con coordenadas (p = 5, t = 2, 10 qubits) compilado con Qiskit 2.6.3 (`optimization_level=3`, base `cz`, `rz`, `sx`, `x`, semilla 41) necesita 262 puertas `cz` sin restricciones de conectividad y 550 sobre un acoplamiento heavy-hex, con profundidad 1551. El de 12 qubits sube a 2397 `cz` y el de 14 a 10 018. Con la pérdida de 0,89 % por `cz` que se midió en [#89](https://github.com/clevervi/Umbral/issues/89) ([límite de profundidad](hardware-runs.md#límite-práctico-de-profundidad)), 550 `cz` dejarían una fracción de la señal de 0,9911⁵⁵⁰ ≈ 0,007, indistinguible del ruido. Además, 10 qubits no es una etapa aprobada, y su predicción no pasaría.
+
+### Etiquetas compactas: qué cambian y qué no
+
+Con etiquetas (ver [Circuito](#circuito)) el registro de punto baja de 2n qubits a ⌈log₂ #E⌉: con p = 5 y t = 2, de 10 qubits a 6 o 7, y los `mcx` pasan de 6 controles a 2 o 3. **No es una mejora del algoritmo ni un atajo.** La suma sigue siendo la tabla de la ley de grupo sobre todos los puntos, y para escribirla el compilador clásico enumera la curva entera, con lo que ya podría resolver la instancia por fuerza bruta. Es la versión mínima que cabe en una QPU actual, en el sentido de «circuitos mínimos» del issue. Lo que mide es si el hardware conserva la interferencia del algoritmo de Shor en estos circuitos, no si podría con instancias mayores. La etiqueta es pública y no codifica k: el circuito solo recibe la curva, P y Q.
+
+### El lote `ecdlp_toy`
+
+El experimento de la lista cerrada `ecdlp_toy` ([`umbral.hardware.experiments`](../../src/umbral/hardware/experiments.py)) es un lote de 10 circuitos en un solo job, en la etapa aprobada de 8 qubits. Entra como **candidato**: solo admite `predict` hasta que un PR publique su predicción y lo apruebe ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)). Cada familia es una curva sobre F_5 y un generador P con **todos** los k no nulos de ⟨P⟩, y cada instancia se verifica clásicamente con fuerza bruta, paso de bebé, paso de gigante y rho de Pollard ([`tests/hardware/test_ecdlp_toy.py`](../../tests/hardware/test_ecdlp_toy.py)).
+
+| Familia | Curva | P | r | k | t | Qubits | P(éxito) ideal | Azar | Veredicto |
+|---|---|---|---:|---|---:|---:|---|---|---|
+| `r2_t1` | y² = x³ + x + 2 | (4, 0) | 2 | 1 (Q = P) | 1 | 4 | 0,500 | 0,250 | No: ancla corta |
+| `r3_t2` | y² = x³ + 4x + 2 | (3, 1) | 3 | 1, 2 | 2 | 6 | 0,445, 0,422 | 0,312, 0,250 | Sí |
+| `r4_t2` | y² = x³ + x + 2 | (1, 2) | 4 | 1, 2, 3 | 2 | 6 | 0,500 | 0,125 | Sí |
+| `r5_t2` | y² = x³ + 3x + 2 | (1, 1) | 5 | 1, 2, 3, 4 | 2 | 7 | 0,484, 0,219, 0,219, 0,344 | 0,188, 0,125, 0,125, 0,125 | No: profundo |
+
+El más ancho, r = 5, fija el layout compartido del job (#96). Los registros de exponente y el de punto ocupan las mismas posiciones en todos los circuitos de t = 2, así que a los de 6 qubits les sirve el prefijo de ese layout casi sin SWAP. Una versión con r = 3 y t = 3 (8 qubits) se descartó, porque como circuito más ancho imponía un layout que añadía entre un 10 % y un 30 % de `cz` a los demás.
+
+**Criterio** ([`umbral.hardware.validation`](../../src/umbral/hardware/validation.py), `SIGNAL_CRITERION`). El ideal de estos circuitos ya está cerca del azar, así que el umbral no es 0,5 sino la tasa de una medida uniforme: u = (resultados aceptados)/4ᵗ. Un disparo acierta si su posprocesado da un k̂ con k̂·P = Q, y la verificación no usa k. Cada circuito pasa si el límite inferior del intervalo de Wilson al 95 % de P(éxito) supera u, falla si el superior no llega y es `inconclusive` si contiene u. La visibilidad V = (P − u)/(P_ideal − u) vale 1 en el ideal y 0 con ruido despolarizante total. El veredicto del experimento usa solo las instancias mínimas no triviales, r = 3 y 4: pasa si todas dan señal sobre el azar. r = 2 y r = 5 dan la curva de V frente a `cz`, sin veredicto. Mide la degradación en bruto: rechaza `--mitigation m3`, como `qft_qpe`.
+
+**Coste.** 10 PUB: 9,17 s estimados con 2048 shots y 16,34 s con 4096 (40 960 ejecuciones), dentro del tope de 30 s por job ([activación](../operations/qpu-activation.md)).
+
+### Estimación local (`simulated`, no es una predicción publicada)
+
+La tubería real (`QiskitIBMSdk.transpile`, `optimization_level=1`, layout compartido) sobre el `FakeMarrakesh` de `qiskit-ibm-runtime` (calibración del 26-02-2025, qubits físicos 9–14 y 18) da estas cifras con 4096 shots. «Puertas» es el modelo de `umbral qpu predict`, «Con reposo» le añade la relajación T1/T2 de los tiempos muertos (programación ALAP), y la última columna es la visibilidad que dejaría la pérdida de 0,89 % por `cz` medida en [#89](https://github.com/clevervi/Umbral/issues/89).
+
+| Circuito | `cz` | Profundidad | Duración | V (puertas) | V (con reposo) | 0,9911^`cz` |
+|---|---:|---:|---:|---:|---:|---:|
+| r = 2, k = 1 | 56 | 180 | 5,4 µs | 0,83 | 0,80 | 0,61 |
+| r = 3, k = 1 | 108 | 378 | 11,6 µs | 0,62 | 0,52 | 0,38 |
+| r = 3, k = 2 | 108 | 381 | 11,8 µs | 0,73 | 0,62 | 0,38 |
+| r = 4, k = 1 | 119 | 435 | 13,0 µs | 0,74 | 0,66 | 0,35 |
+| r = 4, k = 2 | 90 | 317 | 9,7 µs | 0,88 | 0,87 | 0,45 |
+| r = 4, k = 3 | 122 | 448 | 13,6 µs | 0,76 | 0,67 | 0,34 |
+| r = 5, k = 1 | 555 | 1819 | 60,4 µs | 0,22 | 0,02 | 0,007 |
+| r = 5, k = 2 | 528 | 1829 | 58,4 µs | 0,18 | 0,03 | 0,009 |
+| r = 5, k = 3 | 520 | 1787 | 57,0 µs | 0,20 | 0,06 | 0,010 |
+| r = 5, k = 4 | 532 | 1829 | 58,7 µs | 0,18 | −0,03 | 0,009 |
+
+Con los tres modelos, todos los circuitos de r = 3 y 4 pasan, también con 2048 shots. Con la pérdida de [#89](https://github.com/clevervi/Umbral/issues/89), el peor, r = 3 con k = 1, quedaría 4,8 desviaciones típicas sobre el azar con 2048 shots y 6,7 con 4096. Los de r = 5 duran unos 60 µs, cerca del menor T2 de esos qubits (84 µs). Con la relajación en reposo o con la pérdida medida, quedan indistinguibles del azar, y solo el modelo de `predict`, que no incluye el reposo ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)), les da señal. El script de esta estimación no forma parte del repositorio: las cifras que cuentan serán las de la predicción publicada y las de la ejecución.
+
+### Procedimiento
+
+1. Con este PR fusionado, el propietario lanza `qpu.yml` con `action = predict`, `experiment = ecdlp_toy` y `shots = 4096`.
+2. Un PR de aprobación publica la predicción en [predicciones con ruido](noise-predictions.md) y pasa `ecdlp_toy` a la lista de experimentos enviables. El veredicto predicho (`analysis`) debe pasar.
+3. El propietario lanza `action = submit` con 4096 shots y `mitigation = none`.
+4. Un PR de publicación añade el registro `hardware_measured` a [ejecuciones en QPU](hardware-runs.md), con la visibilidad de cada circuito frente a sus `cz` transpiladas, la duración y la profundidad frente a T1 y T2 de la calibración registrada, y el contraste con la predicción. Ese PR cierra [#91](https://github.com/clevervi/Umbral/issues/91).
 
 ## Limitaciones
 
-- Simulación statevector ideal, sin ruido: verifica el circuito y el posprocesado, no el comportamiento en hardware.
+- Simulación statevector ideal, sin ruido: verifica el circuito y el posprocesado, no el comportamiento en hardware. Las cifras de QPU de esta página son estimaciones locales (`simulated`) hasta que se publiquen la predicción y la ejecución.
+- La versión de QPU usa etiquetas compactas, cuya tabla enumera la curva entera: una señal sobre el azar en ella dice que el hardware conserva la interferencia de Shor en un circuito de 6 qubits y unas 100 `cz`, nada sobre instancias mayores ni sobre el problema de 256 bits.
 - La construcción por tabla es exponencial en n y sus recuentos no son una cota inferior ni superior de la aritmética escalable.
 - El posprocesado usa una sola medida y supone r conocido. La probabilidad de éxito se refiere a esa regla.
 - Las curvas son aleatorias de orden primo (salvo los casos elegidos a mano), sin estructura especial. Ninguna conclusión se extiende a curvas de tamaño criptográfico.

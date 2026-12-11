@@ -3,6 +3,7 @@ circuito de Shor, teoría, criterio, recursos e informe de escalado."""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from umbral.research.ecdlp_toy import (
     EcdlpToyExperiment,
     EllipticCurve,
     Point,
+    PointEncoding,
     arithmetic_estimate,
     decode_point,
     ecdlp_brute_force,
@@ -31,6 +33,7 @@ from umbral.research.ecdlp_toy import (
     ecdlp_pollard_rho,
     encode_point,
     ideal_distribution,
+    label_qubits,
     load_cases,
     point_addition_circuit,
     point_addition_operations,
@@ -41,6 +44,7 @@ from umbral.research.ecdlp_toy import (
     simulate_reversible,
     success_probability,
     success_test,
+    successful_outcomes,
     synthetic_curve,
     synthetic_instance,
 )
@@ -241,10 +245,16 @@ def test_params_round_trip_and_errors() -> None:
     inst = _instance()
     params = inst.to_params()
     assert params == {"p": 5, "a": 3, "b": 2, "gx": 1, "gy": 1, "qx": 2, "qy": 1,
-                      "exponent_qubits": 3}  # fmt: skip
+                      "exponent_qubits": 3, "encoding": "coordinates"}  # fmt: skip
     assert EcdlpInstance.from_params(params) == inst
+    # Sin «encoding», coordenadas (los parámetros de antes de #91 siguen valiendo).
+    assert EcdlpInstance.from_params({k: v for k, v in params.items() if k != "encoding"}) == inst
+    labels = dataclasses.replace(inst, encoding="labels")
+    assert EcdlpInstance.from_params(labels.to_params()) == labels
     with pytest.raises(ValueError, match="parámetros enteros"):
         EcdlpInstance.from_params({**params, "qx": "2"})
+    with pytest.raises(ValueError, match="codificación 'bits' no admitida"):
+        EcdlpInstance.from_params({**params, "encoding": "bits"})
 
 
 def test_synthetic_instance_is_deterministic_and_hides_nothing() -> None:
@@ -285,18 +295,45 @@ def test_encoding_round_trip() -> None:
         encode_point(EllipticCurve(7, 1, 0), (0, 0))
 
 
-def _check_addition(curve: EllipticCurve, addend: Point) -> None:
-    n = curve.field_bits
-    register = tuple(range(1, 2 * n + 1))
-    ops = point_addition_operations(curve, addend, 0, register)
-    valid = {encode_point(curve, point): point for point in curve.points()}
-    for value in range(1 << 2 * n):
+def test_label_encoding_round_trip() -> None:
+    """Etiqueta = posición en points(): el infinito es 0 y los afines siguen ordenados."""
+    curve = EllipticCurve(5, 1, 2)  # #E = 4: O, (1, 2), (1, 3), (4, 0)
+    assert label_qubits(curve) == 2
+    assert [encode_point(curve, pt, encoding="labels") for pt in curve.points()] == [0, 1, 2, 3]
+    # La etiqueta no es k: P = (1, 2), 2P = (4, 0) y 3P = (1, 3) llevan 1, 3 y 2.
+    multiples = [curve.multiply(k, (1, 2)) for k in (1, 2, 3)]
+    assert [encode_point(curve, point, encoding="labels") for point in multiples] == [1, 3, 2]
+    for point in curve.points():
+        assert (
+            decode_point(curve, encode_point(curve, point, encoding="labels"), encoding="labels")
+            == point
+        )
+    with pytest.raises(ValueError, match="no es la etiqueta"):
+        decode_point(curve, 4, encoding="labels")
+    with pytest.raises(ValueError, match="codificación 'bits'"):
+        encode_point(curve, None, encoding="bits")  # type: ignore[arg-type]
+    # Con etiquetas b = 0 vale: el infinito no se confunde con (0, 0).
+    flat = EllipticCurve(7, 1, 0)
+    assert encode_point(flat, (0, 0), encoding="labels") == 1
+    assert [label_qubits(EllipticCurve(5, a, b)) for a, b in ((4, 2), (1, 2), (3, 2))] == [2, 2, 3]
+    assert label_qubits(EllipticCurve(7, 0, 3)) == 4  # #E = 13
+
+
+def _check_addition(
+    curve: EllipticCurve, addend: Point, encoding: PointEncoding = "coordinates"
+) -> None:
+    size = 2 * curve.field_bits if encoding == "coordinates" else label_qubits(curve)
+    register = tuple(range(1, size + 1))
+    ops = point_addition_operations(curve, addend, 0, register, encoding=encoding)
+    valid = {encode_point(curve, point, encoding=encoding): point for point in curve.points()}
+    for value in range(1 << size):
         for control in (0, 1):
             out = simulate_reversible(ops, control | value << 1)
             assert out & 1 == control
             image = out >> 1
             if control and value in valid:
-                assert image == encode_point(curve, curve.add(valid[value], addend))
+                expected = curve.add(valid[value], addend)
+                assert image == encode_point(curve, expected, encoding=encoding)
             else:
                 assert image == value
 
@@ -312,9 +349,26 @@ def _check_addition(curve: EllipticCurve, addend: Point) -> None:
 )
 def test_point_addition_is_generic(curve: EllipticCurve, addends: list[Point]) -> None:
     """Para toda codificación del registro: con control 1, R ↦ R + A si R es un punto y fija
-    las que no lo son; con control 0, la identidad."""
+    las que no lo son; con control 0, la identidad. Igual con etiquetas."""
     for addend in addends:
         _check_addition(curve, addend)
+        _check_addition(curve, addend, "labels")
+
+
+def test_label_addition_is_much_shorter() -> None:
+    """Misma tabla sobre ⌈log₂ #E⌉ qubits: con #E = 5, mcx de 3 controles en vez de 6."""
+    curve = EllipticCurve(5, 3, 2)
+    ops = point_addition_operations(curve, (1, 1), 0, (1, 2, 3), encoding="labels")
+    mcx = [op for op in ops if op.gate == "mcx"]
+    assert len(mcx) == 4  # un ciclo de longitud 5
+    assert all(len(op.qubits) == 4 for op in mcx)
+    flat = EllipticCurve(7, 1, 0)
+    register = tuple(range(1, label_qubits(flat) + 1))
+    _check_addition(flat, (0, 0), "labels")
+    with pytest.raises(ValueError, match="b ≠ 0"):
+        point_addition_operations(flat, (0, 0), 0, tuple(range(1, 7)))
+    with pytest.raises(ValueError, match="registro"):
+        point_addition_operations(flat, (0, 0), 0, register[:-1], encoding="labels")
 
 
 def test_point_addition_uses_only_classical_gates() -> None:
@@ -354,6 +408,17 @@ def test_point_addition_circuit_in_the_engine(control: bool) -> None:
         value = sum(bits[1 + i] << i for i in range(6))
         expected = curve.add(point, (1, 1)) if control else point
         assert decode_point(curve, value) == expected
+
+
+def test_point_addition_circuit_with_labels() -> None:
+    curve = EllipticCurve(5, 3, 2)
+    for point in curve.points():
+        circuit = point_addition_circuit(curve, (1, 1), point, encoding="labels")
+        assert circuit.num_qubits == 4
+        assert circuit.name == "ecadd_E5_a3_b2_labels"
+        bits = _basis_output(circuit.num_qubits, statevector(circuit))
+        value = sum(bits[1 + i] << i for i in range(3))
+        assert decode_point(curve, value, encoding="labels") == curve.add(point, (1, 1))
 
 
 def test_point_addition_circuit_rejects_large_primes() -> None:
@@ -413,6 +478,55 @@ def _marginal(inst: EcdlpInstance) -> dict[str, float]:
     return out
 
 
+def test_label_instance_layout() -> None:
+    inst = EcdlpInstance(EllipticCurve(5, 3, 2), (1, 1), (2, 1), 2, "labels")
+    assert inst.register_qubits == 3
+    assert inst.num_qubits == 7
+    assert inst.point_register == (4, 5, 6)
+    assert inst.name == "ecdlp_p5_a3_b2_P1_1_Q2_1_t2_labels"
+    assert inst.logarithm == 2
+    assert EcdlpInstance(EllipticCurve(5, 3, 2), (1, 1), (2, 1), 2).num_qubits == 10
+    report = resources(inst)
+    assert (report.encoding, report.point_qubits, report.max_controls) == ("labels", 3, 3)
+    assert report.to_dict()["encoding"] == "labels"
+    with pytest.raises(ValueError, match="codificación 'bits'"):
+        EcdlpInstance(EllipticCurve(5, 3, 2), (1, 1), (2, 1), 2, "bits")  # type: ignore[arg-type]
+    # Con etiquetas se admite b = 0.
+    assert EcdlpInstance(EllipticCurve(7, 1, 0), (1, 3), (0, 0), 2, "labels").order == 4
+
+
+def test_label_register_holds_a_p_plus_b_q() -> None:
+    inst = EcdlpInstance(EllipticCurve(7, 0, 3), (1, 2), (6, 4), 3, "labels")
+    arithmetic = [op for op in ecdlp_circuit(inst).operations if op.gate in {"x", "cx", "mcx"}]
+    t = inst.exponent_qubits
+    for a in range(2**t):
+        for b in range(2**t):
+            out = simulate_reversible(arithmetic, a | b << t)
+            expected = inst.curve.add(
+                inst.curve.multiply(a, inst.generator), inst.curve.multiply(b, inst.target)
+            )
+            assert decode_point(inst.curve, out >> 2 * t, encoding="labels") == expected
+
+
+@pytest.mark.parametrize(
+    "inst",
+    [
+        EcdlpInstance(EllipticCurve(5, 1, 2), (1, 2), (4, 0), 2, "labels"),
+        EcdlpInstance(EllipticCurve(5, 3, 2), (1, 1), (2, 1), 3, "labels"),
+        EcdlpInstance(EllipticCurve(5, 4, 2), (3, 1), (3, 4), 2, "labels"),
+        EcdlpInstance(COFACTOR, (0, 1), (3, 3), 2, "labels"),
+        EcdlpInstance(EllipticCurve(7, 1, 0), (1, 3), (0, 0), 2, "labels"),
+    ],
+    ids=lambda inst: inst.name,
+)
+def test_engine_reproduces_the_theory_with_labels(inst: EcdlpInstance) -> None:
+    """La codificación cambia el registro de punto, no la distribución de los exponentes."""
+    marginal = _marginal(inst)
+    ideal = ideal_distribution(inst)
+    for label in set(marginal) | set(ideal):
+        assert math.isclose(marginal.get(label, 0.0), ideal.get(label, 0.0), abs_tol=1e-10)
+
+
 @pytest.mark.parametrize(
     "inst",
     [
@@ -454,6 +568,24 @@ def test_recover_logarithm() -> None:
     assert recover_logarithm(inst, 1, 12) is None  # 12·P ≠ Q
     with pytest.raises(ValueError, match=r"\[0, 16\)"):
         recover_logarithm(inst, 16, 0)
+
+
+def test_successful_outcomes_are_the_verified_ones() -> None:
+    """Las cadenas aceptadas no dependen de k (se verifica k̂·P = Q) y suman P(éxito)."""
+    for inst in (
+        _instance(),
+        EcdlpInstance(EllipticCurve(5, 1, 2), (1, 2), (1, 3), 2, "labels"),
+        EcdlpInstance(COFACTOR, (0, 1), (3, 3), 2),
+    ):
+        t = inst.exponent_qubits
+        accepted = successful_outcomes(inst)
+        everything = (format(v, f"0{2 * t}b") for v in range(4**t))
+        expected = {o for o in everything if recover_logarithm(inst, int(o[:t], 2), int(o[t:], 2))}
+        assert accepted == expected
+        ideal = ideal_distribution(inst)
+        assert math.isclose(sum(ideal.get(o, 0.0) for o in accepted), success_probability(inst))
+    r4 = successful_outcomes(EcdlpInstance(EllipticCurve(5, 1, 2), (1, 2), (1, 2), 2, "labels"))
+    assert r4 == {"0101", "1111"}  # c impar y d = c·k mod 4: 2 de 16, el azar es 1/8
 
 
 def test_success_test_and_errors() -> None:
@@ -532,7 +664,7 @@ def test_scaling_table_in_the_docs_is_reproducible() -> None:
 
 def test_load_cases() -> None:
     cases = load_cases((ROOT / "experiments" / "ecdlp_toy.toml").read_text(encoding="utf-8"))
-    assert len(cases) == 7
+    assert len(cases) == 9
     for case in cases:
         assert case.instance.curve.prime <= MAX_CIRCUIT_PRIME
         assert case.instance.num_qubits <= 20
@@ -541,6 +673,7 @@ def test_load_cases() -> None:
             case.instance.target
         )
     assert cases[0].engines == ("reference", "aer", "qsim")
+    assert [case.instance.encoding for case in cases].count("labels") == 2
     minimal = load_cases(
         '[experiment]\nid = "ecdlp_toy.v1"\n[[case]]\np = 5\na = 3\nb = 2\ngx = 1\ngy = 1\n'
         "seed = 1\nexponent_qubits = 2\nshots = 10\n"
@@ -564,6 +697,10 @@ _CASE = "p = 5\na = 3\nb = 2\ngx = 1\ngy = 1\nseed = 1\nexponent_qubits = 2\n"
             f'[experiment]\nid = "ecdlp_toy.v1"\n[[case]]\n{_CASE}shots = 1\nengines = []\n',
             "engines",
         ),
+        (
+            f'[experiment]\nid = "ecdlp_toy.v1"\n[[case]]\n{_CASE}shots = 1\nencoding = "x"\n',
+            r"case\[0\]: codificación 'x'",
+        ),
     ],
 )
 def test_load_cases_rejects_invalid_toml(text: str, match: str) -> None:
@@ -582,6 +719,11 @@ def test_experiment_contract() -> None:
     params = _instance().to_params()
     jsonschema.validate(params, experiment.parameters_schema())
     assert experiment.build(params) == ecdlp_circuit(_instance())
+    labels = dataclasses.replace(_instance(), encoding="labels")
+    jsonschema.validate(labels.to_params(), experiment.parameters_schema())
+    assert experiment.build(labels.to_params()) == ecdlp_circuit(labels)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**params, "encoding": "bits"}, experiment.parameters_schema())
 
 
 def test_validate_exact_and_counts() -> None:

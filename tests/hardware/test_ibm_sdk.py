@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from umbral.engines.ir import CircuitBuilder
+from umbral.hardware.experiments import PREDICTABLE
 from umbral.hardware.ibm import (
     QiskitIBMSdk,
     _big_endian,  # pyright: ignore[reportPrivateUsage]
@@ -100,3 +101,24 @@ def test_sampler_accepts_the_options_submit_sets() -> None:
     options.dynamical_decoupling.enable = False
     assert options.default_shots == 256
     assert options.max_execution_time == 30
+
+
+def test_ecdlp_toy_transpiles_through_openqasm2_with_three_controls() -> None:
+    """La pasarela transpila desde OpenQASM 2 (#91): el ``mcx`` de 3 controles de r = 5 viaja
+    como ``c3x`` y el circuito ISA reproduce la distribución ideal (backend de 7 qubits)."""
+    backend = importlib.import_module("qiskit_ibm_runtime.fake_provider").FakeLagosV2()
+    experiment = PREDICTABLE["ecdlp_toy"]
+    circuits = experiment.circuits()
+    references = experiment.references()
+    sampler = importlib.import_module("qiskit.primitives").StatevectorSampler(seed=91)
+    for index, width in ((3, 3), (6, 4)):  # r = 4 (mcx de 2 controles) y r = 5 (de 3)
+        circuit, reference = circuits[index], references[index]
+        assert max(len(op.qubits) for op in circuit.operations if op.gate == "mcx") == width
+        transpiled = QiskitIBMSdk().transpile(circuit, backend)
+        assert "mcx" not in transpiled.ops
+        assert "c3x" not in transpiled.ops
+        result = sampler.run([transpiled.payload], shots=8192).result()
+        counts = _big_endian(result[0].join_data().get_counts())
+        validation = experiment.batch[index].validator(counts, reference)
+        assert validation.verdict.status == "pass"
+        assert validation.metrics["tvd"] < 0.05

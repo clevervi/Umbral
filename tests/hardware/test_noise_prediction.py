@@ -23,8 +23,14 @@ from umbral.core.hardware import PlanNotAllowedError, ProviderError
 from umbral.core.prediction_record import loads_noise_prediction
 from umbral.hardware.calibration import noise_calibration
 from umbral.hardware.cli import main
-from umbral.hardware.experiments import EXPERIMENTS, HardwareExperiment
-from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider
+from umbral.hardware.experiments import (
+    _ECDLP_FAMILIES,  # pyright: ignore[reportPrivateUsage]
+    EXPERIMENTS,
+    PREDICTABLE,
+    HardwareExperiment,
+    _ecdlp,  # pyright: ignore[reportPrivateUsage]
+)
+from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider, QiskitIBMSdk
 from umbral.hardware.lifecycle import Session
 from umbral.hardware.noise import (
     NoisePredictionError,
@@ -376,3 +382,55 @@ def test_report_of_an_approved_stage(session: Session, tmp_path: Path) -> None:
 def test_props_fixture_is_ibm_shaped(fake_props: Props) -> None:
     data: Mapping[str, Any] = fake_props(2)
     assert {"qubits", "gates", "last_update_date"} <= set(data)
+
+
+def test_predict_ecdlp_toy_with_the_real_transpiler(
+    session: Session, fake_sdk: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Las familias del veredicto de ``ecdlp_toy`` (#91) se predicen sin enviar nada. Sus
+    ``mcx`` no tienen calibración, así que aquí se transpilan de verdad, con la pasarela real, a
+    ``cz``, ``sx``, ``x`` y ``rz`` sobre la cadena que calibra :func:`fake_properties`. Sin
+    r = 2 ni r = 5 (unas 550 ``cz``, ~10 s de simulación con ruido por circuito)."""
+    providers = pytest.importorskip("qiskit.providers.fake_provider")
+    transpiler = pytest.importorskip("qiskit.transpiler")
+    chain = providers.GenericBackendV2(
+        num_qubits=127,
+        basis_gates=["cz", "sx", "x", "rz"],
+        coupling_map=transpiler.CouplingMap.from_line(127),
+        seed=0,
+    )
+    sdk = QiskitIBMSdk()
+    layouts: list[tuple[int, ...] | None] = []
+
+    def transpile(circuit: Any, _backend: Any, initial_layout: Any = None) -> Any:
+        layouts.append(None if initial_layout is None else tuple(initial_layout))
+        return sdk.transpile(circuit, chain, initial_layout)
+
+    monkeypatch.setattr(fake_sdk, "transpile", transpile)
+    candidate = PREDICTABLE["ecdlp_toy"]
+    families = [f for f in _ECDLP_FAMILIES if f.verdict]
+    experiment = _ecdlp("ecdlp_toy", families, candidate.description)
+    assert [f.label for f in families] == ["r3_t2", "r4_t2"]
+    record, path = predict(
+        session, experiment, shots=4096, out_dir=tmp_path, backend_name="ibm_free"
+    )
+    assert fake_sdk.samplers == []
+    assert load_prediction(path) == record
+    assert record["execution"]["stage_approved"] is False
+    assert record["execution"]["max_qubits"] == 8
+    assert record["experiment_id"] == "ecdlp_toy.v1"
+    assert [c["num_qubits"] for c in record["circuits"]] == [6] * 5
+    initial = record["execution"]["initial_layout"]
+    assert layouts == [None, *[tuple(initial)] * 4]  # el del primero, impuesto a los demás
+    assert all(set(c["ops"]) <= {"cz", "sx", "x", "rz", "measure"} for c in record["circuits"])
+    for circuit in record["circuits"]:
+        assert circuit["predicted"]["validation"]["verdict"]["status"] == "pass"
+    analysis = record["analysis"]
+    assert analysis["verdict"]["status"] == "pass"
+    metrics = analysis["metrics"]
+    for family in ("r3_t2", "r4_t2"):
+        assert 0.3 < metrics[f"{family}_visibility"] < 1.0
+        assert metrics[f"{family}_in_verdict"] == 1.0
+    summary = render_prediction_summary(record)
+    assert "Veredicto predicho del experimento: `pass` — r3_t2: P = " in summary
+    assert "candidato de 8 qubits" in render_prediction_report(record)

@@ -8,7 +8,9 @@
 # derivado de `seed` (BLAKE2b, umbral.core.seeding). El circuito solo recibe la curva, P y Q. El
 # motor de referencia (NumPy) corre los casos de hasta 16 qubits en el CI de cada PR; los demás
 # necesitan Aer o qsim y corren en el workflow manual conformance.yml.
-# Qubits: 2·exponent_qubits + 2·bits(p). Solo curvas sintéticas (UMBRAL-0008).
+# Qubits: 2·exponent_qubits + 2·bits(p), o 2·exponent_qubits + ⌈log₂ #E⌉ con
+# encoding = "labels" (etiqueta compacta de cada punto, la versión que va a la QPU en #91).
+# Solo curvas sintéticas (UMBRAL-0008).
 
 [experiment]
 id = "ecdlp_toy.v1"
@@ -75,6 +77,32 @@ seed = 41
 exponent_qubits = 4
 shots = 4096
 engines = ["reference", "aer", "qsim"]
+
+# Etiquetas compactas (#91): r = 5 de la familia r5_t2 del lote de QPU, 7 qubits en vez de 10.
+[[case]]
+p = 5
+a = 3
+b = 2
+gx = 1
+gy = 1
+seed = 41
+exponent_qubits = 2
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+encoding = "labels"
+
+# Etiquetas compactas con #E = 16 = r = Q: 12 qubits en vez de 16 (k = 13).
+[[case]]
+p = 13
+a = 4
+b = 3
+gx = 0
+gy = 4
+seed = 41
+exponent_qubits = 4
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+encoding = "labels"
 
 # Curva de orden primo r = 19 sobre F_17 (k = 5).
 [[case]]
