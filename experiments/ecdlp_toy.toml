@@ -1,0 +1,101 @@
+# Casos del experimento ecdlp_toy.v1: logaritmo discreto en curvas elípticas de juguete con el
+# algoritmo de Shor y suma de puntos por tabla (#41, umbral.research.ecdlp_toy). Los lee
+# tests/correctness/test_ecdlp_toy.py, que ejecuta cada caso en cada motor de `engines` que esté
+# instalado: compara la distribución exacta con la teórica y la tasa de recuperación de k con
+# `shots` disparos con la región de aceptación al 99 %.
+#
+# Curva y² = x³ + a·x + b sobre F_p (b ≠ 0) y generador P = (gx, gy). Q = k·P, con k en [1, r)
+# derivado de `seed` (BLAKE2b, umbral.core.seeding). El circuito solo recibe la curva, P y Q. El
+# motor de referencia (NumPy) corre los casos de hasta 16 qubits en el CI de cada PR; los demás
+# necesitan Aer o qsim y corren en el workflow manual conformance.yml.
+# Qubits: 2·exponent_qubits + 2·bits(p). Solo curvas sintéticas (UMBRAL-0008).
+
+[experiment]
+id = "ecdlp_toy.v1"
+module = "umbral.research.ecdlp_toy"
+construction = "table"
+confidence = 0.99
+
+# El caso más pequeño: #E = 4 = r = Q, picos exactos (k = 2, Q tiene orden 2).
+[[case]]
+p = 5
+a = 1
+b = 2
+gx = 1
+gy = 2
+seed = 41
+exponent_qubits = 2
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Curva de orden primo r = 5 (k = 2).
+[[case]]
+p = 5
+a = 3
+b = 2
+gx = 1
+gy = 1
+seed = 41
+exponent_qubits = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Curva de orden primo r = 13 (k = 11).
+[[case]]
+p = 7
+a = 0
+b = 3
+gx = 1
+gy = 2
+seed = 41
+exponent_qubits = 4
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# #E = 14: P genera el subgrupo de orden 7 y la tabla recorre los 14 puntos (k = 2).
+[[case]]
+p = 11
+a = 1
+b = 1
+gx = 0
+gy = 1
+seed = 41
+exponent_qubits = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# #E = 16 = r = Q, grupo cíclico (k = 13).
+[[case]]
+p = 13
+a = 4
+b = 3
+gx = 0
+gy = 4
+seed = 41
+exponent_qubits = 4
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Curva de orden primo r = 19 sobre F_17 (k = 5).
+[[case]]
+p = 17
+a = 2
+b = 2
+gx = 0
+gy = 6
+seed = 41
+exponent_qubits = 5
+shots = 4096
+engines = ["aer", "qsim"]
+
+# Curva de orden primo r = 37 sobre F_31 (k = 3).
+[[case]]
+p = 31
+a = 1
+b = 19
+gx = 0
+gy = 9
+seed = 41
+exponent_qubits = 5
+shots = 4096
+engines = ["aer", "qsim"]

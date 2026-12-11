@@ -21,11 +21,13 @@ from umbral.research.dlp import (
     MAX_PRIME,
     DiscreteLogExperiment,
     DiscreteLogInstance,
+    candidate_logarithm,
     discrete_log_brute_force,
     discrete_log_bsgs,
     discrete_log_circuit,
     ideal_distribution,
     load_cases,
+    logarithm_distribution,
     recover_logarithm,
     resources,
     split_outcome,
@@ -268,6 +270,25 @@ def test_recover_logarithm() -> None:
     assert recover_logarithm(approximate, 1, 5) == 4
     with pytest.raises(ValueError, match="c y d"):
         recover_logarithm(approximate, 8, 0)
+
+
+def test_generic_helpers_for_any_cyclic_group() -> None:
+    """``logarithm_distribution`` y ``candidate_logarithm`` solo dependen de r, x y t: los
+    reutiliza el ECDLP de juguete (#41)."""
+    inst = DiscreteLogInstance(7, 3, 4, 3)
+    assert logarithm_distribution(6, 4, 3) == ideal_distribution(inst)
+    assert candidate_logarithm(1, 5, 6, 3) == 4  # sin verificar contra g y h
+    assert candidate_logarithm(2, 3, 4, 2) is None  # mcd(s, r) = 2
+    assert candidate_logarithm(1, 0, 1, 1) == 0
+    for args in ((0, 0, 3), (6, 6, 3), (6, -1, 3), (6, 4, 0)):
+        with pytest.raises(ValueError, match=r"se necesita|exponent_qubits"):
+            logarithm_distribution(*args)
+    with pytest.raises(ValueError, match="se necesita"):
+        candidate_logarithm(0, 0, 0, 3)
+    with pytest.raises(ValueError, match="c y d"):
+        candidate_logarithm(0, 8, 6, 3)
+    with pytest.raises(TypeError):
+        candidate_logarithm(0.0, 0, 6, 3)  # type: ignore[arg-type]
 
 
 def test_success_probability_of_an_approximate_case() -> None:

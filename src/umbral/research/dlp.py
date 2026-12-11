@@ -65,11 +65,13 @@ __all__ = [
     "DiscreteLogExperiment",
     "DiscreteLogInstance",
     "ExperimentCase",
+    "candidate_logarithm",
     "discrete_log_brute_force",
     "discrete_log_bsgs",
     "discrete_log_circuit",
     "ideal_distribution",
     "load_cases",
+    "logarithm_distribution",
     "recover_logarithm",
     "resources",
     "split_outcome",
@@ -326,17 +328,23 @@ def _class_sums(order: int, q: int) -> list[list[complex]]:
     return table
 
 
-def ideal_distribution(instance: DiscreteLogInstance) -> dict[str, float]:
-    """Distribución exacta de los dos registros de exponente (cadenas de 2t bits, c y luego d).
+def logarithm_distribution(order: int, logarithm: int, exponent_qubits: int) -> dict[str, float]:
+    """Distribución exacta de los dos registros de exponente (cadenas de 2t bits, c y luego d)
+    para cualquier grupo cíclico de orden r en el que el registro de trabajo acaba en el elemento
+    de índice a + x·b: gᵃ·hᵇ en (Z/pZ)* o aP + bQ en una curva elíptica (#41).
 
-    Antes de la QFT inversa el estado es Q⁻¹ Σ_{a,b} |a⟩|b⟩|g^(a+x·b)⟩, así que
-    P(c, d) = Q⁻⁴ Σ_{k<r} |Σ_{β<r} S[β][d]·S[(k - x·β) mod r][c]|², con S las sumas por clase de
-    residuo de :func:`_class_sums`. Usa x (la respuesta) solo para verificar.
+    Antes de la QFT inversa el estado es Q⁻¹ Σ_{a,b} |a⟩|b⟩|e_{(a + x·b) mod r}⟩, con los e_k
+    ortogonales, así que P(c, d) = Q⁻⁴ Σ_{k<r} |Σ_{β<r} S[β][d]·S[(k - x·β) mod r][c]|², con S las
+    sumas por clase de residuo de :func:`_class_sums`.
     """
-    t = instance.exponent_qubits
+    r = _int("order", order)
+    x = _int("logarithm", logarithm)
+    t = _int("exponent_qubits", exponent_qubits)
+    if r < 1 or not 0 <= x < r:
+        raise ValueError(f"se necesita r ≥ 1 y x en [0, r); recibido r = {r}, x = {x}")
+    if t < 1:
+        raise ValueError(f"exponent_qubits debe ser ≥ 1; recibido {t}")
     q = 2**t
-    r = instance.order
-    x = instance.logarithm
     sums = _class_sums(r, q)
     residues = list(range(min(r, q)))
     shifts = [[(k - x * beta) % r for beta in residues] for k in range(r)]
@@ -359,6 +367,15 @@ def ideal_distribution(instance: DiscreteLogInstance) -> dict[str, float]:
     return probabilities
 
 
+def ideal_distribution(instance: DiscreteLogInstance) -> dict[str, float]:
+    """Distribución exacta de los dos registros de exponente (cadenas de 2t bits, c y luego d).
+
+    Antes de la QFT inversa el estado es Q⁻¹ Σ_{a,b} |a⟩|b⟩|g^(a+x·b)⟩: es
+    :func:`logarithm_distribution` con el orden r de g. Usa x (la respuesta) solo para verificar.
+    """
+    return logarithm_distribution(instance.order, instance.logarithm, instance.exponent_qubits)
+
+
 def _rounded_ratio(value: int, order: int, q: int) -> int:
     """round(value·r/Q) mod r con aritmética entera (las mitades redondean hacia arriba)."""
     return (2 * value * order + q) // (2 * q) % order
@@ -370,15 +387,28 @@ def recover_logarithm(instance: DiscreteLogInstance, c: int, d: int) -> int | No
     return _recover(instance, c, d, instance.order)
 
 
-def _recover(instance: DiscreteLogInstance, c: int, d: int, order: int) -> int | None:
-    q = 2**instance.exponent_qubits
-    if not 0 <= c < q or not 0 <= d < q:
+def candidate_logarithm(c: int, d: int, order: int, exponent_qubits: int) -> int | None:
+    """Candidato de Shor de una medida (c, d), sin verificar: s = round(c·r/Q) mod r,
+    m = round(d·r/Q) mod r y, si mcd(s, r) = 1, x̂ = m·s⁻¹ mod r; ``None`` si mcd(s, r) > 1.
+    Sirve para cualquier grupo cíclico de orden r conocido (#41)."""
+    r = _int("order", order)
+    t = _int("exponent_qubits", exponent_qubits)
+    if r < 1 or t < 1:
+        raise ValueError(f"se necesita r ≥ 1 y t ≥ 1; recibido r = {r}, t = {t}")
+    q = 2**t
+    if not 0 <= _int("c", c) < q or not 0 <= _int("d", d) < q:
         raise ValueError(f"c y d deben estar en [0, {q})")
-    s = _rounded_ratio(c, order, q)
-    m = _rounded_ratio(d, order, q)
-    if math.gcd(s, order) != 1:
+    s = _rounded_ratio(c, r, q)
+    m = _rounded_ratio(d, r, q)
+    if math.gcd(s, r) != 1:
         return None
-    candidate = m * mod_inverse(s, order) % order
+    return m * mod_inverse(s, r) % r
+
+
+def _recover(instance: DiscreteLogInstance, c: int, d: int, order: int) -> int | None:
+    candidate = candidate_logarithm(c, d, order, instance.exponent_qubits)
+    if candidate is None:
+        return None
     return (
         candidate
         if mod_pow(instance.generator, candidate, instance.prime) == instance.target

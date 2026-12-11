@@ -238,7 +238,7 @@ umbral/
 ├── .github/            ISSUE_TEMPLATE/, workflows/, PULL_REQUEST_TEMPLATE.md, dependabot.yml, CODEOWNERS
 ├── src/umbral/         core/ engines/ research/ hardware/ benchmarking/ optimization/ automation/ reporting/
 ├── tests/              unit/ integration/ property/ correctness/ architecture/ hardware/ scripts/
-├── experiments/        definiciones TOML de experimentos (shor_order, #39; discrete_log, #90; catálogo en #27) (M4+)
+├── experiments/        definiciones TOML de experimentos (shor_order, #39; discrete_log, #90; ecdlp_toy, #41; catálogo en #27) (M4+)
 ├── benchmarks/         baselines/ (curados)                                                         (M5+, historial según #45)
 ├── scripts/            utilidades autónomas para workflows (sonda de runner, etc.)                  (M0+)
 ├── docs/               architecture/ research/ methodology/ decisions/ roadmap/ operations/
