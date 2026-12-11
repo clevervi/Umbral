@@ -1342,31 +1342,31 @@ def test_qft_qpe_rejects_m3_before_any_network(
         new_record(approved_qft_qpe, shots=1024, session=session, mitigation="m3")
 
 
-# --- ecdlp_toy (#91): 10 circuitos, sin mitigación, candidato ----------------------------------
+# --- ecdlp_toy (#91): 10 circuitos, sin mitigación -------------------------------------------
 
 
-def test_the_ecdlp_toy_candidate_cannot_be_submitted(
+def test_ecdlp_toy_rejects_m3_and_the_candidate_mark_before_any_network(
     factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:
-    candidate = PREDICTABLE["ecdlp_toy"]
+    session = _session(factory, ibm_env)
+    experiment = EXPERIMENTS["ecdlp_toy"]
+    with pytest.raises(PlanNotAllowedError, match="ecdlp_toy no admite mitigación") as info:
+        submit(session, experiment, shots=4096, out_dir=tmp_path, **_M3)
+    assert info.value.exit_code == 4
+    candidate = dataclasses.replace(experiment, candidate=True)
     with pytest.raises(PlanNotAllowedError, match="ecdlp_toy es candidato") as info:
-        submit(_session(factory, ibm_env), candidate, shots=4096, out_dir=tmp_path)
+        submit(session, candidate, shots=4096, out_dir=tmp_path)
     assert info.value.exit_code == 4
     assert fake_sdk.service_calls == []
     assert list(tmp_path.iterdir()) == []
 
 
-def test_ecdlp_toy_runs_end_to_end_once_approved(
-    factory: Callable[[Any], Session],
-    ibm_env: dict[str, str],
-    fake_sdk: Any,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_ecdlp_toy_runs_end_to_end(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:
-    """``ecdlp_toy`` como quedará al aprobarlo con su predicción: un job de 10 PUB sin
-    calibración de lectura, verificación clásica de cada disparo y veredicto de r = 3 y 4."""
-    experiment = dataclasses.replace(PREDICTABLE["ecdlp_toy"], candidate=False)
-    monkeypatch.setattr(lifecycle, "EXPERIMENTS", {**EXPERIMENTS, "ecdlp_toy": experiment})
+    """Un job de 10 PUB sin calibración de lectura, verificación clásica de cada disparo y
+    veredicto de r = 3 y 4."""
+    experiment = EXPERIMENTS["ecdlp_toy"]
     fake_sdk.counts_fn = _noisy_counts(_READOUT)
     session = _session(factory, ibm_env)
     submitted, path = submit(session, experiment, shots=4096, out_dir=tmp_path, **_FREE)

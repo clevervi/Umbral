@@ -8,9 +8,9 @@ Cada cifra lleva su clase ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-cla
 
 ## Resumen
 
-- **Lo medido** (`hardware_measured`): entrelazamiento genuino de hasta 8 qubits (GHZ, F = 0,797, [ejecución 6](hardware-runs.md)) y circuitos de QFT y QPE con señal hasta 35 `cz` y profundidad 138, con una pérdida de 0,89 % ± 0,12 % por `cz`, que deja la mitad de la señal hacia las 81 `cz` ([límite práctico de profundidad](hardware-runs.md#límite-práctico-de-profundidad)).
+- **Lo medido** (`hardware_measured`): entrelazamiento genuino de hasta 8 qubits (GHZ, F = 0,797, [ejecución 6](hardware-runs.md)); circuitos de QFT y QPE con señal hasta 35 `cz`, con una pérdida de 0,89 % ± 0,12 % por `cz`, que deja la mitad de la señal hacia las 81 `cz` ([límite práctico de profundidad](hardware-runs.md#límite-práctico-de-profundidad)); y el algoritmo de Shor para curvas de juguete sobre F_5 con etiquetas compactas, con señal sobre el azar en cinco de los seis circuitos del veredicto hasta 122 `cz` y profundidad 448, veredicto `inconclusive` y nada de señal con unas 530 `cz` ([ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh)). Esa versión enumera la curva entera para escribir las etiquetas: es la mínima ejecutable, no un paso hacia 256 bits.
 - **Lo necesario** (`published`): la estimación más baja publicada para el ECDLP de 256 bits pide menos de 1450 qubits lógicos y 7·10⁷ Toffolis, o menos de 1200 y 9·10⁷, y menos de 5·10⁵ qubits físicos con un error físico de 10⁻³ (Babbush et al. 2026).
-- **La brecha**: unas 180 veces en qubits entrelazados, unas 3200 en qubits físicos, del orden de 10⁶ en operaciones de dos qubits con señal y de 10⁷ en profundidad. Sin corrección de errores no hay camino: para conservar la mitad de la señal en los circuitos de 256 bits haría falta un error por `cz` del orden de 10⁻¹¹, nueve órdenes de magnitud por debajo del medido. Con corrección de errores, la pérdida agregada medida (0,89 %) queda tan cerca del umbral del código de superficie (≈ 1 %) que el modelo pide distancias de cientos y del orden de 10⁹ qubits físicos. La generación de hardware que haría falta se describe en [Qué haría falta](#qué-haría-falta).
+- **La brecha**: unas 180 veces en qubits entrelazados, unas 3200 en qubits físicos, del orden de 10⁶ en operaciones de dos qubits con señal y unas 4·10⁶ en profundidad. Sin corrección de errores no hay camino: para conservar la mitad de la señal en los circuitos de 256 bits haría falta un error por `cz` del orden de 10⁻¹¹, nueve órdenes de magnitud por debajo del medido. Con corrección de errores, la pérdida agregada medida (0,89 %) queda tan cerca del umbral del código de superficie (≈ 1 %) que el modelo pide distancias de cientos y del orden de 10⁹ qubits físicos. La generación de hardware que haría falta se describe en [Qué haría falta](#qué-haría-falta).
 
 ## 1. La aritmética genérica de UMBRAL: recuento exacto (`simulated`)
 
@@ -102,9 +102,9 @@ Lo medido por UMBRAL frente a lo que exige el ECDLP de 256 bits según la estima
 |---|---|---|---|---|---:|
 | Qubits entrelazados (GHZ con F > 0,5) | 8 | `hardware_measured` | 1450 lógicos | `published` | 181 |
 | Qubits físicos | 156 en ibm_marrakesh (8 usados a la vez) | `published` | < 5·10⁵ | `published` | 3205 |
-| Puertas de dos qubits con señal útil | 35 ejecutadas; m½ ≈ 81 | `hardware_measured` | 7·10⁷ Toffolis lógicos | `published` | 8,64·10⁵ |
+| Puertas de dos qubits con señal útil | 122 con señal (ECDLP de juguete, #91); m½ ≈ 81 | `hardware_measured` | 7·10⁷ Toffolis lógicos | `published` | 8,64·10⁵ |
 | Error por operación | 0,89 % por cz (agregado) | `hardware_measured` | 10⁻³ físico con QEC; p_L ≤ 9,85·10⁻¹³ lógico | `estimated` | 8,9 |
-| Profundidad | 138 capas (QPE con t = 4, #89) | `hardware_measured` | 1,61·10⁹ ciclos de corrección (d = 23, 26,8 min a 1 µs por ciclo) | `estimated` | 1,17·10⁷ |
+| Profundidad | 448 capas con señal (ECDLP de juguete, #91) | `hardware_measured` | 1,61·10⁹ ciclos de corrección (d = 23, 26,8 min a 1 µs por ciclo) | `estimated` | 3,59·10⁶ |
 
 ## Qué haría falta
 
@@ -113,15 +113,15 @@ Con los supuestos de §4 y la estimación de Babbush et al. como carga (`estimat
 - **Error físico de dos qubits de 10⁻³ o menor, sostenido en todo el chip**, incluidas lectura y reposo. Es 9 veces menos que la pérdida agregada medida en `ibm_marrakesh` y la mitad de la media de errores de `cz` publicada para esas aristas.
 - **Del orden de 10⁵ a 10⁶ qubits físicos** con conectividad plana (< 5·10⁵ según los autores, 2,5·10⁶ con este modelo), frente a 156 en el procesador usado: tres o cuatro órdenes de magnitud.
 - **Unos 1200–1450 qubits lógicos con p_L ≤ 10⁻¹²** por paso (distancia ≈ 23 con p = 10⁻³), y decodificación en tiempo real a un ciclo de ≈ 1 µs.
-- **Del orden de 10⁹ ciclos de corrección** sin fallo, frente a circuitos de 138 capas con señal hoy.
+- **Del orden de 10⁹ ciclos de corrección** sin fallo, frente a circuitos de 448 capas con señal hoy.
 - **Fábricas de estados mágicos** que sirvan unos 7·10⁷ Toffolis en minutos (no incluidas en el recuento de qubits de este modelo).
 
-Hasta que el hardware cruce el umbral con margen, añadir qubits no acerca la meta: con p/p_th ≈ 0,9, la distancia necesaria crece a cientos. El siguiente paso medible en UMBRAL es estimar la tasa lógica de un código pequeño (repetición y superficie) con la calibración real ([#42](https://github.com/clevervi/Umbral/issues/42)) y repetir esta tabla con los datos de la QPU que publique [#91](https://github.com/clevervi/Umbral/issues/91).
+Hasta que el hardware cruce el umbral con margen, añadir qubits no acerca la meta: con p/p_th ≈ 0,9, la distancia necesaria crece a cientos. La [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) ([#91](https://github.com/clevervi/Umbral/issues/91)) confirma la escala de §2 desde el propio problema: el ECDLP más pequeño que cabe en la QPU, sobre F_5 y con una tabla de toda la curva, ya está en el borde de la señal con unas 110 `cz`, y su ajuste da 1,1 % ± 0,5 % por `cz`, compatible con el 0,89 % de #89. El siguiente paso medible en UMBRAL es estimar la tasa lógica de un código pequeño (repetición y superficie) con la calibración real ([#42](https://github.com/clevervi/Umbral/issues/42)).
 
 ## Limitaciones
 
 - La curva de §2 es de la aritmética de (ℤ/pℤ)*, no de la suma de puntos de una curva elíptica: UMBRAL no ha construido aún una suma de puntos escalable. Para el ECDLP se usan las cotas publicadas de RNSL. La suma de puntos usa la misma multiplicación modular más una inversión, así que la curva de UMBRAL es una referencia de orden de magnitud, no un recuento del ECDLP.
 - El recuento exacto se verifica hasta los tamaños simulables (p ≤ 17); de ahí a n = 256 es extrapolación de una forma cerrada que es cota superior. Las `cz` no incluyen enrutado, así que en un chip real serían más.
-- La pérdida ε = 0,89 % por `cz` es un ajuste a 24 circuitos de hasta 35 `cz` en cinco qubits y una calibración; extrapolarla a miles de `cz` es un orden de magnitud, no una predicción.
+- La pérdida ε = 0,89 % por `cz` es un ajuste a 24 circuitos de hasta 35 `cz` en cinco qubits y una calibración (la ejecución 8 da 1,1 % ± 0,5 % con circuitos de 56 a 122 `cz`, un ajuste poco fiable); extrapolarla a miles de `cz` es un orden de magnitud, no una predicción.
 - El modelo de código de superficie es una heurística de una línea sin fábricas, sin decodificador y sin conectividad real. No reproduce las cifras físicas de los trabajos publicados (da unas 5 veces más qubits que Babbush et al.).
 - Las cifras `published` son de los autores. UMBRAL no las ha reproducido ([#15](https://github.com/clevervi/Umbral/issues/15)).

@@ -14,8 +14,8 @@ etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATE
 experimentos que aún no se pueden enviar, porque su etapa no está aprobada o porque se marcan
 como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
 hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
-(#104) con la del run 48702537154 y ``qft_qpe`` (#89) con la del run 48723892632. Hoy lo es
-``ecdlp_toy`` (#91).
+(#104) con la del run 48702537154, ``qft_qpe`` (#89) con la del run 48723892632 y
+``ecdlp_toy`` (#91) con la del run 48778395580. Hoy no hay ninguno.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -475,7 +475,6 @@ def _ecdlp(key: str, families: Sequence[_EcdlpFamily], description: str) -> Hard
         batch=batch,
         analyzer=analyzer,
         max_qubits=QUBIT_STAGES[1],
-        candidate=True,
         readout_mitigation=False,
     )
 
@@ -549,21 +548,19 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             "QFT inversa de 2, 3 y 4 qubits y estimación de fase con 2, 3 y 4 qubits de conteo "
             "en un solo job (24 circuitos, sin mitigación)",
         ),
+        "ecdlp_toy": _ecdlp(
+            "ecdlp_toy",
+            _ECDLP_FAMILIES,
+            "ECDLP de juguete con etiquetas compactas, r = 2, 3, 4 y 5 en p = 5, todos los k "
+            "(10 circuitos de 4 a 7 qubits, sin mitigación)",
+        ),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
-    approved=False,
-    ecdlp_toy=_ecdlp(
-        "ecdlp_toy",
-        _ECDLP_FAMILIES,
-        "ECDLP de juguete con etiquetas compactas, r = 2, 3, 4 y 5 en p = 5, todos los k "
-        "(10 circuitos de 4 a 7 qubits, sin mitigación)",
-    ),
-)
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
 """Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104) hasta que un
-PR publique su predicción y los apruebe. Hoy ``ecdlp_toy`` (#91), en la etapa de 8 qubits."""
+PR publique su predicción y los apruebe. Hoy ninguno."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}

@@ -424,8 +424,8 @@ def gap_rows() -> list[GapRow]:
     estimación publicada más baja (Babbush et al. 2026, variante de 1450 qubits lógicos)."""
     babbush = PUBLISHED_ECDLP_256[2]
     model = qec_rows([1e-3])[0].estimate
-    measured_cz = 35
-    measured_depth = 138
+    measured_cz = 122
+    measured_depth = 448
     ghz_qubits = 8
     distance = model.distance or 0
     cycles = 7e7 * distance
@@ -449,7 +449,7 @@ def gap_rows() -> list[GapRow]:
         ),
         GapRow(
             "Puertas de dos qubits con señal útil",
-            f"{measured_cz} ejecutadas; m½ ≈ {MEASURED_HALF_RETENTION_CZ}",
+            f"{measured_cz} con señal (ECDLP de juguete, #91); m½ ≈ {MEASURED_HALF_RETENTION_CZ}",
             "hardware_measured",
             "7·10⁷ Toffolis lógicos",
             "published",
@@ -465,7 +465,7 @@ def gap_rows() -> list[GapRow]:
         ),
         GapRow(
             "Profundidad",
-            f"{measured_depth} capas (QPE con t = 4, #89)",
+            f"{measured_depth} capas con señal (ECDLP de juguete, #91)",
             "hardware_measured",
             f"{_sci(cycles)} ciclos de corrección (d = {distance}, "
             f"{_duration(model.runtime_seconds or 0)} a 1 µs por ciclo)",

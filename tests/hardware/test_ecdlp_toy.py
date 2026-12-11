@@ -1,4 +1,4 @@
-"""ECDLP de juguete en QPU (#91): validación frente al azar y candidato de la lista cerrada."""
+"""ECDLP de juguete en QPU (#91): validación frente al azar y experimento de la lista cerrada."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from umbral.research.ecdlp_toy import (
     successful_outcomes,
 )
 
-EXPERIMENT = CANDIDATES["ecdlp_toy"]
+EXPERIMENT = EXPERIMENTS["ecdlp_toy"]
 FAMILIES = ("r2_t1", "r3_t2", "r4_t2", "r5_t2")
 VERDICT = ("r3_t2", "r4_t2")
 
@@ -177,19 +177,18 @@ def test_families_reject_bad_input() -> None:
         validate_signal_families([("a", [case])], verdict=[])
 
 
-# --- Experimento candidato de la lista cerrada --------------------------------------------
+# --- Experimento de la lista cerrada -----------------------------------------------------
 
 
-def test_ecdlp_toy_is_a_candidate_in_the_eight_qubit_stage() -> None:
-    """Experimento nuevo en la etapa aprobada de 8 qubits: entra como candidato (solo predict)
-    hasta que un PR publique su predicción, como ``ghz_parity`` y ``qft_qpe``."""
-    assert "ecdlp_toy" not in EXPERIMENTS
-    assert get_predictable("ecdlp_toy") is EXPERIMENT is PREDICTABLE["ecdlp_toy"]
-    with pytest.raises(ValueError, match="no permitido"):
-        get_experiment("ecdlp_toy")
+def test_ecdlp_toy_is_approved_in_the_eight_qubit_stage() -> None:
+    """Experimento nuevo en la etapa aprobada de 8 qubits: entró como candidato (solo predict) y
+    se aprobó con la predicción del run 48778395580, como ``ghz_parity`` y ``qft_qpe``."""
+    assert "ecdlp_toy" not in CANDIDATES
+    assert get_experiment("ecdlp_toy") is EXPERIMENT is PREDICTABLE["ecdlp_toy"]
+    assert get_predictable("ecdlp_toy") is EXPERIMENT
     assert EXPERIMENT.experiment_id == "ecdlp_toy.v1"
-    assert EXPERIMENT.candidate
-    assert not EXPERIMENT.approved
+    assert not EXPERIMENT.candidate
+    assert EXPERIMENT.approved
     assert EXPERIMENT.max_qubits == 8 == QUBIT_STAGES[1]
     assert not EXPERIMENT.readout_mitigation
     assert EXPERIMENT.analyzer is not None
@@ -280,17 +279,18 @@ def test_the_analyzer_uses_the_minimal_instances_for_its_verdict() -> None:
         EXPERIMENT.analyzer(counts[:-1], references[:-1])
 
 
-def test_a_candidate_is_never_submitted_and_rejects_m3() -> None:
+def test_submission_rejects_readout_mitigation_and_a_candidate() -> None:
+    assert submission_limits(EXPERIMENT, 4096).max_qubits == 8
+    with pytest.raises(PlanNotAllowedError, match="no admite mitigación de lectura") as info:
+        submission_limits(EXPERIMENT, 4096, mitigation="m3")
+    assert info.value.exit_code == 4
+    # Como candidato, la marca se comprueba antes que la mitigación.
+    candidate = dataclasses.replace(EXPERIMENT, candidate=True)
+    assert not candidate.approved
     for mitigation in ("none", "m3"):
         with pytest.raises(PlanNotAllowedError, match="ecdlp_toy es candidato") as info:
-            submission_limits(EXPERIMENT, 4096, mitigation=mitigation)
+            submission_limits(candidate, 4096, mitigation=mitigation)
         assert info.value.exit_code == 4
-    approved = dataclasses.replace(EXPERIMENT, candidate=False)
-    assert approved.approved
-    assert submission_limits(approved, 4096).max_qubits == 8
-    with pytest.raises(PlanNotAllowedError, match="no admite mitigación de lectura") as info:
-        submission_limits(approved, 4096, mitigation="m3")
-    assert info.value.exit_code == 4
 
 
 @pytest.mark.parametrize(("shots", "seconds"), [(2048, 9.17), (4096, 16.34)])
