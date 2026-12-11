@@ -18,20 +18,49 @@ Fecha de consulta: **2026-12-10**. Cada afirmación se clasifica según la taxon
 
 ## 2. Estimaciones publicadas de recursos (no reproducidas)
 
-Clasificación: **publicado**. Las cifras son de los autores y dependen de sus supuestos (tasa de error física, tiempo de ciclo, arquitectura). No son comparables directamente entre sí sin normalizar supuestos. La revisión crítica continúa en [#15](https://github.com/clevervi/Umbral/issues/15).
+Revisión crítica de [#15](https://github.com/clevervi/Umbral/issues/15). Fecha de consulta de todas las fuentes de esta sección: **2026-12-11**. Cada cifra lleva el lugar del trabajo de donde sale (sección, tabla o página de la versión citada). Clase de evidencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): las cifras de los autores son **`published`**; las que UMBRAL calcula a partir de una fórmula publicada van marcadas **`estimated`**. Nada aquí es `reproduced`: UMBRAL no ha rehecho ninguna de estas estimaciones.
 
-| Problema | Trabajo | Qubits lógicos | Puertas | Físico / tiempo (supuestos de los autores) | Estado de revisión |
-|---|---|---|---|---|---|
-| ECDLP 256 bits | Roetteler, Naehrig, Svore, Lauter (2017), arXiv:1706.06752 | 2330 (9n + 2⌈log₂n⌉ + 10) | ~1,26·10¹¹ Toffoli | — | Revisado (ASIACRYPT) |
-| ECDLP 256 bits | Litinski (2023), arXiv:2306.08585 | — | ~5·10⁷ Toffoli (título) | Ver artículo | Preprint ampliamente citado |
-| ECDLP secp256k1 | Babbush et al. (2026), arXiv:2603.28846 / ePrint 2026/625 | < 1200 o < 1450 | < 9·10⁷ o < 7·10⁷ Toffoli | Los autores afirman < 5·10⁵ qubits físicos; validación con prueba de conocimiento cero sin publicar detalles del ataque | Fuentes secundarias indican aceptación en PRX Quantum; **verificar** |
-| ECDLP secp256k1 | arXiv:2607.13816; arXiv:2609.05625 | — | — | — | **No revisado: no citar como establecido** |
-| RSA-2048 | Gidney & Ekerå (2021), *Quantum* 5, 433 | — | — | 2·10⁷ qubits físicos, 8 h | Revisado |
-| RSA-2048 | Gidney (2025), arXiv:2505.15917 | — | — | < 10⁶ qubits físicos (título) | Preprint |
+Estado de revisión: **revisado** = publicado en revista o congreso con revisión por pares (se da la referencia); **preprint** = solo en arXiv o ePrint a la fecha de consulta. Un preprint no se presenta como consenso.
+
+### 2.1 Logaritmo discreto en curvas elípticas de 256 bits
+
+| Trabajo | Qubits lógicos | Toffoli | Físico / tiempo | Supuestos de los autores | Origen de la cifra | Estado |
+|---|---|---|---|---|---|---|
+| Roetteler, Naehrig, Svore y Lauter (2017), arXiv:1706.06752v3 | 2330 | 1,26·10¹¹ (profundidad Toffoli 1,16·10¹¹) | — | Recuento lógico de la suma de puntos controlada (LIQUi\|⟩), P-256; sin QEC | §5, Tabla 2 (fila de 256 bits). Las cotas 9n + 2⌈log₂n⌉ + 10 y 448n³log₂n + 4090n³ (resumen) dan 2330 y 1,29·10¹¹ (`estimated`): la tabla es el recuento simulado, por debajo de la cota | Revisado (ASIACRYPT 2017) |
+| Häner, Jaques, Naehrig, Roetteler y Soeken (2020), arXiv:2001.09580v1 | 2124 (variante de menos qubits) a 2871 (de menos profundidad) | No da Toffoli; T: 1,34·2³² ≈ 5,8·10⁹ en la variante de menos profundidad (profundidad T 1,12·2²⁴) | — | Compromisos qubits/T/profundidad; recuento con Q# | Tabla 1, bloque de 256 bits. La extracción de las otras celdas de esa tabla fue ambigua: solo se citan las anteriores | Revisado (PQCrypto 2020) |
+| Litinski (2023), arXiv:2306.08585v1 | ≈ 6000 (2 × 3000 de memoria, sobrestimado por el autor) | **1,09·10⁸ por clave con una instancia**; (44 + 65/k)·10⁶ por clave con k instancias en paralelo: los 5·10⁷ del título exigen k ≥ 11 | Volumen activo: 6000 módulos × 1152 = 6,9·10⁶ físicos, ≈ 10 min por clave; 2D local: ≈ 9,4·10⁶ físicos, 38 h | Fotónica de volumen activo con conexiones no locales, error físico al 10 % del umbral, ciclo de 10 µs (también 1 µs y 1 ms), d = 24–28 | Resumen (p. 1); fig. 2 y §2–2.2 (pp. 2 y 10–11) | Preprint |
+| Chevignard, Fouque y Schrottenloher (2026), IACR ePrint 2026/280 | 1193 (3,12n + o(n)) | 22 ejecuciones independientes de ≈ 2^38,98 ≈ 5,4·10¹¹ cada una | — | Menos qubits a cambio de muchas más puertas; usa medidas a mitad de circuito | Resumen de ePrint (revisión del 2026-06-04). Luo et al. citan 1098 qubits y 2^38,10: discrepancia sin resolver, se cita el resumen de los autores | Revisado (EUROCRYPT 2026, revisión menor) |
+| Babbush, Zalcman, Gidney et al. (2026), arXiv:2603.28846v2 · ePrint 2026/625, secp256k1 | < 1200 o < 1450 | < 9·10⁷ o < 7·10⁷ | < 5·10⁵ físicos; ≈ 23 o 18 min por clave | Superconductores, error físico 10⁻³, conectividad plana de grado 4, ciclo de 1 µs, reacción de 10 µs, código de superficie con almacenamiento denso («yokes»), cultivo de estados mágicos | Resumen (p. 1); §II.B y fig. 2 (pp. 7–8); ciclo, p. 9 | Revisado: *PRX Quantum* 7, 031001 (2026), doi:10.1103/j3xf-bw18, publicado el 2026-08-21 |
+
+### 2.2 Preprints recientes de ECDLP de 256 bits (no revisados: no citar como establecidos)
+
+| Trabajo | Qubits lógicos | Toffoli | Físico / tiempo | Supuestos | Origen | Estado |
+|---|---|---|---|---|---|---|
+| Luo, Yang, Luo et al. (2026), arXiv:2607.13816v3 (sustituye a arXiv:2604.02311) | 835 (3n + 6⌊log₂n⌋ + 19) | 2^30,88 ≈ 2,0·10⁹ (≈ 1056n³/log₂n) | No da cifras físicas | Inversión modular por Euclides extendido con registros compartidos; medidas a mitad de circuito y corrección clásica | §1.2, Tabla 2; §6.1 | **Preprint, no revisado** |
+| Häner, Tripier, Young et al. (2026), arXiv:2609.05625v1 · ePrint 2026/1916, secp256k1 | ≈ 1450 | ≈ 4·10⁷ | 19 397 físicos, ≈ 25,7 días, éxito estimado del 63 % | Iones atrapados (arquitectura «Walking Cat»), circuitos de Schrottenloher; las tasas de error físicas no están en el resumen | Resumen (no se pudo leer el texto completo en la consulta) | **Preprint, no revisado** |
+| Schrottenloher (2026), arXiv:2606.02235v1 · ePrint 2026/1128 | ≈ 1,5 % más que Babbush et al. | 6,5–10 % menos que Babbush et al. | — | Variante genérica para cualquier cuerpo primo | Resumen (solo cifras relativas) | **Preprint, no revisado** |
+| Jo y Lee (2026), IACR ePrint 2026/2014 | 5n/2 + o(n) | Õ(n²) (afirmación asintótica) | — | — | Resumen | **Preprint, no revisado**; una mejora asintótica de ese tamaño necesita verificación independiente antes de usarse |
+
+### 2.3 Factorización de RSA-2048 (referencia)
+
+| Trabajo | Qubits lógicos | Toffoli | Físico / tiempo | Supuestos | Origen | Estado |
+|---|---|---|---|---|---|---|
+| Gidney y Ekerå (2021), arXiv:1905.09749v3 | ≈ 6190 (3n + 0,002·n·lg n, `estimated` para n = 2048) | ≈ 2,6·10⁹ (0,3n³ + 0,0005n³lg n, `estimated`) | 2·10⁷ físicos, 8 h | Rejilla plana con vecinos próximos, error 10⁻³, ciclo de 1 µs, reacción de 10 µs | Título y resumen (fórmulas del modelo abstracto, sin destilación ni enrutado) | Revisado: *Quantum* 5, 433 (2021), doi:10.22331/q-2021-04-15-433 |
+| Gidney (2025), arXiv:2505.15917v1 | 1399 (1537 con parches en reposo) | ≈ 6,5·10⁹ | 897 864 físicos (titular «menos de un millón»), 4,96 días (titular «menos de una semana») | Mismos supuestos que 2021; aritmética aproximada de residuos, códigos «yoked», cultivo de estados mágicos | Tabla 5 (p. 18); §3.2 (pp. 18–20) | Preprint |
+
+### 2.4 Lectura crítica
+
+- **No son comparables entre sí sin normalizar supuestos.** Cambian el modelo de error (10⁻³ frente a «10 % del umbral»), el ciclo (1 µs, 10 µs, iones atrapados), la conectividad, si se cuentan las fábricas de estados mágicos y si la cifra es por clave o amortizada entre varias. Varias filas son cotas («menos de»), no recuentos.
+- **Litinski: el título no es la cifra por clave aislada.** Los 5·10⁷ Toffolis salen de amortizar el coste entre k ≳ 11 instancias en paralelo; una sola clave cuesta ≈ 1,09·10⁸ según la fórmula del propio trabajo. Babbush et al. (p. 7) describen la mejor cifra previa de Litinski como del orden de 2·10⁸ Toffolis; no se ha localizado de dónde sale esa diferencia con la fórmula del autor, y aquí se cita la del autor.
+- **Babbush et al. no publican los circuitos.** Los validan con una prueba de conocimiento cero (zkVM SP1) que comprueba un circuito reversible clásico de suma de puntos sobre 9000 entradas aleatorias (§II.A, pp. 5–7). La v2 corrige un fallo de software que permitía romper la solidez de esa prueba (nota de la versión en ePrint 2026/625). Sus cifras no se pueden comprobar de forma independiente; los recuentos que Luo et al. (Tabla 2) les atribuyen, 1175 qubits con 2^26,27 Toffolis y 1425 con 2^25,94, son coherentes con las cotas publicadas.
+- **Dos tendencias opuestas.** Unos trabajos bajan los qubits lógicos a cambio de muchas más puertas (Chevignard et al., Luo et al.); otros bajan los Toffolis manteniendo ~1200–1450 qubits (Babbush et al., Schrottenloher, Häner et al. 2026). El coste físico depende de los dos a la vez.
+- **Ninguno afirma que exista hoy el hardware.** Todos son estimaciones para ordenadores tolerantes a fallos que no existen a la fecha de consulta. UMBRAL no extrapola fechas de «Q-day».
+
+UMBRAL usa estas cifras en la [brecha hasta secp256k1](secp256k1-gap.md) (#92) y las expone en código como `umbral.research.resources.PUBLISHED_ECDLP_256`, con su estado de revisión. La comparación con recuentos propios es [#47](https://github.com/clevervi/Umbral/issues/47).
 
 Ningún ordenador cuántico criptográficamente relevante existe a la fecha de consulta. Los experimentos de UMBRAL (decenas de qubits simulados y circuitos de pocos qubits en QPU físicas) **no** constituyen evidencia de capacidad para romper criptografía real.
 
-## 2.1 Hardware físico y progresión criptográfica de UMBRAL
+## 2.5 Hardware físico y progresión criptográfica de UMBRAL
 
 Desde [UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md) la evidencia principal procede de QPU físicas (primer proveedor: IBM Quantum Open Plan). Hechos que limitan lo que se puede medir (clase **publicado**, consultado el 2026-12-10): el Open Plan da hasta 10 minutos de QPU por ventana móvil de 28 días, solo en `us-east` y sin sesiones ([IBM Quantum, planes](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-platform/plans-overview)); cada procesador publica su calibración (T1, T2, errores de lectura y de puertas de dos qubits), y esos errores limitan la profundidad útil sin corrección de errores. UMBRAL toma esos valores de la calibración registrada en cada `hardware_run`, nunca de cifras genéricas.
 
@@ -44,7 +73,7 @@ Progresión prevista, cada paso con datos sintéticos verificables por un algori
 | 3. QFT y QPE de 2–4 qubits | Degradación frente al ideal según profundidad | `hardware_measured` | [#39](https://github.com/clevervi/Umbral/issues/39), [#89](https://github.com/clevervi/Umbral/issues/89), [QFT y QPE](qft-phase-estimation.md) |
 | 4. Logaritmo discreto sintético en (ℤ/pℤ)* | Probabilidad de recuperar x frente a la teórica | `simulated`; no cabe en QPU (1357 `cz` el caso más pequeño) | [#90](https://github.com/clevervi/Umbral/issues/90), [logaritmo discreto](discrete-log.md) |
 | 5. ECDLP en curvas de juguete | Circuitos mínimos; probablemente ruido: se mide cuánto | `simulated` (suma de puntos por tabla, 550 `cz` el caso más pequeño con coordenadas; de 56 a 122 con etiquetas compactas, en el experimento de QPU `ecdlp_toy`); `hardware_measured` en la [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh): señal sobre el azar en cinco de los seis circuitos del veredicto, veredicto `inconclusive`, y bajo el azar con unas 530 `cz` | [#41](https://github.com/clevervi/Umbral/issues/41), [ECDLP de juguete](ecdlp-toy.md), [#91](https://github.com/clevervi/Umbral/issues/91) |
-| 6. Comparación con estimaciones de secp256k1 (§2) | Brecha por dimensión (qubits lógicos y físicos, Toffoli, profundidad, tiempo) | `estimated` frente a `published` ([brecha hasta secp256k1](secp256k1-gap.md)) | [#47](https://github.com/clevervi/Umbral/issues/47), [#92](https://github.com/clevervi/Umbral/issues/92) |
+| 6. Comparación con estimaciones de secp256k1 (§2.1) | Brecha por dimensión (qubits lógicos y físicos, Toffoli, profundidad, tiempo) | `estimated` frente a `published` ([brecha hasta secp256k1](secp256k1-gap.md)) | [#47](https://github.com/clevervi/Umbral/issues/47), [#92](https://github.com/clevervi/Umbral/issues/92) |
 
 Resolver una instancia de juguete (p. ej. una curva sobre F_p con p de pocos bits) **no** es un paso medible hacia el problema de 256 bits: la distancia está en los recursos de §2, no en la existencia del algoritmo.
 

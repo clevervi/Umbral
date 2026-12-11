@@ -52,14 +52,12 @@ Lectura:
 
 ## 3. Estimaciones publicadas para 256 bits (`published`)
 
-| Trabajo | Qubits lógicos | Toffolis | Qubits físicos | Tiempo | Supuestos de los autores |
-|---|---:|---:|---:|---|---|
-| Roetteler, Naehrig, Svore y Lauter (2017), arXiv:1706.06752 | 2330 | 1,26·10¹¹ | — | — | Solo recuento lógico |
-| Litinski (2023), arXiv:2306.08585 | — | 5·10⁷ (título) | 6000 módulos × 1152 = 6,9·10⁶ | 10 min por clave; 38 h en un dispositivo 2D local | Arquitectura fotónica de volumen activo, ciclo de 10 µs, umbral del 10 % |
-| Babbush et al. (2026), arXiv:2603.28846 (variante 1) | < 1450 | < 7·10⁷ | < 5·10⁵ | minutos | Superconductores, error físico 10⁻³, conectividad plana |
-| Babbush et al. (2026), arXiv:2603.28846 (variante 2) | < 1200 | < 9·10⁷ | < 5·10⁵ | minutos | Igual |
+Las cifras publicadas, con la sección o tabla de origen, los supuestos de cada trabajo y su estado de revisión, están en un único sitio: [fundamentos §2](SCIENTIFIC_BACKGROUND.md#2-estimaciones-publicadas-de-recursos-no-reproducidas) (revisión crítica de [#15](https://github.com/clevervi/Umbral/issues/15)), y en código en `PUBLISHED_ECDLP_256`. Este informe usa dos de ellas como cargas de trabajo:
 
-Fuentes consultadas el 2026-12-11 en las páginas de arXiv (Babbush et al., versión 2 del 2026-04-15). Babbush et al. no publican los circuitos: los validan con una prueba de conocimiento cero. Las cifras no se pueden comparar directamente sin normalizar supuestos ([fundamentos §2](SCIENTIFIC_BACKGROUND.md#2-estimaciones-publicadas-de-recursos-no-reproducidas)); la revisión crítica de la literatura es [#15](https://github.com/clevervi/Umbral/issues/15).
+- **Roetteler, Naehrig, Svore y Lauter (2017)**: 2330 qubits lógicos y 1,26·10¹¹ Toffolis, revisado.
+- **Babbush et al. (2026)**, variante de menos Toffolis: < 1450 qubits lógicos y < 7·10⁷ Toffolis, < 5·10⁵ físicos con error 10⁻³, revisado (*PRX Quantum* 7, 031001). Sus circuitos no son públicos: se validan con una prueba de conocimiento cero.
+
+Las cifras no se pueden comparar directamente sin normalizar supuestos; por ejemplo, los 5·10⁷ Toffolis del título de Litinski (2023) son por clave amortizados entre muchas instancias, y una clave aislada cuesta ≈ 1,09·10⁸.
 
 ## 4. De qubits lógicos a físicos: modelo de código de superficie (`estimated`)
 
@@ -89,7 +87,7 @@ Tasas de error físico: 0,89 % es la pérdida agregada por `cz` medida en #89 (`
 
 Lectura:
 
-- **El modelo es conservador frente a la literatura.** Para la carga de Babbush et al. con p = 0,1 % da d = 23, 2,5·10⁶ qubits físicos y unos 27 minutos: el tiempo coincide en orden de magnitud con los «minutos» publicados, y los qubits físicos son unas 5 veces los < 5·10⁵ del artículo, que usa una disposición y unas técnicas que este modelo no incluye. Sirve para ordenar escenarios, no para sustituir sus cifras.
+- **El modelo es conservador frente a la literatura.** Para la carga de Babbush et al. con p = 0,1 % da d = 23, 2,5·10⁶ qubits físicos y unos 27 minutos: el tiempo coincide en orden de magnitud con los ≈ 18 minutos publicados para esa variante, y los qubits físicos son unas 5 veces los < 5·10⁵ del artículo, que usa una disposición y unas técnicas que este modelo no incluye. Sirve para ordenar escenarios, no para sustituir sus cifras.
 - **Con la pérdida medida (0,89 %)**, la carga más barata pide d = 435 y del orden de 10⁹ qubits físicos. En la práctica, con un cociente p/p_th de 0,89 no hay margen para que la corrección de errores funcione.
 - **Con los errores de `cz` publicados por IBM (0,21 %)**, la misma carga pide d = 33 y unos 5·10⁶ qubits físicos: por debajo del umbral, pero lejos del régimen de 10⁻³ y con mil veces más qubits de los que hay en el procesador.
 - **La construcción de UMBRAL** costaría años incluso con p = 0,01 %. La distancia a la literatura está en el algoritmo, no solo en el hardware: aritmética con Toffolis en vez de rotaciones, ventanas, QFT semiclásica y aproximada y las técnicas de Litinski y de Babbush et al.
