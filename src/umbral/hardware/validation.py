@@ -21,20 +21,26 @@ Un ``pass`` no certifica entrelazamiento: solo mide poblaciones, no coherencias.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final
 
 from umbral.core.contracts import JSONValue, Verdict, VerdictStatus
+from umbral.research.ghz_parity import fidelity, fidelity_from_counts, parity
 
 __all__ = [
+    "GHZ_FIDELITY_CRITERION",
     "GHZ_THRESHOLD",
+    "PARITY_CRITERION",
     "Z_95",
     "HardwareValidation",
+    "ghz_fidelity_metrics",
     "hellinger_fidelity",
     "total_variation",
     "validate_ghz",
+    "validate_ghz_fidelity",
+    "validate_parity",
     "wilson_interval",
 ]
 
@@ -47,6 +53,21 @@ GHZ_CRITERION: Final = (
     "P(0…0 o 1…1) con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, "
     "fail si el límite superior ≤ 0.5, inconclusive en otro caso. Solo poblaciones: no "
     "certifica entrelazamiento."
+)
+
+PARITY_CRITERION: Final = (
+    "Paridad Σ (-1)^peso(x) p(x) con intervalo normal al 95 %: pass si el intervalo excluye 0 "
+    "con el signo de la ideal, fail si lo excluye con el signo contrario, inconclusive si "
+    "contiene 0. Comprueba la fase de la oscilación; el entrelazamiento lo decide el veredicto "
+    "del experimento (F)."
+)
+
+GHZ_FIDELITY_CRITERION: Final = (
+    "F = (P + C)/2 por tamaño: P = P(0…0) + P(1…1) y C = 2|I_n|, la componente de frecuencia n "
+    "de la paridad en N fases equiespaciadas (N impar > n), con intervalo normal al 95 % por "
+    "propagación de errores. Cada tamaño pasa si el límite inferior > 0.5 (entrelazamiento "
+    "genuino de n qubits) y falla si el superior ≤ 0.5. El experimento pasa si pasan todos, "
+    "falla si alguno falla e inconclusive en otro caso."
 )
 
 
@@ -142,3 +163,108 @@ def validate_ghz(counts: Mapping[str, int], reference: Mapping[str, float]) -> H
     else:
         status, detail = "inconclusive", f"{summary} contiene 0.5"
     return HardwareValidation(GHZ_CRITERION, metrics, Verdict(status, detail, tvd))
+
+
+def validate_parity(
+    counts: Mapping[str, int], reference: Mapping[str, float]
+) -> HardwareValidation:
+    """Valida un circuito de fase de ``ghz_parity.v1``: el signo de la paridad medida frente al de
+    la ideal (la de la referencia). Una fase ideal con paridad 0 no admite ``pass`` ni ``fail``."""
+    _check_widths(counts, reference)
+    shots = sum(counts.values())
+    if shots <= 0:
+        raise ValueError("cuentas vacías: no hay disparos que validar")
+    measured = parity(counts)
+    ideal = parity(reference)
+    half = Z_95 * math.sqrt(max(1.0 - measured * measured, 0.0) / shots)
+    low, high = max(-1.0, measured - half), min(1.0, measured + half)
+    metrics = {
+        "shots": float(shots),
+        "parity": measured,
+        "parity_ci95_low": low,
+        "parity_ci95_high": high,
+        "parity_ideal": ideal,
+        "tvd": total_variation(counts, reference),
+        "hellinger_fidelity": hellinger_fidelity(counts, reference),
+    }
+    summary = f"paridad = {measured:.3f}, IC95 [{low:.3f}, {high:.3f}], ideal {ideal:.3f}"
+    status: VerdictStatus
+    if (low > 0 and ideal > 0) or (high < 0 and ideal < 0):
+        status, detail = "pass", f"{summary}: mismo signo"
+    elif (low > 0 and ideal < 0) or (high < 0 and ideal > 0):
+        status, detail = "fail", f"{summary}: signo contrario"
+    else:
+        status, detail = "inconclusive", f"{summary}: el intervalo contiene 0"
+    return HardwareValidation(
+        PARITY_CRITERION, metrics, Verdict(status, detail, abs(measured - ideal))
+    )
+
+
+type ParityGroup = tuple[Mapping[str, int], Sequence[Mapping[str, int]]]
+"""Cuentas de un tamaño: las del GHZ medido tal cual y las de sus circuitos de fase."""
+
+
+def validate_ghz_fidelity(groups: Sequence[ParityGroup]) -> HardwareValidation:
+    """Veredicto de ``ghz_parity.v1``: ``F`` con su intervalo para cada tamaño, en orden.
+
+    Raises:
+        ValueError: no hay ningún tamaño o sus cuentas no encajan (ver
+            :func:`umbral.research.ghz_parity.fidelity_from_counts`).
+    """
+    if not groups:
+        raise ValueError("ghz_parity necesita al menos un tamaño")
+    metrics: dict[str, float] = {}
+    statuses: list[VerdictStatus] = []
+    parts: list[str] = []
+    for population, phases in groups:
+        estimate = fidelity_from_counts(population, phases)
+        low, high = estimate.interval(Z_95)
+        key = f"n{estimate.n}_"
+        if key + "fidelity" in metrics:
+            raise ValueError(f"tamaño n = {estimate.n} repetido")
+        metrics.update(
+            {
+                key + "fidelity": estimate.value,
+                key + "fidelity_ci95_low": low,
+                key + "fidelity_ci95_high": high,
+                key + "populations": estimate.populations,
+                key + "coherence": estimate.coherence.value,
+                key + "coherence_sigma": estimate.coherence.sigma,
+                key + "phase": estimate.coherence.phase,
+            }
+        )
+        if low > GHZ_THRESHOLD:
+            statuses.append("pass")
+        elif high <= GHZ_THRESHOLD:
+            statuses.append("fail")
+        else:
+            statuses.append("inconclusive")
+        parts.append(f"n = {estimate.n}: F = {estimate.value:.3f}, IC95 [{low:.3f}, {high:.3f}]")
+    status: VerdictStatus = (
+        "fail" if "fail" in statuses else "inconclusive" if "inconclusive" in statuses else "pass"
+    )
+    # F estimada puede pasar de 1 por el ruido estadístico: el error no baja de 0.
+    lowest = min(metrics[k] for k in metrics if k.endswith("_fidelity"))
+    return HardwareValidation(
+        GHZ_FIDELITY_CRITERION, metrics, Verdict(status, "; ".join(parts), max(0.0, 1.0 - lowest))
+    )
+
+
+def ghz_fidelity_metrics(
+    groups: Sequence[tuple[Mapping[str, float], Sequence[Mapping[str, float]]]],
+) -> dict[str, float]:
+    """``P``, ``C``, fase y ``F`` por tamaño desde cuasiprobabilidades mitigadas, sin intervalo:
+    no hay modelo binomial válido para ellas."""
+    metrics: dict[str, float] = {}
+    for population, phases in groups:
+        estimate = fidelity(population, phases)
+        key = f"n{estimate.n}_"
+        metrics.update(
+            {
+                key + "fidelity": estimate.value,
+                key + "populations": estimate.populations,
+                key + "coherence": estimate.coherence.value,
+                key + "phase": estimate.coherence.phase,
+            }
+        )
+    return metrics

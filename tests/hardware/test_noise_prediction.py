@@ -23,7 +23,7 @@ from umbral.core.hardware import PlanNotAllowedError, ProviderError
 from umbral.core.prediction_record import loads_noise_prediction
 from umbral.hardware.calibration import noise_calibration
 from umbral.hardware.cli import main
-from umbral.hardware.experiments import EXPERIMENTS, HardwareExperiment
+from umbral.hardware.experiments import CANDIDATES, EXPERIMENTS, HardwareExperiment
 from umbral.hardware.ibm import ADAPTER_VERSION, IBMQuantumProvider
 from umbral.hardware.lifecycle import Session
 from umbral.hardware.noise import (
@@ -247,6 +247,43 @@ def test_predict_a_batch_shares_the_layout(session: Session, tmp_path: Path) -> 
     assert values == sorted(values, reverse=True)  # más qubits, más ruido
 
 
+def test_predict_ghz_parity_gives_the_fidelity_verdict(
+    session: Session, fake_sdk: Any, tmp_path: Path
+) -> None:
+    experiment = CANDIDATES["ghz_parity"]
+    record, path = predict(
+        session, experiment, shots=2048, out_dir=tmp_path, backend_name="ibm_free"
+    )
+    assert fake_sdk.samplers == []
+    assert load_prediction(path) == record  # el esquema admite ``analysis``
+    assert record["execution"]["stage_approved"] is False
+    assert len(record["circuits"]) == 28
+    initial = record["execution"]["initial_layout"]
+    assert initial == list(range(10, 18))
+    assert all(c["layout"] == initial[: c["num_qubits"]] for c in record["circuits"])
+    analysis = record["analysis"]
+    assert analysis["verdict"]["status"] == "pass"
+    metrics = analysis["metrics"]
+    fidelities = [metrics[f"n{n}_fidelity"] for n in (2, 3, 5, 8)]
+    assert all(0.5 < f < 1.0 for f in fidelities)
+    assert fidelities == sorted(fidelities, reverse=True)  # más qubits, más ruido
+    assert all(abs(metrics[f"n{n}_phase"]) < 0.05 for n in (2, 3, 5, 8))  # sin errores coherentes
+    summary = render_prediction_summary(record)
+    assert "Veredicto predicho del experimento: `pass` — n = 2: F = " in summary
+    report = render_prediction_report(record)
+    assert "## Veredicto predicho del experimento" in report
+    assert "| `n8_coherence` |" in report
+    assert "candidato de 8 qubits, aún no aprobado para enviar (solo predict)" in report
+
+
+def test_predict_without_analyzer_has_no_analysis(session: Session, tmp_path: Path) -> None:
+    record, _ = predict(
+        session, EXPERIMENTS["ghz_sizes"], shots=256, out_dir=tmp_path, backend_name="ibm_free"
+    )
+    assert "analysis" not in record
+    assert "Veredicto predicho del experimento" not in render_prediction_report(record)
+
+
 def test_predict_single_circuit_without_shared_layout(session: Session, tmp_path: Path) -> None:
     record, _ = predict(
         session, EXPERIMENTS["bell"], shots=256, out_dir=tmp_path, backend_name="ibm_free"
@@ -298,7 +335,7 @@ def test_cli_predict_writes_record_report_and_summary(
     text = summary.read_text(encoding="utf-8")
     assert "predicción con ruido · `ghz9`" in text
     assert "no se envió ningún job" in text
-    assert "candidato de la etapa de 9 qubits, aún no aprobada (solo predict)" in text
+    assert "candidato de 9 qubits, aún no aprobado para enviar (solo predict)" in text
     assert f"record={path}" in outputs.read_text(encoding="utf-8")
 
 

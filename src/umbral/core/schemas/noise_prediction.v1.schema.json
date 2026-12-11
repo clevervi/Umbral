@@ -366,6 +366,17 @@
         "$ref": "#/$defs/circuit"
       }
     },
+    "analysis": {
+      "description": "Veredicto que daría el analizador del experimento completo con las cuentas esperadas de todos los circuitos (#104). Opcional: null o ausente si el experimento no lo define.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/validation"
+        }
+      ]
+    },
     "evidence": {
       "type": "object",
       "additionalProperties": false,

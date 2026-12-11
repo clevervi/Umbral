@@ -11,18 +11,29 @@ y su validación. Los registros v1 se convierten a v2 antes de escribirse.
 
 Con mitigación de lectura (#101), cada cifra mitigada aparece junto a la bruta, en su propia
 columna con la clase ``hardware_mitigated`` (o ``unverified`` si las cuentas no lo están), y una
-sección da las matrices de asignación calibradas en el mismo job.
+sección da las matrices de asignación calibradas en el mismo job. La cifra de cada circuito es
+``P(ideal)``, o la paridad en los circuitos de fase de ``ghz_parity`` (#104), cuya referencia
+cubre casi todos los resultados; si el experimento lo define, el análisis mitigado del lote
+completo va aparte, sin veredicto.
+
+Las tablas de cuentas muestran los :data:`MAX_TABLE_ROWS` resultados más frecuentes; el resto
+está en el registro JSON.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import Any, Final, cast
 
 from umbral.core.hardware import EVIDENCE_CHECKS
 from umbral.core.hardware_record import upgrade_hardware_run
+from umbral.research.ghz_parity import EXPERIMENT_ID as PARITY_ID
+from umbral.research.ghz_parity import parity
 
-__all__ = ["render_report", "render_summary"]
+__all__ = ["MAX_TABLE_ROWS", "render_report", "render_summary"]
+
+MAX_TABLE_ROWS: Final = 32
+"""Filas de la tabla de cuentas de cada circuito: los resultados más frecuentes."""
 
 _FIRST_LIMITATION = (
     "Una sola ejecución en un procesador concreto con su calibración del momento: no es "
@@ -36,10 +47,19 @@ _MITIGATION_LIMITATION = (
     "errores de lectura independientes por qubit, no corrigen errores de puertas y pueden dar "
     "cuasiprobabilidades negativas. Sin twirling ni desacoplamiento dinámico."
 )
-_LIMITATIONS = (
-    "Medir en la base computacional solo da poblaciones; no certifica entrelazamiento.",
+_POPULATIONS_LIMITATION = (
+    "Medir en la base computacional solo da poblaciones; no certifica entrelazamiento."
+)
+_PARITY_LIMITATION = (
+    "F > 0.5 certifica entrelazamiento genuino de n qubits suponiendo que los circuitos de un "
+    "tamaño preparan el mismo estado (mismo job, qubits y calibración) y que las fases de las "
+    "puertas son las nominales. El intervalo de F es normal (método delta) y C está sesgada "
+    "hacia arriba en ~sigma²/C. La fase θ que se reporta no se corrige: la fidelidad es con el GHZ "
+    "de fase óptima."
+)
+_SCALE_LIMITATION = (
     "Circuitos de pocos qubits: no dicen nada sobre la viabilidad de algoritmos criptográficos "
-    "de tamaño real (UMBRAL-0008).",
+    "de tamaño real (UMBRAL-0008)."
 )
 
 _BATCH_LIMITATION = (
@@ -83,6 +103,18 @@ def _mitigated(circuit: Mapping[str, Any]) -> Mapping[str, Any] | None:
 def _raw_metric(circuit: Mapping[str, Any], name: str) -> object:
     validation = cast("Mapping[str, Any] | None", circuit["validation"])
     return validation["metrics"].get(name) if validation else None
+
+
+def _headline(circuit: Mapping[str, Any]) -> tuple[str, object, object] | None:
+    """Cifra que resume un circuito mitigado: ``(nombre, bruta, mitigada)``. La paridad si su
+    validación la da (circuitos de fase de ``ghz_parity``); si no, ``P(ideal)``."""
+    mitigated = _mitigated(circuit)
+    if not mitigated:
+        return None
+    if _raw_metric(circuit, "parity") is not None:
+        quasi = cast("Mapping[str, float]", mitigated["quasi_probabilities"])
+        return "paridad", _raw_metric(circuit, "parity"), parity(quasi)
+    return "P(ideal)", _raw_metric(circuit, "p_ideal"), mitigated["metrics"]["p_ideal"]
 
 
 def _circuits(record: Mapping[str, Any]) -> Sequence[Mapping[str, Any]]:
@@ -160,16 +192,30 @@ def render_summary(record: Mapping[str, Any]) -> str:
             "en el mismo job"
         )
         for circuit in circuits:
-            mitigated = _mitigated(circuit)
-            if mitigated:
-                raw = _fmt(_raw_metric(circuit, "p_ideal"))
+            headline = _headline(circuit)
+            if headline:
+                name, raw, mitigated = headline
                 lines.append(
-                    f"  - `{circuit['name']}`: P(ideal) bruta {raw} ({_measured_label(record)})"
-                    f" · mitigada {_fmt(mitigated['metrics']['p_ideal'])} "
+                    f"  - `{circuit['name']}`: {name} bruta {_fmt(raw)} "
+                    f"({_measured_label(record)}) · mitigada {_fmt(mitigated)} "
                     f"({_mitigated_label(record)})"
                 )
         lines += [f"  - {note}" for note in readout["notes"]]
+        analysis = _analysis_mitigated(record)
+        if analysis:
+            lines.append(
+                f"- Análisis mitigado del experimento ({_mitigated_label(record)}, sin "
+                f"veredicto): {_metrics_inline(analysis['metrics'])}"
+            )
     return "\n".join(lines) + "\n"
+
+
+def _analysis_mitigated(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    return cast("Mapping[str, Any] | None", record.get("analysis_mitigated"))
+
+
+def _metrics_inline(metrics: Mapping[str, float]) -> str:
+    return ", ".join(f"`{k}` {_fmt(v)}" for k, v in sorted(metrics.items()))
 
 
 def _counts_table(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list[str]:
@@ -177,7 +223,9 @@ def _counts_table(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list
     result = cast("Mapping[str, Any] | None", circuit["result"])
     counts: Mapping[str, int] = cast("Mapping[str, int]", result["counts"]) if result else {}
     shots = sum(counts.values())
-    keys = sorted(set(reference) | set(counts), key=lambda k: (-counts.get(k, 0), k))
+    keys = sorted(
+        set(reference) | set(counts), key=lambda k: (-counts.get(k, 0), -reference.get(k, 0.0), k)
+    )
     mitigated = _mitigated(circuit)
     quasi = cast("Mapping[str, float]", mitigated["quasi_probabilities"]) if mitigated else None
     extra = f" Cuasiprobabilidad M3 — {_mitigated_label(record)} |" if quasi is not None else ""
@@ -186,27 +234,41 @@ def _counts_table(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list
         f"Frecuencia medida |{extra} Probabilidad ideal — `simulated` |",
         "|---|---:|---:|" + ("---:|" if quasi is not None else "") + "---:|",
     ]
-    for key in keys:
+    for key in keys[:MAX_TABLE_ROWS]:
         count = counts.get(key)
         freq = None if not shots or count is None else count / shots
         column = f" {_fmt(quasi.get(key))} |" if quasi is not None else ""
         lines.append(
             f"| `{key}` | {_fmt(count)} | {_fmt(freq)} |{column} {_fmt(reference.get(key, 0.0))} |"
         )
+    if len(keys) > MAX_TABLE_ROWS:
+        hidden = keys[MAX_TABLE_ROWS:]
+        lines += [
+            "",
+            f"{len(hidden)} resultados más ({sum(counts.get(k, 0) for k in hidden)} cuentas), "
+            "todos en el registro JSON.",
+        ]
     return lines
 
 
 def _mitigation_section(record: Mapping[str, Any], circuit: Mapping[str, Any]) -> list[str]:
     mitigated = _mitigated(circuit)
-    if not mitigated:
+    headline = _headline(circuit)
+    if not mitigated or not headline:
         return []
     metrics = cast("Mapping[str, float]", mitigated["metrics"])
+    name, raw, value = headline
+    first = (
+        f"| `p_ideal` | {_fmt(raw)} | {_fmt(value)} |"
+        if name == "P(ideal)"
+        else f"| `parity` | {_fmt(raw)} | {_fmt(value)} |"
+    )
     return [
         f"#### Mitigación de lectura de `{circuit['name']}` (M3)",
         "",
         f"| Métrica | Bruta — {_measured_label(record)} | Mitigada — {_mitigated_label(record)} |",
         "|---|---:|---:|",
-        f"| `p_ideal` | {_fmt(_raw_metric(circuit, 'p_ideal'))} | {_fmt(metrics['p_ideal'])} |",
+        first,
         f"| `tvd` | {_fmt(_raw_metric(circuit, 'tvd'))} | {_fmt(metrics['tvd'])} |",
         "",
         f"Distancia de Hamming {mitigated['distance']}; sobrecoste de muestreo "
@@ -261,6 +323,24 @@ def _validation_section(validation: Mapping[str, Any], heading: str) -> list[str
     ]
 
 
+def _mitigated_analysis_section(record: Mapping[str, Any]) -> list[str]:
+    analysis = _analysis_mitigated(record)
+    if not analysis:
+        return []
+    return [
+        f"## Análisis mitigado del experimento (M3) — {_mitigated_label(record)}",
+        "",
+        "Mismas métricas que el veredicto del experimento, calculadas con las cuasiprobabilidades "
+        "mitigadas de todos los circuitos. Sin intervalo ni veredicto: el veredicto usa las "
+        "cuentas en bruto.",
+        "",
+        "| Métrica | Mitigada |",
+        "|---|---:|",
+        *[f"| `{k}` | {_fmt(v)} |" for k, v in sorted(analysis["metrics"].items())],
+        "",
+    ]
+
+
 def _summary_table(record: Mapping[str, Any]) -> list[str]:
     with_readout = _readout(record) is not None
     extra = " P(ideal) mitigada (M3) |" if with_readout else ""
@@ -271,12 +351,12 @@ def _summary_table(record: Mapping[str, Any]) -> list[str]:
         "|---:|---|---:|---:|---|---|" + ("---:|" if with_readout else ""),
     ]
     for index, circuit in enumerate(_circuits(record)):
-        mitigated = _mitigated(circuit)
-        column = (
-            f" {_fmt(mitigated['metrics']['p_ideal'] if mitigated else None)} |"
-            if with_readout
-            else ""
-        )
+        headline = _headline(circuit)
+        value = "—"
+        if headline is not None:
+            name, _, mitigated = headline
+            value = _fmt(mitigated) + ("" if name == "P(ideal)" else " (paridad)")
+        column = f" {value} |" if with_readout else ""
         lines.append(
             f"| {index} | `{circuit['name']}` | {circuit['num_qubits']} | "
             f"{_fmt(circuit['depth'])} | {circuit['layout'] or '—'} | "
@@ -361,6 +441,7 @@ def render_report(record: Mapping[str, Any]) -> str:
     analysis = cast("Mapping[str, Any] | None", record["analysis"])
     if analysis:
         lines += _validation_section(analysis, "## Veredicto del experimento")
+    lines += _mitigated_analysis_section(record)
     lines += ["## Resultados por circuito", ""]
     for index, circuit in enumerate(circuits):
         lines += _circuit_section(record, index, circuit)
@@ -392,7 +473,8 @@ def render_report(record: Mapping[str, Any]) -> str:
     limitations = [
         _FIRST_LIMITATION,
         _MITIGATION_LIMITATION if _readout(record) else _RAW_LIMITATION,
-        *_LIMITATIONS,
+        _PARITY_LIMITATION if record["experiment_id"] == PARITY_ID else _POPULATIONS_LIMITATION,
+        _SCALE_LIMITATION,
         *([_BATCH_LIMITATION] if len(circuits) > 1 else []),
     ]
     lines += ["## Limitaciones", "", *[f"- {text}" for text in limitations], ""]

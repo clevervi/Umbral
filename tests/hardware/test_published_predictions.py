@@ -6,8 +6,9 @@ sin el CRN de la instancia, de clase ``simulated``, con la referencia y el vered
 circuito recalculables desde sus cuentas esperadas, y que el informe
 ``docs/research/noise-predictions.md`` lo cita. También que cada etapa aprobada por encima de
 :data:`~umbral.hardware.limits.MAX_QUBITS`, y cada experimento que la usa, tiene una predicción
-publicada en la que pasan todos sus circuitos. Con Qiskit Aer instalado (job de hardware del
-CI), la distribución predicha se reproduce desde la calibración y el QASM transpilado guardados.
+publicada que pasa: la del experimento completo si tiene analizador (#104) y, si no, la de todos
+sus circuitos. Con Qiskit Aer instalado (job de hardware del CI), la distribución predicha se
+reproduce desde la calibración y el QASM transpilado guardados.
 """
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ def _load(path: Path) -> dict[str, Any]:
 
 
 def _passes(record: dict[str, Any]) -> bool:
+    """Si la predicción aprueba el experimento: su veredicto completo (``analysis``) si lo tiene;
+    si no, el de cada circuito."""
+    if record.get("analysis"):
+        return record["analysis"]["verdict"]["status"] == "pass"
     verdicts = [c["predicted"]["validation"]["verdict"]["status"] for c in record["circuits"]]
     return all(status == "pass" for status in verdicts)
 
@@ -87,6 +92,15 @@ def test_reference_and_verdict_recompute_from_expected_counts(path: Path) -> Non
         assert set(recomputed.metrics) == set(metrics)
         for name, value in recomputed.metrics.items():
             assert math.isclose(value, metrics[name], rel_tol=1e-12)
+    analysis = experiment.analyze([c["predicted"]["expected_counts"] for c in record["circuits"]])
+    stored_analysis = record.get("analysis")
+    assert (analysis is None) == (stored_analysis is None)
+    if analysis is not None and stored_analysis is not None:
+        assert analysis.to_dict()["verdict"] == stored_analysis["verdict"]
+        assert analysis.criterion == stored_analysis["criterion"]
+        assert set(analysis.metrics) == set(stored_analysis["metrics"])
+        for name, value in analysis.metrics.items():
+            assert math.isclose(value, stored_analysis["metrics"][name], rel_tol=1e-12)
 
 
 @pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)

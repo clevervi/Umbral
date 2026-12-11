@@ -41,6 +41,7 @@ from umbral.hardware.experiments import (
     HardwareExperiment,
     get_experiment,
     get_predictable,
+    submission_limits,
 )
 from umbral.hardware.lifecycle import (
     DEFAULT_POLL_INTERVAL_S,
@@ -66,7 +67,6 @@ from umbral.hardware.limits import (
     QUBIT_STAGES,
     SHOT_CHOICES,
     check_shots,
-    execution_limits,
 )
 from umbral.hardware.prediction import predict
 from umbral.hardware.prediction_report import render_prediction_report, render_prediction_summary
@@ -413,9 +413,7 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
     estimate = estimate_job(count + calibration, args.shots)
     if args.action == "submit":
         try:
-            limits = execution_limits(
-                args.shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits
-            )
+            limits = submission_limits(experiment, args.shots)
             check_estimate(None, limits, estimate)
         except PlanNotAllowedError as exc:
             return _rejected(exc, out)
@@ -460,7 +458,8 @@ def _check_predict(args: argparse.Namespace, experiment: HardwareExperiment, out
     stage = (
         f"etapa aprobada de {experiment.max_qubits} qubits"
         if experiment.approved
-        else f"candidato de la etapa de {experiment.max_qubits} qubits, aún no aprobada"
+        else f"candidato de {experiment.max_qubits} qubits, aún no aprobado para enviar "
+        "(solo predict)"
     )
     lines = [
         "### UMBRAL · QPU · petición",

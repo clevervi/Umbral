@@ -73,8 +73,8 @@ from umbral.hardware.experiments import (
     HardwareExperiment,
     get_experiment,
     reference_probabilities,
+    submission_limits,
 )
-from umbral.hardware.limits import execution_limits
 from umbral.hardware.readout import (
     CALIBRATION_METHOD,
     IMPLEMENTATION,
@@ -189,9 +189,7 @@ def new_record(
     if mitigation not in MITIGATION_CHOICES:
         raise ValueError(f"mitigación {mitigation!r} no admitida; valores: {MITIGATION_CHOICES}")
     circuits = experiment.circuits()
-    limits = execution_limits(
-        shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits
-    )
+    limits = submission_limits(experiment, shots)
     readout = (
         _readout_entry(max(c.num_qubits for c in circuits))
         if mitigation == MITIGATION_METHOD
@@ -412,7 +410,8 @@ def _apply_readout(
     record: Record, experiment: HardwareExperiment, counts: Sequence[Mapping[str, int]]
 ) -> None:
     """Guarda las cuentas de calibración, estima las matrices de asignación y añade a cada
-    circuito su versión mitigada. Lo que no se puede mitigar queda en ``notes``."""
+    circuito su versión mitigada. Lo que no se puede mitigar queda en ``notes``. Si se mitigan
+    todos y el experimento lo define, añade ``analysis_mitigated`` (#104)."""
     readout = cast("dict[str, Any]", record["readout_mitigation"])
     for entry, pub in zip(readout["circuits"], counts, strict=True):
         entry["counts"] = dict(pub)
@@ -454,6 +453,21 @@ def _apply_readout(
             ),
         }
     readout["notes"] = notes
+    mitigated = [entry.get("mitigated") for entry in record["circuits"]]
+    if not all(mitigated):
+        return
+    quasi = [cast("dict[str, Any]", m)["quasi_probabilities"] for m in mitigated]
+    try:
+        metrics = experiment.analyze_mitigated(quasi)
+    except ValueError as exc:  # nunca se pierde un job ya ejecutado por el análisis mitigado
+        notes.append(f"análisis mitigado no calculable: {exc}")
+        return
+    if metrics is not None:
+        record["analysis_mitigated"] = {
+            "evidence_class": MITIGATED_CLASS,
+            "method": MITIGATION_METHOD,
+            "metrics": dict(metrics),
+        }
 
 
 def _measured_qubits(record: Mapping[str, Any]) -> list[int]:
@@ -553,9 +567,7 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     account = provider.verify_account()
     _apply_account(record, account, session.clock())
     save_record(record, path)
-    limits = execution_limits(
-        shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits
-    )
+    limits = submission_limits(experiment, shots)
     check_estimate(account, limits, estimate_job(_pub_count(record), limits.shots))
 
     circuits = experiment.circuits()
