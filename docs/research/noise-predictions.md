@@ -1,6 +1,6 @@
 # Predicciones con ruido
 
-Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104), [#89](https://github.com/clevervi/Umbral/issues/89) y [#91](https://github.com/clevervi/Umbral/issues/91), M10. Estado: **5 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después. La de `qft_qpe` aprobó ese experimento para enviarlo, y la [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) lo midió después. La de `ecdlp_toy` aprobó ese experimento para enviarlo; aún no se ha ejecutado en la QPU.
+Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104), [#89](https://github.com/clevervi/Umbral/issues/89) y [#91](https://github.com/clevervi/Umbral/issues/91), M10. Estado: **5 predicciones publicadas** (2026-12-10 y 2026-12-11). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después. La de `qft_qpe` aprobó ese experimento para enviarlo, y la [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) lo midió después. La de `ecdlp_toy` aprobó ese experimento para enviarlo, y la [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) lo midió después, con un veredicto `inconclusive` en lugar del `pass` predicho.
 
 Una predicción con ruido (`umbral qpu predict`, `action = predict` en [`qpu.yml`](../../.github/workflows/qpu.yml)) pasa la misma barrera económica que un envío, compila el experimento como lo haría `submit`, lee la calibración que el backend publica en ese momento y simula el circuito transpilado con Qiskit Aer (matriz densidad). No envía ningún job ni gasta cuota. Todo lo que produce es clase `simulated` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): sirve para decidir si un experimento dará señal antes de gastar cuota, nunca como resultado de hardware. Cómo lanzarla: [activación de QPU](../operations/qpu-activation.md#predecir-con-ruido-antes-de-enviar).
 
@@ -152,6 +152,22 @@ Lectura (`estimated`):
 - Con eso, el [PR 128](https://github.com/clevervi/Umbral/pull/128) pasó `ecdlp_toy` de candidato a la lista de experimentos que se pueden enviar.
 
 Coste estimado del envío (fórmula de IBM, `estimated`): 16,34 s con 4096 shots (40 960 ejecuciones) y 9,17 s con 2048, con 536 s de cuota restante según IBM. El experimento no admite M3. La predicción vale para `ibm_marrakesh` y la calibración que tenía al predecir: si IBM publica otra antes del envío, el transpilador puede elegir otros qubits.
+
+### Resultado en la QPU
+
+La [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) (run [48866561554](https://github.com/clevervi/Umbral/actions/runs/48866561554)) envió `ecdlp_toy` a `ibm_marrakesh` con 4096 shots y sin mitigación. Entre la predicción y el envío, IBM publicó otra calibración (19:52:50) y el transpilador cambió los qubits 85, 86 y 88 por el 106, el 109 y el 110: los circuitos tienen las mismas `cz` y la misma profundidad, sobre otros qubits. Por eso la tabla añade el modelo de `predict` recalculado en local sobre los QASM del job (`estimated`, con la calibración del job completada con la de la predicción; detalle en la ejecución 8).
+
+| Circuito | Predicha — `simulated` | Modelo en los qubits del job — `estimated` | Con reposo, qubits del job — `estimated` | Medida [IC 95 %] — `hardware_measured` | Veredicto medido |
+|---|---:|---:|---:|---|---|
+| r = 2, k = 1 | 0,71 | 0,80 | 0,76 | 0,66 [0,60, 0,72] | **pass** |
+| r = 3, k = 1 | 0,39 | 0,45 | 0,32 | −0,03 [−0,14, 0,08] | **inconclusive** |
+| r = 3, k = 2 | 0,53 | 0,56 | 0,44 | 0,32 [0,23, 0,40] | **pass** |
+| r = 4, k = 1 | 0,60 | 0,64 | 0,53 | 0,30 [0,27, 0,34] | **pass** |
+| r = 4, k = 2 | 0,79 | 0,81 | 0,77 | 0,66 [0,62, 0,70] | **pass** |
+| r = 4, k = 3 | 0,60 | 0,61 | 0,50 | 0,43 [0,40, 0,47] | **pass** |
+| r = 5 (4 circuitos) | −0,07 a 0,00 | −0,01 a 0,04 | −0,12 a −0,08 | −0,24 a −0,10 | **fail** en tres, **inconclusive** en uno |
+
+Las cifras son visibilidades V. El veredicto del experimento es **inconclusive**, no el **pass** predicho: r = 3 con k = 1 quedó indistinguible del azar, el riesgo que señalaba la predicción. La pérdida de visibilidad, −ln V, fue de 1,2 a 2,4 veces la predicha en los otros cinco circuitos del veredicto y de 1,7 a 2,7 veces la del modelo en los qubits del job, el mismo orden que el ε de `qft_qpe` (2,1 veces). En r = 3, además, el hardware desequilibró dos picos que el modelo da iguales, la firma de un error que el modelo no incluye. r = 5 quedó bajo el azar, como anticipaba la estimación con reposo: la relajación hacia \|0⟩ concentra los disparos en resultados que no dan un k̂ válido.
 
 ## Limitaciones
 
