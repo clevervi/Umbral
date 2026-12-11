@@ -1,0 +1,799 @@
+"""Aritmética modular reversible escalable, sin tablas (#132).
+
+Primer bloque de la suma de puntos de Shor para el ECDLP (Roetteler, Naehrig, Svore y Lauter,
+ASIACRYPT 2017, arXiv:1706.06752): suma, resta, duplicación, multiplicación y cuadrado módulo
+un primo p, construidos solo con ``x``, ``cx`` y ``ccx`` (Toffoli). Al contrario que la suma de
+puntos por tabla de :mod:`umbral.research.ecdlp_toy` (``CONSTRUCTION = "table"``), el número de
+puertas crece de forma polinómica con n = bits de p y ningún circuito depende de los valores de
+los registros: solo entran p y, en las operaciones con constante, la constante.
+
+**Un generador, tres destinos.** Cada operación emite sus puertas a un :class:`GateSink`:
+
+- :class:`BuilderSink` las guarda para construir un :class:`~umbral.engines.ir.Circuit` de la
+  IR, que se simula con cualquier motor;
+- :class:`GateCounter` solo las cuenta, así que los recursos a 256 bits salen del mismo código
+  que construye los circuitos y no de una fórmula aparte;
+- :class:`BitSimulator` las aplica a un estado de la base guardado como entero de Python. Como
+  todas las puertas son permutaciones de la base, esto basta para validar la aritmética contra
+  el oráculo clásico (:mod:`umbral.research.arithmetic`) también a 256 bits.
+
+Los registros son listas de índices de qubit en orden **little-endian**: el qubit ``reg[i]``
+tiene peso 2^i. Los operandos de las operaciones modulares guardan valores en ``[0, p)``; el
+registro que acumula el resultado tiene n + 1 qubits y el bit alto a 0 antes y después. Las
+ancillas se piden a un :class:`QubitPool`, que devuelve qubits a |0⟩ y comprueba (con el
+simulador de bits) que vuelvan limpios; el total de qubits es el máximo que llega a usar.
+
+Construcciones (todas reversibles; la inversa recorre los pasos al revés):
+
+- **Suma de enteros**: sumador de acarreo de Cuccaro, Draper, Kutin y Moulton
+  (arXiv:quant-ph/0410184), 2n Toffoli y una ancilla, con acarreo de salida opcional.
+- **Suma de una constante**: la constante se carga en un registro auxiliar con ``x`` (o con
+  ``cx`` desde un control) y se suma con el sumador anterior.
+- **Suma modular** b ← (a + b) mod p: suma, resta de p, el bit alto decide si se vuelve a
+  sumar p, y la bandera se descomputa comparando el resultado con a (Vedral, Barenco y Ekert,
+  arXiv:quant-ph/9511018; Roetteler et al. 2017, §3). 10n + 4 Toffoli.
+- **Suma modular controlada**: copia c·a a un registro auxiliar con n Toffoli, suma modular y
+  borra la copia. 12n + 4 Toffoli.
+- **Duplicación modular** x ← 2x mod p: desplazamiento por reetiquetado (sin puertas), resta
+  de p y suma controlada de p; la bandera se descomputa con la paridad, porque p es impar
+  (Roetteler et al. 2017, §3.2). 4n + 4 Toffoli.
+- **Multiplicación modular** z ← x·y mod p, fuera de sitio, por duplicar y sumar (Horner):
+  n sumas modulares controladas y n - 1 duplicaciones. 16n² + 4n - 4 Toffoli. El **cuadrado**
+  es la misma construcción con y = x.
+- **Multiplicación por una constante** z ← z + k·x mod p: n sumas modulares de constantes
+  controladas por los bits de x. 10n² + 4n Toffoli.
+
+No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
+de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
+validar, y su coste se compara con la literatura en #47.
+
+Python puro y sin dependencias fuera de la IR. **No es criptografía**: nada aquí opera con
+claves ni curvas reales (UMBRAL-0008); los primos de 256 bits solo sirven de módulo para
+comprobar la aritmética y contar recursos.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Final, Literal, Protocol
+
+from umbral.engines.ir import Circuit, CircuitBuilder
+from umbral.research.arithmetic import is_prime
+
+__all__ = [
+    "CONSTRUCTION",
+    "OPERATIONS",
+    "SCALING_BITS",
+    "SCALING_OPERATIONS",
+    "BitSimulator",
+    "BuilderSink",
+    "GateCounter",
+    "GateSink",
+    "Machine",
+    "OperationName",
+    "OperationResult",
+    "QubitPool",
+    "ResourceCount",
+    "add",
+    "add_constant",
+    "build_operation",
+    "controlled_mod_add",
+    "count_operation",
+    "evaluate_operation",
+    "expected_output",
+    "largest_prime_below",
+    "mod_add",
+    "mod_add_constant",
+    "mod_double",
+    "mod_mul",
+    "mod_mul_constant",
+    "mod_square",
+    "operation_registers",
+    "scaling_markdown",
+    "scaling_rows",
+    "toffoli_formula",
+]
+
+CONSTRUCTION: Final[Literal["arithmetic"]] = "arithmetic"
+"""Frente a ``"table"`` de :mod:`umbral.research.ecdlp_toy`: circuitos de aritmética reversible
+que valen para cualquier entrada y crecen de forma polinómica con los bits de p."""
+
+OperationName = Literal[
+    "add",
+    "mod_add",
+    "mod_sub",
+    "controlled_mod_add",
+    "mod_add_constant",
+    "mod_double",
+    "mod_mul",
+    "mod_square",
+    "mod_mul_constant",
+]
+
+OPERATIONS: Final[tuple[OperationName, ...]] = (
+    "add",
+    "mod_add",
+    "mod_sub",
+    "controlled_mod_add",
+    "mod_add_constant",
+    "mod_double",
+    "mod_mul",
+    "mod_square",
+    "mod_mul_constant",
+)
+"""Operaciones que :func:`build_operation`, :func:`count_operation` y
+:func:`evaluate_operation` saben montar con sus registros."""
+
+
+# --- Destinos de las puertas -----------------------------------------------------------------
+
+
+class GateSink(Protocol):
+    """Recibe las puertas de las operaciones, en orden. ``release`` avisa de que unos qubits
+    vuelven al conjunto de ancillas y deben estar a |0⟩."""
+
+    def x(self, target: int) -> None: ...
+
+    def cx(self, control: int, target: int) -> None: ...
+
+    def ccx(self, control1: int, control2: int, target: int) -> None: ...
+
+    def release(self, qubits: Sequence[int]) -> None: ...
+
+
+class GateCounter:
+    """Cuenta las puertas por tipo sin guardarlas."""
+
+    __slots__ = ("ccx_count", "cx_count", "x_count")
+
+    def __init__(self) -> None:
+        self.x_count = 0
+        self.cx_count = 0
+        self.ccx_count = 0
+
+    def x(self, target: int) -> None:
+        self.x_count += 1
+
+    def cx(self, control: int, target: int) -> None:
+        self.cx_count += 1
+
+    def ccx(self, control1: int, control2: int, target: int) -> None:
+        self.ccx_count += 1
+
+    def release(self, qubits: Sequence[int]) -> None:
+        pass
+
+    def counts(self) -> dict[str, int]:
+        """Recuento en el formato de :meth:`Circuit.count_ops`, sin las puertas ausentes."""
+        raw = {"x": self.x_count, "cx": self.cx_count, "ccx": self.ccx_count}
+        return {name: value for name, value in raw.items() if value}
+
+
+class BuilderSink:
+    """Guarda las puertas para construir un :class:`Circuit` cuando se conoce el número total
+    de qubits."""
+
+    __slots__ = ("gates",)
+
+    def __init__(self) -> None:
+        self.gates: list[tuple[str, tuple[int, ...]]] = []
+
+    def x(self, target: int) -> None:
+        self.gates.append(("x", (target,)))
+
+    def cx(self, control: int, target: int) -> None:
+        self.gates.append(("cx", (control, target)))
+
+    def ccx(self, control1: int, control2: int, target: int) -> None:
+        self.gates.append(("ccx", (control1, control2, target)))
+
+    def release(self, qubits: Sequence[int]) -> None:
+        pass
+
+    def circuit(self, num_qubits: int, *, name: str) -> Circuit:
+        builder = CircuitBuilder(num_qubits, name=name)
+        for gate, qubits in self.gates:
+            builder.gate(gate, *qubits)
+        return builder.build()
+
+
+class BitSimulator:
+    """Aplica las puertas a un estado de la base: el bit q del entero ``state`` es el qubit q.
+
+    Al liberar ancillas comprueba que estén a 0, así que una descomputación incorrecta falla en
+    el punto exacto en que deja basura.
+    """
+
+    __slots__ = ("state",)
+
+    def __init__(self, state: int = 0) -> None:
+        self.state = state
+
+    def x(self, target: int) -> None:
+        self.state ^= 1 << target
+
+    def cx(self, control: int, target: int) -> None:
+        if (self.state >> control) & 1:
+            self.state ^= 1 << target
+
+    def ccx(self, control1: int, control2: int, target: int) -> None:
+        if (self.state >> control1) & (self.state >> control2) & 1:
+            self.state ^= 1 << target
+
+    def release(self, qubits: Sequence[int]) -> None:
+        dirty = [q for q in qubits if (self.state >> q) & 1]
+        if dirty:
+            raise AssertionError(f"ancillas sucias al liberarlas: {dirty}")
+
+    def read(self, register: Sequence[int]) -> int:
+        """Valor del registro (little-endian)."""
+        return sum(((self.state >> q) & 1) << i for i, q in enumerate(register))
+
+    def write(self, register: Sequence[int], value: int) -> None:
+        """Escribe ``value`` en el registro, que debe estar a 0."""
+        if value < 0 or value >> len(register):
+            raise ValueError(f"{value} no cabe en {len(register)} qubits")
+        if self.read(register):
+            raise ValueError("el registro no está a 0")
+        for i, q in enumerate(register):
+            if (value >> i) & 1:
+                self.state |= 1 << q
+
+
+class QubitPool:
+    """Reparte qubits: primero los de datos, en orden, y luego ancillas que se reutilizan al
+    liberarlas. ``num_qubits`` es el máximo usado a la vez, el ancho del circuito."""
+
+    __slots__ = ("_free", "num_qubits")
+
+    def __init__(self) -> None:
+        self.num_qubits = 0
+        self._free: list[int] = []
+
+    def register(self, size: int) -> list[int]:
+        """Qubits nuevos, nunca reutilizados: para los registros de datos."""
+        start = self.num_qubits
+        self.num_qubits += size
+        return list(range(start, start + size))
+
+    def borrow(self, size: int) -> list[int]:
+        qubits: list[int] = []
+        while self._free and len(qubits) < size:
+            qubits.append(self._free.pop())
+        if len(qubits) < size:
+            qubits.extend(self.register(size - len(qubits)))
+        return qubits
+
+    def give_back(self, qubits: Sequence[int]) -> None:
+        self._free.extend(reversed(qubits))
+
+
+@dataclass(slots=True)
+class Machine:
+    """Un destino de puertas y un reparto de qubits: el contexto de todas las operaciones."""
+
+    sink: GateSink
+    pool: QubitPool
+
+    def borrow(self, size: int) -> list[int]:
+        return self.pool.borrow(size)
+
+    def give_back(self, qubits: Sequence[int]) -> None:
+        self.sink.release(qubits)
+        self.pool.give_back(qubits)
+
+    def gates(self, gates: Sequence[tuple[int, ...]], inverse: bool) -> None:
+        """Emite una lista de puertas (1, 2 o 3 qubits: x, cx o ccx), al revés si ``inverse``:
+        todas son autoinversas."""
+        for gate in reversed(gates) if inverse else gates:
+            if len(gate) == 1:
+                self.sink.x(gate[0])
+            elif len(gate) == 2:
+                self.sink.cx(gate[0], gate[1])
+            else:
+                self.sink.ccx(gate[0], gate[1], gate[2])
+
+
+Step = Callable[[bool], None]
+
+
+def _run(steps: Sequence[Step], inverse: bool) -> None:
+    """Ejecuta los pasos, o sus inversos en orden contrario."""
+    for step in reversed(steps) if inverse else steps:
+        step(inverse)
+
+
+def _check_distinct(*registers: Sequence[int]) -> None:
+    qubits = [q for register in registers for q in register]
+    if len(set(qubits)) != len(qubits):
+        raise ValueError("los registros comparten qubits")
+
+
+def _prime(p: object) -> int:
+    if isinstance(p, bool) or not isinstance(p, int):
+        raise TypeError(f"p debe ser int; recibido {type(p).__name__}")
+    if p < 3 or p % 2 == 0:
+        raise ValueError(f"p debe ser un primo impar ≥ 3; recibido {p}")
+    return p
+
+
+# --- Enteros -------------------------------------------------------------------------------
+
+
+def add(
+    m: Machine,
+    a: Sequence[int],
+    b: Sequence[int],
+    carry: int | None = None,
+    *,
+    inverse: bool = False,
+) -> None:
+    """b ← a + b mod 2ⁿ y, si se da ``carry``, carry ← carry ⊕ acarreo de salida.
+
+    Sumador de Cuccaro et al. (MAJ/UMA, versión de dos CNOT por UMA): 2n Toffoli, 4n CNOT más
+    uno por el acarreo, y una ancilla. Con ``inverse`` resta: b ← b - a mod 2ⁿ y el acarreo
+    recibe el préstamo.
+    """
+    n = len(a)
+    if n < 1 or len(b) != n:
+        raise ValueError(f"add necesita dos registros del mismo tamaño ≥ 1: {n} y {len(b)}")
+    _check_distinct(a, b, [] if carry is None else [carry])
+    (c0,) = m.borrow(1)
+    gates: list[tuple[int, ...]] = []
+    chain = [c0, *a]  # chain[i] lleva el acarreo hacia el bit i
+    for i in range(n):  # MAJ(c, b_i, a_i)
+        c, bi, ai = chain[i], b[i], a[i]
+        gates += [(ai, bi), (ai, c), (c, bi, ai)]
+    if carry is not None:
+        gates.append((a[n - 1], carry))
+    for i in reversed(range(n)):  # UMA(c, b_i, a_i)
+        c, bi, ai = chain[i], b[i], a[i]
+        gates += [(c, bi, ai), (ai, c), (c, bi)]
+    m.gates(gates, inverse)
+    m.give_back([c0])
+
+
+def add_constant(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    constant: int,
+    b: Sequence[int],
+    *,
+    control: int | None = None,
+    carry: int | None = None,
+    inverse: bool = False,
+) -> None:
+    """b ← b + c·constant mod 2ⁿ, con c el qubit ``control`` (1 si no hay control).
+
+    Carga la constante en n ancillas (``x``, o ``cx`` desde el control), suma con :func:`add`
+    y la descarga. 2n Toffoli, sea cual sea la constante.
+    """
+    n = len(b)
+    k = constant % (1 << n)
+    tmp = m.borrow(n)
+    load: list[tuple[int, ...]] = [
+        (q,) if control is None else (control, q) for i, q in enumerate(tmp) if (k >> i) & 1
+    ]
+    m.gates(load, False)
+    add(m, tmp, b, carry, inverse=inverse)
+    m.gates(load, True)
+    m.give_back(tmp)
+
+
+# --- Modulares -----------------------------------------------------------------------------
+
+
+def _mod_add_steps(m: Machine, a: Sequence[int], b: Sequence[int], p: int, flag: int) -> list[Step]:
+    n = len(a)
+    low, top = b[:n], b[n]
+    wrap = (1 << (n + 1)) - p
+
+    def flip_flag_if_top_clear(inv: bool) -> None:
+        m.gates([(top,), (top, flag), (top,)], inv)
+
+    return [
+        lambda inv: add(m, a, low, top, inverse=inv),  # b = a + b (n + 1 bits)
+        lambda inv: add_constant(m, wrap, b, inverse=inv),  # b -= p; top = [a + b < p]
+        lambda inv: m.gates([(top, flag)], inv),
+        lambda inv: add_constant(m, p, b, control=flag, inverse=inv),  # vuelve a sumar p
+        lambda inv: add(m, a, low, top, inverse=not inv),  # top = [resultado < a]
+        flip_flag_if_top_clear,  # la bandera valía [resultado ≥ a]: queda a 0
+        lambda inv: add(m, a, low, top, inverse=inv),
+    ]
+
+
+def mod_add(
+    m: Machine, a: Sequence[int], b: Sequence[int], p: int, *, inverse: bool = False
+) -> None:
+    """b ← (a + b) mod p, con a (n qubits) y b (n + 1 qubits, bit alto a 0) en [0, p).
+
+    Con ``inverse`` es la resta modular b ← (b - a) mod p. 10n + 4 Toffoli.
+    """
+    _prime(p)
+    n = len(a)
+    if len(b) != n + 1 or p >> n:
+        raise ValueError(f"mod_add necesita p < 2ⁿ, a de n qubits y b de n + 1 (n = {n})")
+    _check_distinct(a, b)
+    (flag,) = m.borrow(1)
+    _run(_mod_add_steps(m, a, b, p, flag), inverse)
+    m.give_back([flag])
+
+
+def mod_add_constant(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    constant: int,
+    b: Sequence[int],
+    p: int,
+    *,
+    control: int | None = None,
+    inverse: bool = False,
+) -> None:
+    """b ← (b + c·constant) mod p, con c el qubit ``control`` (1 si no hay control).
+
+    La constante, reducida módulo p, se carga en n ancillas y se usa :func:`mod_add`.
+    """
+    _prime(p)
+    n = len(b) - 1
+    k = constant % p
+    tmp = m.borrow(n)
+    load: list[tuple[int, ...]] = [
+        (q,) if control is None else (control, q) for i, q in enumerate(tmp) if (k >> i) & 1
+    ]
+    m.gates(load, False)
+    mod_add(m, tmp, b, p, inverse=inverse)
+    m.gates(load, True)
+    m.give_back(tmp)
+
+
+def controlled_mod_add(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    control: int,
+    a: Sequence[int],
+    b: Sequence[int],
+    p: int,
+    *,
+    inverse: bool = False,
+) -> None:
+    """b ← (b + c·a) mod p, con c el qubit ``control``, que puede ser uno de los de a.
+
+    Copia c·a a n ancillas con ``ccx`` (``cx`` en el qubit que coincide con el control), suma
+    modular y borra la copia. 12n + 4 Toffoli (uno menos por cada qubit compartido).
+    """
+    _check_distinct([control], b)
+    tmp = m.borrow(len(a))
+    copy: list[tuple[int, ...]] = [
+        (control, t) if q == control else (control, q, t) for q, t in zip(a, tmp, strict=True)
+    ]
+    m.gates(copy, False)
+    mod_add(m, tmp, b, p, inverse=inverse)
+    m.gates(copy, True)
+    m.give_back(tmp)
+
+
+def mod_double(m: Machine, x: list[int], p: int, *, inverse: bool = False) -> None:
+    """x ← 2x mod p en el sitio, con x de n + 1 qubits (bit alto a 0) en [0, p).
+
+    El producto por 2 es un reetiquetado: **la lista ``x`` se rota en el sitio** (el qubit alto,
+    a 0, pasa a ser el bit 0) y el que llama debe seguir usando la misma lista. Luego se resta p,
+    el bit alto decide si se suma de nuevo y la bandera, que vale 1 si no hubo reducción, se
+    borra con el bit 0, que vale 0 exactamente en ese caso porque p es impar. Con ``inverse``,
+    x ← x/2 mod p. 4n + 4 Toffoli.
+    """
+    _prime(p)
+    n = len(x) - 1
+    if n < 1 or p >> n:
+        raise ValueError(f"mod_double necesita p < 2ⁿ y x de n + 1 qubits (n = {n})")
+    _check_distinct(x)
+    (flag,) = m.borrow(1)
+    wrap = (1 << (n + 1)) - p
+
+    def shift(inv: bool) -> None:
+        x[:] = x[1:] + x[:1] if inv else x[-1:] + x[:-1]
+
+    steps: list[Step] = [
+        shift,
+        lambda inv: add_constant(m, wrap, x, inverse=inv),  # x -= p; alto = [2x < p]
+        lambda inv: m.gates([(x[n], flag)], inv),
+        lambda inv: add_constant(m, p, x, control=flag, inverse=inv),
+        lambda inv: m.gates([(x[0],), (x[0], flag), (x[0],)], inv),
+    ]
+    _run(steps, inverse)
+    m.give_back([flag])
+
+
+def mod_mul(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    x: Sequence[int],
+    y: Sequence[int],
+    z: list[int],
+    p: int,
+    *,
+    inverse: bool = False,
+) -> None:
+    """z ← x·y mod p fuera de sitio, con x e y de n qubits en [0, p) y z de n + 1 a 0.
+
+    Horner de bit alto a bit bajo: z ← 2z mod p y z ← z + y_i·x mod p. La primera duplicación
+    se omite (z vale 0). Con ``inverse`` borra el producto (z ← 0). Si x e y son el mismo
+    registro, es el cuadrado (:func:`mod_square`). 16n² + 4n - 4 Toffoli.
+    """
+    n = len(x)
+    if len(y) != n or len(z) != n + 1:
+        raise ValueError(f"mod_mul necesita x, y de n qubits y z de n + 1 (n = {n})")
+    _check_distinct(x, z)
+    _check_distinct(y, z)
+    steps: list[Step] = []
+    for i in reversed(range(n)):
+        if i != n - 1:
+            steps.append(lambda inv: mod_double(m, z, p, inverse=inv))
+        steps.append(lambda inv, c=y[i]: controlled_mod_add(m, c, x, z, p, inverse=inv))
+    _run(steps, inverse)
+
+
+def mod_square(
+    m: Machine, x: Sequence[int], z: list[int], p: int, *, inverse: bool = False
+) -> None:
+    """z ← x² mod p fuera de sitio: :func:`mod_mul` con y = x."""
+    mod_mul(m, x, x, z, p, inverse=inverse)
+
+
+def mod_mul_constant(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    constant: int,
+    x: Sequence[int],
+    z: Sequence[int],
+    p: int,
+    *,
+    inverse: bool = False,
+) -> None:
+    """z ← (z + constant·x) mod p, con x de n qubits y z de n + 1, ambos en [0, p).
+
+    Una suma modular de la constante k·2^i mod p controlada por cada bit x_i: z puede valer
+    cualquier cosa en [0, p). Con ``inverse`` resta. 10n² + 4n Toffoli.
+    """
+    _prime(p)
+    _check_distinct(x, z)
+    k = constant % p
+    terms = [(q, k * pow(2, i, p) % p) for i, q in enumerate(x)]
+    steps: list[Step] = [
+        lambda inv, c=q, v=v: mod_add_constant(m, v, z, p, control=c, inverse=inv) for q, v in terms
+    ]
+    _run(steps, inverse)
+
+
+# --- Operaciones completas: registros, circuito, recuento y evaluación ----------------------
+
+
+@dataclass(frozen=True, slots=True)
+class OperationResult:
+    """Registros de una operación tras montarla, en su orden final (``mod_double`` reetiqueta
+    el suyo), y número total de qubits con ancillas."""
+
+    registers: Mapping[str, tuple[int, ...]]
+    num_qubits: int
+
+
+@dataclass(frozen=True, slots=True)
+class ResourceCount:
+    """Recuento exacto de una operación módulo p: qubits (datos + máximo de ancillas a la vez)
+    y puertas por tipo. Toffoli y qubits solo dependen de n; ``x`` y ``cx`` también de los bits
+    de p y de la constante."""
+
+    operation: str
+    field_bits: int
+    qubits: int
+    toffoli: int
+    cx: int
+    x: int
+
+
+def operation_registers(name: OperationName, n: int) -> dict[str, int]:  # noqa: PLR0911
+    """Tamaño de cada registro de datos de la operación, en el orden en que se reservan."""
+    match name:
+        case "add":
+            return {"a": n, "b": n}
+        case "mod_add" | "mod_sub":
+            return {"a": n, "b": n + 1}
+        case "mod_add_constant":
+            return {"b": n + 1}
+        case "controlled_mod_add":
+            return {"control": 1, "a": n, "b": n + 1}
+        case "mod_double":
+            return {"x": n + 1}
+        case "mod_mul":
+            return {"x": n, "y": n, "z": n + 1}
+        case "mod_square":
+            return {"x": n, "z": n + 1}
+        case "mod_mul_constant":
+            return {"x": n, "z": n + 1}
+    raise ValueError(f"operación desconocida: {name!r}")
+
+
+def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> OperationResult:
+    _prime(p)
+    if name not in OPERATIONS:
+        raise ValueError(f"operación desconocida: {name!r}; opciones: {OPERATIONS}")
+    n = p.bit_length()
+    m = Machine(sink, QubitPool())
+    regs = {key: m.pool.register(size) for key, size in operation_registers(name, n).items()}
+    match name:
+        case "add":
+            add(m, regs["a"], regs["b"])
+        case "mod_add":
+            mod_add(m, regs["a"], regs["b"], p)
+        case "mod_sub":
+            mod_add(m, regs["a"], regs["b"], p, inverse=True)
+        case "controlled_mod_add":
+            controlled_mod_add(m, regs["control"][0], regs["a"], regs["b"], p)
+        case "mod_add_constant":
+            mod_add_constant(m, constant, regs["b"], p)
+        case "mod_double":
+            mod_double(m, regs["x"], p)
+        case "mod_mul":
+            mod_mul(m, regs["x"], regs["y"], regs["z"], p)
+        case "mod_square":
+            mod_square(m, regs["x"], regs["z"], p)
+        case "mod_mul_constant":
+            mod_mul_constant(m, constant, regs["x"], regs["z"], p)
+    return OperationResult({k: tuple(v) for k, v in regs.items()}, m.pool.num_qubits)
+
+
+def build_operation(
+    name: OperationName, p: int, constant: int = 0
+) -> tuple[Circuit, OperationResult]:
+    """Circuito de la IR de la operación módulo p y sus registros (sin medidas)."""
+    sink = BuilderSink()
+    result = _apply(name, p, constant, sink)
+    return sink.circuit(result.num_qubits, name=f"{name}_p{p}"), result
+
+
+def count_operation(name: OperationName, p: int, constant: int = 0) -> ResourceCount:
+    """Recuento exacto de la operación módulo p, del mismo generador que construye el circuito
+    pero sin guardar las puertas: vale para p de 256 bits."""
+    counter = GateCounter()
+    result = _apply(name, p, constant, counter)
+    return ResourceCount(
+        name,
+        p.bit_length(),
+        result.num_qubits,
+        counter.ccx_count,
+        counter.cx_count,
+        counter.x_count,
+    )
+
+
+def toffoli_formula(name: OperationName, n: int) -> int:
+    """Toffoli de la operación en función de n = bits de p, en forma cerrada. Los tests la
+    comparan con :func:`count_operation`."""
+    formulas: dict[str, int] = {
+        "add": 2 * n,
+        "mod_add": 10 * n + 4,
+        "mod_sub": 10 * n + 4,
+        "mod_add_constant": 10 * n + 4,
+        "controlled_mod_add": 12 * n + 4,
+        "mod_double": 4 * n + 4,
+        "mod_mul": 16 * n * n + 4 * n - 4,
+        "mod_square": 16 * n * n + 2 * n - 4,
+        "mod_mul_constant": 10 * n * n + 4 * n,
+    }
+    if name not in formulas:
+        raise ValueError(f"operación desconocida: {name!r}")
+    return formulas[name]
+
+
+def expected_output(
+    name: OperationName, p: int, inputs: Mapping[str, int], constant: int = 0
+) -> dict[str, int]:
+    """Valores finales de los registros según el oráculo clásico."""
+    n = p.bit_length()
+    out = dict(inputs)
+    match name:
+        case "add":
+            out["b"] = (inputs["a"] + inputs["b"]) % (1 << n)
+        case "mod_add":
+            out["b"] = (inputs["a"] + inputs["b"]) % p
+        case "mod_sub":
+            out["b"] = (inputs["b"] - inputs["a"]) % p
+        case "controlled_mod_add":
+            out["b"] = (inputs["b"] + inputs["control"] * inputs["a"]) % p
+        case "mod_add_constant":
+            out["b"] = (inputs["b"] + constant) % p
+        case "mod_double":
+            out["x"] = 2 * inputs["x"] % p
+        case "mod_mul":
+            out["z"] = inputs["x"] * inputs["y"] % p
+        case "mod_square":
+            out["z"] = inputs["x"] * inputs["x"] % p
+        case "mod_mul_constant":
+            out["z"] = (inputs["z"] + constant * inputs["x"]) % p
+    return out
+
+
+def evaluate_operation(
+    name: OperationName, p: int, inputs: Mapping[str, int], constant: int = 0
+) -> dict[str, int]:
+    """Aplica la operación a un estado de la base con :class:`BitSimulator` y devuelve los
+    valores finales de los registros de datos.
+
+    Los registros que no aparecen en ``inputs`` empiezan a 0. Falla con ``AssertionError`` si
+    alguna ancilla queda sucia.
+    """
+    # Primero se monta para conocer los registros y luego se simula sobre el estado inicial.
+    sizes = operation_registers(name, p.bit_length())
+    unknown = set(inputs) - set(sizes)
+    if unknown:
+        raise ValueError(f"registros desconocidos para {name}: {sorted(unknown)}")
+    pool = QubitPool()
+    initial = {key: pool.register(size) for key, size in sizes.items()}
+    sim = BitSimulator()
+    for key, value in inputs.items():
+        sim.write(initial[key], value)
+    result = _apply(name, p, constant, sim)
+    total = result.num_qubits
+    data = {q for reg in result.registers.values() for q in reg}
+    leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
+    if leftover:
+        raise AssertionError(f"ancillas sucias al final: {leftover}")
+    return {key: sim.read(reg) for key, reg in result.registers.items()}
+
+
+# --- Escalado hasta 256 bits ---------------------------------------------------------------
+
+SCALING_BITS: Final = (4, 8, 16, 32, 64, 128, 256)
+"""Tamaños de la tabla de escalado de ``docs/research/reversible-arithmetic.md``."""
+
+SCALING_OPERATIONS: Final[tuple[OperationName, ...]] = (
+    "mod_add",
+    "controlled_mod_add",
+    "mod_double",
+    "mod_mul",
+    "mod_square",
+    "mod_mul_constant",
+)
+
+_LARGE_PRIME_OFFSETS: Final = {128: 159, 256: 189}
+"""2^n - δ es el mayor primo menor que 2^n para n = 128 y 256 (tabla «Primes just less than a
+power of two» de The Prime Pages; los tests lo comprueban con Miller-Rabin)."""
+
+
+def largest_prime_below(bits: int) -> int:
+    """Mayor primo menor que 2^bits: el módulo de cada fila de la tabla de escalado. Exacto
+    hasta 81 bits con :func:`umbral.research.arithmetic.is_prime`; para 128 y 256 bits usa los
+    valores publicados."""
+    if bits in _LARGE_PRIME_OFFSETS:
+        return (1 << bits) - _LARGE_PRIME_OFFSETS[bits]
+    if not 2 <= bits <= 81:
+        raise ValueError(f"largest_prime_below admite 2 ≤ bits ≤ 81, 128 o 256; recibido {bits}")
+    candidate = (1 << bits) - 1
+    while not is_prime(candidate):
+        candidate -= 2
+    return candidate
+
+
+def scaling_rows(
+    bits: Sequence[int] = SCALING_BITS,
+    operations: Sequence[OperationName] = SCALING_OPERATIONS,
+) -> list[ResourceCount]:
+    """Recuentos exactos de cada operación módulo el mayor primo de cada tamaño (clase
+    ``simulated``: salen del generador de los circuitos, no de una fórmula). Las constantes de
+    ``mod_mul_constant`` son p - 2 (todos los bits a 1 salvo uno)."""
+    rows: list[ResourceCount] = []
+    for n in bits:
+        p = largest_prime_below(n)
+        rows.extend(count_operation(op, p, constant=p - 2) for op in operations)
+    return rows
+
+
+def scaling_markdown(rows: Sequence[ResourceCount]) -> str:
+    """Tabla Markdown de qubits y Toffoli por operación y tamaño."""
+    operations = list(dict.fromkeys(row.operation for row in rows))
+    by_key = {(row.field_bits, row.operation): row for row in rows}
+    sizes = sorted({row.field_bits for row in rows})
+    header = "| n | " + " | ".join(f"`{op}`" for op in operations) + " |"
+    lines = [header, "|---:|" + "---:|" * len(operations)]
+    for n in sizes:
+        cells = [
+            f"{by_key[n, op].qubits} q · {by_key[n, op].toffoli:,} T".replace(",", " ")
+            for op in operations
+        ]
+        lines.append(f"| {n} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
