@@ -28,6 +28,7 @@ from umbral.research.reversible_arithmetic import (
     largest_prime_below,
     mod_add,
     mod_double,
+    mod_inv,
     mod_mul,
     operation_registers,
     scaling_markdown,
@@ -88,10 +89,13 @@ def test_exhaustive_against_classical_oracle(name: OperationName, p: int) -> Non
 @pytest.mark.parametrize("p", SAMPLED_PRIMES + LARGE_PRIMES)
 @pytest.mark.parametrize("name", OPERATIONS)
 def test_sampled_against_classical_oracle(name: OperationName, p: int) -> None:
+    if name == "mod_inv" and p in LARGE_PRIMES[1:]:
+        pytest.skip("la inversión de 256 bits se prueba con un solo módulo (unos 5 s)")
     rng = random.Random(f"132-{name}-{p}")  # noqa: S311 - casos de prueba
     top = (1 << p.bit_length()) if name == "add" else p
-    samples = 4 if p.bit_length() > 64 else 40
-    edge = [0, top - 1]
+    big = p.bit_length() > 64
+    samples = (1 if name == "mod_inv" else 4) if big else 40
+    edge = [] if big and name == "mod_inv" else [0, top - 1]
     for i in range(samples):
         values = tuple(
             edge[i] if i < len(edge) else rng.randrange(top) for _ in range(_arity(name))
@@ -125,6 +129,11 @@ def test_inverses_restore_the_inputs() -> None:
     assert sim2.read(reg) == 2 * xv % p
     mod_double(m2, reg, p, inverse=True)
     assert sim2.read(reg) == xv
+    w = m2.pool.register(n + 1)
+    mod_inv(m2, reg[:n], w, p)
+    assert sim2.read(w) * xv % p == 1
+    mod_inv(m2, reg[:n], w, p, inverse=True)
+    assert sim2.read(w) == 0
     a, b = m2.pool.register(n), m2.pool.register(n + 1)
     sim2.write(a, xv)
     sim2.write(b, yv)
@@ -246,6 +255,7 @@ QUBIT_FORMULAS = {
     "mod_mul": lambda n: 5 * n + 4,
     "mod_square": lambda n: 4 * n + 4,
     "mod_mul_constant": lambda n: 4 * n + 4,
+    "mod_inv": lambda n: 12 * n + 6,
 }
 
 
