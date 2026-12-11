@@ -1,6 +1,6 @@
 # Aritmética modular reversible
 
-Issues: [#132](https://github.com/clevervi/Umbral/issues/132) (aritmética) y [#133](https://github.com/clevervi/Umbral/issues/133) (inversión), M4. Estado: **implementado y verificado** contra la aritmética clásica con un simulador de bits (hasta 256 bits) y con el motor de vectores de estado de referencia (primos de 2 y 3 bits). Es el primer bloque de la suma de puntos escalable para el algoritmo de Shor en curvas elípticas. Incluye la inversión modular ([#133](https://github.com/clevervi/Umbral/issues/133)). Le siguen la suma de puntos controlada ([#134](https://github.com/clevervi/Umbral/issues/134)) y las estimaciones a 256 bits ([#47](https://github.com/clevervi/Umbral/issues/47)). Una pieza pequeña se medirá en QPU en [#135](https://github.com/clevervi/Umbral/issues/135).
+Issues: [#132](https://github.com/clevervi/Umbral/issues/132) (aritmética), [#133](https://github.com/clevervi/Umbral/issues/133) (inversión) y [#134](https://github.com/clevervi/Umbral/issues/134) (suma de puntos), M4. Estado: **implementado y verificado** contra la aritmética clásica con un simulador de bits (hasta 256 bits) y con el motor de vectores de estado de referencia (primos de 2 y 3 bits). Incluye la inversión modular ([#133](https://github.com/clevervi/Umbral/issues/133)) y la [suma de puntos controlada](#suma-de-puntos-controlada) ([#134](https://github.com/clevervi/Umbral/issues/134)) del algoritmo de Shor en curvas elípticas. Faltan las estimaciones a 256 bits ([#47](https://github.com/clevervi/Umbral/issues/47)). Una pieza pequeña se medirá en QPU en [#135](https://github.com/clevervi/Umbral/issues/135).
 
 El módulo [`umbral.research.reversible_arithmetic`](../../src/umbral/research/reversible_arithmetic.py) construye suma, resta, duplicación, multiplicación, cuadrado e inversión módulo un primo p solo con `x`, `cx` y `ccx` (Toffoli). Declara `CONSTRUCTION = "arithmetic"`, frente a la suma de puntos por tabla del [ECDLP de juguete](ecdlp-toy.md#suma-de-puntos-por-tabla-no-aritmética), que recorre todos los puntos de la curva y crece de forma exponencial con n = log₂ p. Aquí ningún circuito depende del valor de los registros: solo entran p y, en las operaciones con constante, la constante. El número de puertas crece como n o n².
 
@@ -55,7 +55,64 @@ Los casos segundo y cuarto son el primero y el tercero con (u, s) y (v, r) inter
 
 Los 4n bits de historia son basura, así que se usa el esquema de Bennett: calcular las 2n iteraciones, sumar el resultado corregido a z con `mod_mul_constant` y descomputar las iteraciones. Todo vuelve a |0⟩ salvo x y z. Cuesta el doble de Toffoli que una sola pasada y 12n + 6 qubits. Una inversión de 256 bits son 8,0·10⁶ Toffoli y 3078 qubits, y el simulador de bits la comprueba en unos 5 segundos.
 
-## Validación
+## Suma de puntos controlada
+
+[`umbral.research.reversible_ecc`](../../src/umbral/research/reversible_ecc.py) ([#134](https://github.com/clevervi/Umbral/issues/134)) suma un punto clásico P = (x₂, y₂) a un punto cuántico R = (x₁, y₁), en el sitio y controlada por un qubit c: (x, y) ← R + c·P. Es la operación que el algoritmo de Shor para curvas repite con P = 2ʲ·G y 2ʲ·Q (Proos y Zalka, arXiv:quant-ph/0301141). Sigue el algoritmo 1 de Roetteler et al. (2017) sobre la aritmética anterior:
+
+1. x ← x − c·x₂ e y ← y − c·y₂;
+2. λ ← y/x, con una inversión, una multiplicación y la descomputación de la inversa;
+3. y ← y − c·λ·x, que deja y = 0;
+4. x ← x + c·(3x₂ − λ²), que deja x = x₂ − x₃;
+5. y ← y + c·λ·x, que deja y = y₃ + y₂;
+6. λ ← λ − y/x, que borra λ porque P, R y −(R + P) están en la misma recta;
+7. y ← y − c·y₂ y x ← x₂ − x si c = 1 (negación controlada con un registro auxiliar y un intercambio controlado).
+
+Solo se controlan los pasos que cambian x e y. Con c = 0, el paso 2 calcula y₁/x₁ y el paso 6 lo borra, así que el resultado es la identidad para cualquier punto afín. Por cada suma hay cuatro inversiones (dos por división) y ocho multiplicaciones o cuadrados: 616n² + 331n + 8 Toffoli y 14n + 10 qubits. La inversión pone el 79 % de los Toffoli.
+
+| n | Qubits | Toffoli |
+|---:|---:|---:|
+| 4 | 66 | 11 188 |
+| 8 | 122 | 42 080 |
+| 16 | 234 | 163 000 |
+| 32 | 458 | 641 384 |
+| 64 | 906 | 2 544 328 |
+| 128 | 1802 | 10 134 920 |
+| 256 | 3594 | 40 454 920 |
+
+Toffoli y qubits no dependen de p ni del punto, solo de n. La tabla sale de las formas cerradas, que los tests comparan con el recuento del generador hasta 64 bits (clase `simulated`). A 256 bits, `count_point_addition` da lo mismo en unos 16 s: una suma controlada son 4,0·10⁷ Toffoli, 7,7·10⁷ `cx` y 3594 qubits.
+
+### Validación
+
+[`tests/unit/test_reversible_ecc.py`](../../tests/unit/test_reversible_ecc.py) compara la suma con la ley de grupo de [`EllipticCurve`](ecdlp-toy.md#curvas-sintéticas-y-ley-de-grupo):
+
+- **Exhaustiva** en curvas sintéticas sobre F_5, F_11, F_13 y F_17: todo par de puntos afines, con c = 0 (identidad) y con c = 1 en los pares no excepcionales.
+- **Por muestras**: 12 pares no excepcionales en curvas sintéticas sobre F_p con p = 17, 31, 61, 127 y 251.
+- **256 bits**: una curva sintética que pasa por dos puntos al azar (a y b se despejan de ellos), módulo 2²⁵⁶ − 189. El resultado coincide con la regla de la cuerda y está en la curva. No es secp256k1 ni ninguna curva real. La suma de 256 bits tarda unos 25 s en el simulador de bits.
+- **Recuento**: el contador coincide con `count_ops` del circuito para p = 5, 13 y 31, y con las formas cerradas hasta 64 bits.
+
+### Casos excepcionales
+
+La regla de la cuerda no vale si x₁ = x₂ (R = ±P), si x₃ = x₂ (R = −2P) ni con el punto del infinito, que no tiene coordenadas afines. En esos casos, con c = 1, el resultado es incorrecto y, en general, λ queda sucio (con R = P no, porque x = y = 0 y λ vale 0, pero el punto sale mal). Roetteler et al. los descartan porque en una curva de 256 bits su probabilidad es despreciable. En curvas diminutas no lo es. La tabla mide, con la ley de grupo clásica, qué fracción de los caminos (a, b) del algoritmo de Shor tiene alguna suma activa excepcional. El registro empieza en un múltiplo s·G y Q = k·G, con s y k sacados de la semilla 41, y t = n + 1 qubits por exponente (`exceptional_rows`):
+
+| n | p | r | t | Caminos | Excepcionales | Fracción |
+|---:|---:|---:|---:|---|---:|---:|
+| 4 | 13 | 17 | 5 | 1024 (todos) | 574 | 0,5605 |
+| 5 | 31 | 37 | 6 | 4096 (todos) | 1232 | 0,3008 |
+| 6 | 61 | 61 | 7 | 4096 (muestra) | 905 | 0,2209 |
+| 7 | 127 | 137 | 8 | 4096 (muestra) | 481 | 0,1174 |
+| 8 | 251 | 281 | 9 | 4096 (muestra) | 244 | 0,0596 |
+| 9 | 509 | 479 | 10 | 4096 (muestra) | 161 | 0,0393 |
+| 10 | 1021 | 1013 | 11 | 4096 (muestra) | 116 | 0,0283 |
+| 11 | 2039 | 2063 | 12 | 4096 (muestra) | 39 | 0,0095 |
+| 12 | 4093 | 4013 | 13 | 4096 (muestra) | 28 | 0,0068 |
+| 13 | 8191 | 8221 | 14 | 4096 (muestra) | 8 | 0,0020 |
+| 14 | 16381 | 16217 | 15 | 4096 (muestra) | 5 | 0,0012 |
+| 15 | 32749 | 32401 | 16 | 4096 (muestra) | 3 | 0,0007 |
+| 16 | 65521 | 65699 | 17 | 4096 (muestra) | 1 | 0,0002 |
+
+La fracción cae de 0,56 con n = 4 a 0,0002 con n = 16, aproximadamente como 1/r: entre 13 y 29 veces 1/r para n de 8 a 16, con pocas cuentas en las últimas filas. El punto de partida importa: empezar en 2·G hace excepcional todo camino cuyo segundo bit es el primero a 1 (sumar 2·G a 2·G), y la fracción se queda en torno a 0,24 con cualquier n. Por eso la construcción aritmética sirve para estimar recursos de curvas grandes, pero en las curvas de juguete que caben en simulación da un resultado incorrecto en una fracción grande de los caminos. Allí la suma por tabla de `ecdlp_toy` sigue siendo la correcta.
+
+## Validación de la aritmética
 
 [`tests/unit/test_reversible_arithmetic.py`](../../tests/unit/test_reversible_arithmetic.py) compara cada operación con el resultado clásico:
 
@@ -80,10 +137,11 @@ Recuento exacto (clase `simulated`: sale del generador de los circuitos) de cada
 | 128 | 388 q · 1 284 T | 517 q · 1 540 T | 260 q · 516 T | 644 q · 262 652 T | 516 q · 262 396 T | 516 q · 164 352 T | 1542 q · 2 004 992 T |
 | 256 | 772 q · 2 564 T | 1029 q · 3 076 T | 516 q · 1 028 T | 1284 q · 1 049 596 T | 1028 q · 1 049 084 T | 1028 q · 656 384 T | 3078 q · 8 007 680 T |
 
-Una multiplicación modular de 256 bits cuesta 1,05·10⁶ Toffoli y 1284 qubits con esta construcción. La inversión modular cuesta unas 7,6 multiplicaciones, y domina el coste de la suma de puntos, como en Roetteler et al. (2017). El algoritmo de Shor hace unas 2n sumas de puntos. El total, y su comparación con las estimaciones publicadas, se calculará con estos mismos generadores en [#47](https://github.com/clevervi/Umbral/issues/47).
+Una multiplicación modular de 256 bits cuesta 1,05·10⁶ Toffoli y 1284 qubits con esta construcción. La inversión modular cuesta unas 7,6 multiplicaciones y domina el coste de la [suma de puntos](#suma-de-puntos-controlada), como en Roetteler et al. (2017). El algoritmo de Shor hace unas 2n sumas de puntos. El total, y su comparación con las estimaciones publicadas, se calculará con estos mismos generadores en [#47](https://github.com/clevervi/Umbral/issues/47).
 
 ## Límites
 
 - **Solo la base computacional.** El simulador de bits no ve fases, pero los circuitos solo usan `x`, `cx` y `ccx`, que no las introducen. El test de vectores de estado lo confirma en los tamaños pequeños.
 - **Sin descomposición en Clifford + T.** Los recuentos son de Toffoli lógicos. Pasar a puertas T (7 por Toffoli, o 4 con medidas) y a qubits físicos es trabajo de #47 y del [modelo de código de superficie](secp256k1-gap.md).
 - **No cabe en QPU como multiplicación.** Con p = 5, `mod_add` ya usa 13 qubits y 34 Toffoli. Para [#135](https://github.com/clevervi/Umbral/issues/135) solo es candidata una pieza de 2 o 3 bits, siempre con predicción con ruido previa y autorización explícita.
+- **El circuito de Shor completo con esta suma no se simula.** Con n = 4 y t = 5, el algoritmo necesitaría 2t + 14n + 10 = 76 qubits, fuera del alcance de cualquier simulador de vectores de estado, y más de la mitad de sus caminos serían excepcionales. Lo que sí se comprueba es cada suma por separado, que es lo que determina el circuito porque es una permutación de la base.
