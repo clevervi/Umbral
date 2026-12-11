@@ -219,7 +219,13 @@ def test_check_request_submits_ghz8_in_its_stage() -> None:
     assert "Tiempo de QPU estimado: 14.19 s para 34816 ejecuciones" in out
 
 
-def test_check_request_ghz_parity_is_prediction_only() -> None:
+def test_check_request_rejects_a_candidate_in_an_approved_stage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    candidate = dataclasses.replace(EXPERIMENTS["ghz_parity"], candidate=True)
+    predictable = MappingProxyType({**PREDICTABLE, "ghz_parity": candidate})
+    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
+    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
     code, out = _request("--action", "predict", "--experiment", "ghz_parity", "--shots", "2048")
     assert code == 0
     assert "28 circuitos, 2048 shots por circuito" in out
@@ -232,13 +238,10 @@ def test_check_request_ghz_parity_is_prediction_only() -> None:
     assert "ghz_parity es candidato: solo admite 'predict'" in out
 
 
-def test_check_request_costs_of_ghz_parity_once_approved(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    approved = dataclasses.replace(experiments.CANDIDATES["ghz_parity"], candidate=False)
-    predictable = MappingProxyType({**PREDICTABLE, "ghz_parity": approved})
-    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
-    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
+def test_check_request_costs_of_ghz_parity() -> None:
+    code, out = _request("--action", "predict", "--experiment", "ghz_parity", "--shots", "1024")
+    assert code == 0
+    assert "etapa aprobada de 8 qubits" in out
     submit = ("--action", "submit", "--experiment", "ghz_parity", "--confirm", CONFIRMATION)
     code, out = _request(*submit, "--shots", "2048")
     assert code == 0
@@ -264,13 +267,13 @@ def _status() -> str:
 
 def test_status_shows_the_approved_stages() -> None:
     out = _status()
-    assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8" in out
+    assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity" in out
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos (solo predict): ghz_parity\n" in out
+    assert "candidatos" not in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): ghz_parity, {candidate.key}\n" in _status()
+    assert f"candidatos (solo predict): {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:

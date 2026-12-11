@@ -14,6 +14,7 @@ reproduce desde la calibración y el QASM transpilado guardados.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,23 @@ RECORDS = sorted(PREDICTIONS_DIR.glob("noise-prediction-*.json"))
 
 def _load(path: Path) -> dict[str, Any]:
     return loads_noise_prediction(path.read_text(encoding="utf-8"))
+
+
+def _assert_same_validation(recomputed: Mapping[str, Any], stored: Mapping[str, Any]) -> None:
+    """Mismo criterio, estado y detalle; cifras iguales a 1e-12. La referencia ideal sale de
+    NumPy y sus últimos bits cambian con la CPU (``max_error`` difirió en 1e-16 entre el runner
+    que predijo y el de CI), así que las cifras no se comparan bit a bit."""
+    assert recomputed["criterion"] == stored["criterion"]
+    assert recomputed["verdict"]["status"] == stored["verdict"]["status"]
+    assert recomputed["verdict"]["detail"] == stored["verdict"]["detail"]
+    expected_error = stored["verdict"]["max_error"]
+    if expected_error is None:
+        assert recomputed["verdict"]["max_error"] is None
+    else:
+        assert math.isclose(recomputed["verdict"]["max_error"], expected_error, rel_tol=1e-12)
+    assert set(recomputed["metrics"]) == set(stored["metrics"])
+    for name, value in recomputed["metrics"].items():
+        assert math.isclose(value, stored["metrics"][name], rel_tol=1e-12, abs_tol=1e-15)
 
 
 def _passes(record: dict[str, Any]) -> bool:
@@ -86,21 +104,12 @@ def test_reference_and_verdict_recompute_from_expected_counts(path: Path) -> Non
         predicted = entry["predicted"]
         assert expected_counts(predicted["probabilities"], shots) == predicted["expected_counts"]
         recomputed = item.validator(predicted["expected_counts"], reference)
-        assert recomputed.to_dict()["verdict"] == predicted["validation"]["verdict"]
-        assert recomputed.criterion == predicted["validation"]["criterion"]
-        metrics = predicted["validation"]["metrics"]
-        assert set(recomputed.metrics) == set(metrics)
-        for name, value in recomputed.metrics.items():
-            assert math.isclose(value, metrics[name], rel_tol=1e-12)
+        _assert_same_validation(recomputed.to_dict(), predicted["validation"])
     analysis = experiment.analyze([c["predicted"]["expected_counts"] for c in record["circuits"]])
     stored_analysis = record.get("analysis")
     assert (analysis is None) == (stored_analysis is None)
     if analysis is not None and stored_analysis is not None:
-        assert analysis.to_dict()["verdict"] == stored_analysis["verdict"]
-        assert analysis.criterion == stored_analysis["criterion"]
-        assert set(analysis.metrics) == set(stored_analysis["metrics"])
-        for name, value in analysis.metrics.items():
-            assert math.isclose(value, stored_analysis["metrics"][name], rel_tol=1e-12)
+        _assert_same_validation(analysis.to_dict(), stored_analysis)
 
 
 @pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)

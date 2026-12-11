@@ -16,7 +16,6 @@ import json
 import math
 from collections.abc import Callable
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -30,11 +29,10 @@ from umbral.core.hardware import (
 )
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.engines.ir import CircuitBuilder
-from umbral.hardware import experiments, lifecycle
+from umbral.hardware import lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.cost import estimate_job
 from umbral.hardware.experiments import (
-    CANDIDATES,
     EXPERIMENTS,
     PREDICTABLE,
     BatchCircuit,
@@ -758,26 +756,25 @@ def test_job_tags_fit_the_ibm_maximum(key: str, mitigation: str) -> None:
 
 
 @pytest.fixture
-def approved_parity(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
-    """``ghz_parity`` como si un PR lo hubiera aprobado: hoy es candidato y no se puede enviar."""
-    approved = dataclasses.replace(CANDIDATES["ghz_parity"], candidate=False)
-    registry = MappingProxyType({**EXPERIMENTS, "ghz_parity": approved})
-    monkeypatch.setattr(experiments, "EXPERIMENTS", registry)
-    monkeypatch.setattr(lifecycle, "EXPERIMENTS", registry)
-    return approved
+def approved_parity() -> HardwareExperiment:
+    """``ghz_parity``, aprobado con la predicción del run 48702537154."""
+    return EXPERIMENTS["ghz_parity"]
 
 
 def test_a_candidate_cannot_be_submitted(
     factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:
+    """Un experimento marcado ``candidate`` no se envía aunque su etapa esté aprobada."""
+    candidate = dataclasses.replace(EXPERIMENTS["ghz_parity"], candidate=True)
+    assert not candidate.approved
     session = _session(factory, ibm_env)
     with pytest.raises(PlanNotAllowedError, match="ghz_parity es candidato") as info:
-        submit(session, CANDIDATES["ghz_parity"], shots=1024, out_dir=tmp_path)
+        submit(session, candidate, shots=1024, out_dir=tmp_path)
     assert info.value.exit_code == 4
     assert fake_sdk.service_calls == []  # antes de cualquier red
     assert list(tmp_path.iterdir()) == []
     with pytest.raises(PlanNotAllowedError, match="es candidato"):
-        new_record(CANDIDATES["ghz_parity"], shots=1024, session=session)
+        new_record(candidate, shots=1024, session=session)
 
 
 def test_ghz_parity_with_m3_gives_raw_verdict_and_mitigated_fidelity(
@@ -839,9 +836,7 @@ def test_a_failing_mitigated_analysis_is_noted_not_fatal(
     def broken(*_args: Any) -> dict[str, float]:
         raise ValueError("prueba")
 
-    experiment = dataclasses.replace(
-        CANDIDATES["ghz_parity"], candidate=False, mitigated_analyzer=broken
-    )
+    experiment = dataclasses.replace(EXPERIMENTS["ghz_parity"], mitigated_analyzer=broken)
     monkeypatch.setattr(lifecycle, "EXPERIMENTS", {"ghz_parity": experiment})
     fake_sdk.counts_fn = _noisy_counts(_READOUT)
     session = _session(factory, ibm_env)

@@ -83,8 +83,9 @@ QUBIT_STAGES: Final[tuple[int, ...]] = (MAX_QUBITS, 8)
 el suyo (``HardwareExperiment.max_qubits``) y solo puede enviarse si está en esta lista. Una
 etapa nueva entra en su propio PR, con la predicción con ruido (``umbral qpu predict``) del
 experimento que la usa publicada en ``docs/research/noise-predictions/``; un test exige que cada
-etapa por encima de la primera tenga la suya. La etapa de 8 qubits (``ghz8``) se aprobó con la
-predicción del run 48648764998 en ``ibm_marrakesh``."""
+etapa por encima de la primera tenga la suya. La etapa de 8 qubits se aprobó con la predicción
+de ``ghz8`` del run 48648764998 en ``ibm_marrakesh``; ``ghz_parity`` la usa desde la del run
+48702537154."""
 
 PREDICT_MAX_QUBITS: Final = 12
 """Qubits que puede tener un experimento para predecirlo con ruido (:mod:`umbral.hardware.noise`):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import cmath
+import dataclasses
 import itertools
 import math
 import random
@@ -328,13 +329,13 @@ def test_mitigated_metrics_have_no_interval() -> None:
 # --- Experimento ghz_parity -------------------------------------------------------------------
 
 
-def test_ghz_parity_is_a_candidate_batch_of_28_circuits() -> None:
-    experiment = CANDIDATES["ghz_parity"]
-    assert "ghz_parity" not in EXPERIMENTS
+def test_ghz_parity_is_an_approved_batch_of_28_circuits() -> None:
+    experiment = EXPERIMENTS["ghz_parity"]
+    assert "ghz_parity" not in CANDIDATES  # aprobado con la predicción del run 48702537154
     assert experiment.experiment_id == EXPERIMENT_ID == "ghz_parity.v1"
     assert dict(experiment.params) == {"n": [2, 3, 5, 8], "phases": [3, 5, 7, 9]}
-    assert experiment.candidate
-    assert not experiment.approved
+    assert not experiment.candidate
+    assert experiment.approved
     assert experiment.max_qubits == 8
     circuits = experiment.circuits()
     assert len(circuits) == 28
@@ -346,13 +347,16 @@ def test_ghz_parity_is_a_candidate_batch_of_28_circuits() -> None:
     validators = [item.validator for item in experiment.batch]
     assert validators.count(validate_ghz) == 4
     assert validators.count(validate_parity) == 24
+    assert submission_limits(experiment, 1024).max_qubits == 8
+    candidate = dataclasses.replace(experiment, candidate=True)
+    assert not candidate.approved
     with pytest.raises(PlanNotAllowedError, match="es candidato") as info:
-        submission_limits(experiment, 1024)
+        submission_limits(candidate, 1024)
     assert info.value.exit_code == 4
 
 
 def test_ghz_parity_analysis_on_ideal_counts() -> None:
-    experiment = CANDIDATES["ghz_parity"]
+    experiment = EXPERIMENTS["ghz_parity"]
     references = experiment.references()
     counts = [{k: round(p * 4096) for k, p in r.items()} for r in references]
     analysis = experiment.analyze(counts)
