@@ -413,7 +413,7 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
     estimate = estimate_job(count + calibration, args.shots)
     if args.action == "submit":
         try:
-            limits = submission_limits(experiment, args.shots)
+            limits = submission_limits(experiment, args.shots, mitigation=args.mitigation)
             check_estimate(None, limits, estimate)
         except PlanNotAllowedError as exc:
             return _rejected(exc, out)

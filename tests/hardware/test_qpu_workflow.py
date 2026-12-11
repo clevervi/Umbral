@@ -259,6 +259,40 @@ def test_check_request_costs_of_ghz_parity() -> None:
     assert "114688 ejecuciones (28 circuitos · 4096 shots)" in out
 
 
+def test_check_request_of_the_qft_qpe_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
+    code, out = _request("--action", "predict", "--experiment", "qft_qpe", "--shots", "2048")
+    assert code == 0
+    assert "24 circuitos, 2048 shots por circuito" in out
+    assert "candidato de 5 qubits, aún no aprobado para enviar (solo predict)" in out
+    code, out = _request(
+        "--action", "check-account", "--experiment", "qft_qpe", "--shots", "2048"
+    )  # fmt: skip
+    assert code == 0
+    assert "Tiempo de QPU estimado: 19.20 s para 49152 ejecuciones" in out
+    submit = ("--action", "submit", "--experiment", "qft_qpe", "--confirm", CONFIRMATION)
+    code, out = _request(*submit, "--shots", "2048")
+    assert code == 4
+    assert "qft_qpe es candidato: solo admite 'predict'" in out
+    # Aprobado, rechaza M3 y los 4096 shots, y admite 1024 y 2048 sin mitigación.
+    approved = dataclasses.replace(experiments.CANDIDATES["qft_qpe"], candidate=False)
+    predictable = MappingProxyType({**PREDICTABLE, "qft_qpe": approved})
+    monkeypatch.setattr(experiments, "PREDICTABLE", predictable)
+    monkeypatch.setattr(cli, "PREDICTABLE", predictable)
+    code, out = _request(*submit, "--shots", "2048")
+    assert code == 0
+    assert "Mitigación de lectura: ninguna (cuentas en bruto)" in out
+    assert "≤ 4096 shots por circuito y ≤ 5 qubits en este experimento" in out
+    code, out = _request(*submit, "--shots", "1024")
+    assert code == 0
+    assert "Tiempo de QPU estimado: 10.60 s para 24576 ejecuciones" in out
+    code, out = _request(*submit, "--shots", "4096")
+    assert code == 4
+    assert "98304 ejecuciones (24 circuitos · 4096 shots) y supera el tope de 65536" in out
+    code, out = _request(*submit, "--shots", "1024", "--mitigation", "m3")
+    assert code == 4
+    assert "qft_qpe no admite mitigación de lectura (m3)" in out
+
+
 def _status() -> str:
     out = io.StringIO()
     assert main(["status"], environ={}, stdout=out) == 0
@@ -269,11 +303,11 @@ def test_status_shows_the_approved_stages() -> None:
     out = _status()
     assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity" in out
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos" not in out
+    assert "candidatos (solo predict): qft_qpe\n" in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): {candidate.key}\n" in _status()
+    assert f"candidatos (solo predict): qft_qpe, {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:

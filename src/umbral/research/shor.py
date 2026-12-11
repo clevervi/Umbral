@@ -48,6 +48,7 @@ from umbral.research.arithmetic import (
     mod_pow,
     multiplicative_order,
 )
+from umbral.research.phase_estimation import inverse_operations, qft_operations
 
 __all__ = [
     "CONSTRUCTION",
@@ -187,35 +188,6 @@ def _int_param(params: Params, key: str) -> int:
 
 # --- Bloques del circuito ------------------------------------------------------------------
 
-_SELF_INVERSE: Final = frozenset({"h", "x", "cx", "ccx", "cswap", "swap"})
-_PHASE_GATES: Final = frozenset({"p", "cp", "rz"})
-
-
-def _inverse(ops: Sequence[Operation]) -> list[Operation]:
-    """Inversa de una secuencia: orden inverso y cada puerta invertida."""
-    inverse: list[Operation] = []
-    for op in reversed(ops):
-        if op.gate in _PHASE_GATES:
-            inverse.append(Operation(op.gate, op.qubits, tuple(-p for p in op.params)))
-        elif op.gate in _SELF_INVERSE:
-            inverse.append(op)
-        else:  # pragma: no cover - los bloques de este módulo solo usan las puertas de arriba
-            raise ValueError(f"sin inversa definida para {op.gate}")
-    return inverse
-
-
-def _qft(register: Sequence[int]) -> list[Operation]:
-    """QFT sin intercambios finales. Si el qubit k del registro guarda el bit k (peso 2^k) de
-    un entero b, al terminar está en |0⟩ + e^(2πi·b/2^(k+1))|1⟩."""
-    ops: list[Operation] = []
-    for k in range(len(register) - 1, -1, -1):
-        ops.append(Operation("h", (register[k],)))
-        for j in range(k - 1, -1, -1):
-            ops.append(
-                Operation("cp", (register[j], register[k]), (2 * math.pi / 2 ** (k - j + 1),))
-            )
-    return ops
-
 
 def _angle(constant: int, k: int) -> float:
     """Fase que suma ``constant`` al qubit k de un registro en el espacio de Fourier, en
@@ -266,26 +238,26 @@ def _modular_add(
     Fourier si ambos controles valen 1 (requiere b < N y c < N); el ancilla vuelve a |0⟩."""
     msb = accumulator[-1]
     ops = _phase_add(constant, accumulator, controls)
-    ops += _inverse(_phase_add(modulus, accumulator))
-    ops += _inverse(_qft(accumulator))
+    ops += inverse_operations(_phase_add(modulus, accumulator))
+    ops += inverse_operations(qft_operations(accumulator))
     ops.append(Operation("cx", (msb, ancilla)))
-    ops += _qft(accumulator)
+    ops += qft_operations(accumulator)
     ops += _phase_add(modulus, accumulator, (ancilla,))
-    ops += _inverse(_phase_add(constant, accumulator, controls))
-    ops += _inverse(_qft(accumulator))
+    ops += inverse_operations(_phase_add(constant, accumulator, controls))
+    ops += inverse_operations(qft_operations(accumulator))
     ops += [Operation("x", (msb,)), Operation("cx", (msb, ancilla)), Operation("x", (msb,))]
-    ops += _qft(accumulator)
+    ops += qft_operations(accumulator)
     ops += _phase_add(constant, accumulator, controls)
     return ops
 
 
 def _multiply_add(multiplier: int, modulus: int, control: int, layout: Layout) -> list[Operation]:
     """CMULT(m)MOD(N): |c⟩|x⟩|b⟩ → |c⟩|x⟩|(b + c·m·x) mod N⟩."""
-    ops = _qft(layout.accumulator)
+    ops = qft_operations(layout.accumulator)
     for i, qubit in enumerate(layout.work):
         addend = (multiplier << i) % modulus
         ops += _modular_add(addend, modulus, layout.accumulator, layout.ancilla, (control, qubit))
-    ops += _inverse(_qft(layout.accumulator))
+    ops += inverse_operations(qft_operations(layout.accumulator))
     return ops
 
 
@@ -296,7 +268,9 @@ def _controlled_multiply(
     ops = _multiply_add(multiplier, modulus, control, layout)
     for i, qubit in enumerate(layout.work):
         ops.append(Operation("cswap", (control, qubit, layout.accumulator[i])))
-    ops += _inverse(_multiply_add(mod_inverse(multiplier, modulus), modulus, control, layout))
+    ops += inverse_operations(
+        _multiply_add(mod_inverse(multiplier, modulus), modulus, control, layout)
+    )
     return ops
 
 
@@ -349,7 +323,7 @@ def order_finding_circuit(instance: OrderFindingInstance) -> Circuit:
     for j, control in enumerate(layout.counting):
         multiplier = mod_pow(instance.base, 2**j, instance.modulus)
         ops += _controlled_multiply(multiplier, instance.modulus, control, layout)
-    ops += _inverse(_qft(tuple(reversed(layout.counting))))
+    ops += inverse_operations(qft_operations(tuple(reversed(layout.counting))))
     for op in ops:
         builder.gate(op.gate, *op.qubits, params=op.params)
     for j, qubit in enumerate(layout.counting):

@@ -183,13 +183,14 @@ def new_record(
 
     Raises:
         ValueError: mitigación o shots no admitidos.
-        PlanNotAllowedError: los shots superan el máximo del experimento o el job supera el tope
-            de ejecuciones o de tiempo (código 4), antes de guardar nada.
+        PlanNotAllowedError: los shots superan el máximo del experimento, este rechaza la
+            mitigación pedida o el job supera el tope de ejecuciones o de tiempo (código 4),
+            antes de guardar nada.
     """
     if mitigation not in MITIGATION_CHOICES:
         raise ValueError(f"mitigación {mitigation!r} no admitida; valores: {MITIGATION_CHOICES}")
     circuits = experiment.circuits()
-    limits = submission_limits(experiment, shots)
+    limits = submission_limits(experiment, shots, mitigation=mitigation)
     readout = (
         _readout_entry(max(c.num_qubits for c in circuits))
         if mitigation == MITIGATION_METHOD
@@ -567,7 +568,7 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     account = provider.verify_account()
     _apply_account(record, account, session.clock())
     save_record(record, path)
-    limits = submission_limits(experiment, shots)
+    limits = submission_limits(experiment, shots, mitigation=mitigation)
     check_estimate(account, limits, estimate_job(_pub_count(record), limits.shots))
 
     circuits = experiment.circuits()

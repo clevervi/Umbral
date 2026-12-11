@@ -16,6 +16,9 @@ Criterio del veredicto GHZ (documentado en METHODOLOGY §2 y en el informe):
 - ``inconclusive`` en otro caso (pocos disparos para decidir).
 
 Un ``pass`` no certifica entrelazamiento: solo mide poblaciones, no coherencias.
+
+Los circuitos de ``qft_qpe.v1`` (#89) se validan con la probabilidad de una estimación correcta
+de la fase, con el mismo intervalo de Wilson y el mismo umbral de 0.5.
 """
 
 from __future__ import annotations
@@ -23,24 +26,31 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Final
 
 from umbral.core.contracts import JSONValue, Verdict, VerdictStatus
 from umbral.research.ghz_parity import fidelity, fidelity_from_counts, parity
+from umbral.research.phase_estimation import correct_outcomes
 
 __all__ = [
     "GHZ_FIDELITY_CRITERION",
     "GHZ_THRESHOLD",
     "PARITY_CRITERION",
+    "PHASE_CRITERION",
+    "PHASE_FAMILIES_CRITERION",
     "Z_95",
     "HardwareValidation",
+    "PhaseCase",
     "ghz_fidelity_metrics",
     "hellinger_fidelity",
     "total_variation",
     "validate_ghz",
     "validate_ghz_fidelity",
     "validate_parity",
+    "validate_phase_estimate",
+    "validate_phase_families",
     "wilson_interval",
 ]
 
@@ -69,6 +79,30 @@ GHZ_FIDELITY_CRITERION: Final = (
     "genuino de n qubits) y falla si el superior ≤ 0.5. El experimento pasa si pasan todos, "
     "falla si alguno falla e inconclusive en otro caso."
 )
+
+
+PHASE_CRITERION: Final = (
+    "P(estimación correcta): fracción de disparos con |y/2^t - φ| < 1/2^t (distancia circular), "
+    "con intervalo de Wilson al 95 %: pass si el límite inferior > 0.5, fail si el superior "
+    "≤ 0.5, inconclusive en otro caso. Con φ exacta (k/2^t) solo cuenta y = k; si no, las dos "
+    "estimaciones más cercanas."
+)
+
+PHASE_FAMILIES_CRITERION: Final = (
+    "Por familia (QFT inversa de n qubits, QPE con t qubits de conteo): P(estimación correcta) "
+    "con los disparos de todos sus circuitos, intervalo de Wilson al 95 % y retención "
+    "P/P_ideal. El experimento pasa si pasan todos los circuitos, falla si alguno falla e "
+    "inconclusive en otro caso."
+)
+
+
+def _status(low: float, high: float) -> VerdictStatus:
+    """Veredicto de un intervalo frente al umbral de 0.5."""
+    if low > GHZ_THRESHOLD:
+        return "pass"
+    if high <= GHZ_THRESHOLD:
+        return "fail"
+    return "inconclusive"
 
 
 def _empirical(counts: Mapping[str, int]) -> dict[str, float]:
@@ -268,3 +302,105 @@ def ghz_fidelity_metrics(
             }
         )
     return metrics
+
+
+def _phase_hits(
+    counts: Mapping[str, int], reference: Mapping[str, float], phase: Fraction
+) -> tuple[int, int, float, int]:
+    """Disparos, aciertos, probabilidad ideal de acertar y número de estimaciones correctas."""
+    _check_widths(counts, reference)
+    shots = sum(counts.values())
+    if shots <= 0:
+        raise ValueError("cuentas vacías: no hay disparos que validar")
+    correct = correct_outcomes(len(next(iter(reference))), phase)
+    hits = sum(v for k, v in counts.items() if k in correct)
+    ideal = math.fsum(p for k, p in reference.items() if k in correct)
+    return shots, hits, ideal, len(correct)
+
+
+def validate_phase_estimate(
+    counts: Mapping[str, int], reference: Mapping[str, float], *, phase: Fraction
+) -> HardwareValidation:
+    """Valida un circuito de ``qft_qpe.v1`` que estima la fase ``phase`` con t bits (t = ancho
+    de las claves): fracción de disparos con una estimación correcta frente a 0.5."""
+    shots, hits, ideal, size = _phase_hits(counts, reference, phase)
+    t = len(next(iter(reference)))
+    low, high = wilson_interval(hits, shots)
+    tvd = total_variation(counts, reference)
+    mode = min(counts, key=lambda k: (-counts[k], k))
+    metrics = {
+        "shots": float(shots),
+        "p_correct": hits / shots,
+        "p_correct_ci95_low": low,
+        "p_correct_ci95_high": high,
+        "p_correct_ideal": ideal,
+        "retention": hits / shots / ideal,
+        "uniform_baseline": size / 2**t,
+        "mode": float(int(mode, 2)),
+        "tvd": tvd,
+        "hellinger_fidelity": hellinger_fidelity(counts, reference),
+    }
+    summary = (
+        f"P(estimación correcta) = {hits / shots:.3f}, IC95 [{low:.3f}, {high:.3f}], "
+        f"ideal {ideal:.3f}"
+    )
+    status = _status(low, high)
+    detail = {"pass": f"{summary} > 0.5", "fail": f"{summary} ≤ 0.5"}.get(
+        status, f"{summary} contiene 0.5"
+    )
+    return HardwareValidation(PHASE_CRITERION, metrics, Verdict(status, detail, tvd))
+
+
+type PhaseCase = tuple[Mapping[str, int], Mapping[str, float], Fraction]
+"""Cuentas, referencia y fase de un circuito de ``qft_qpe.v1``."""
+
+
+def validate_phase_families(
+    families: Sequence[tuple[str, Sequence[PhaseCase]]],
+) -> HardwareValidation:
+    """Veredicto de ``qft_qpe.v1``: P(estimación correcta) y retención por familia, en orden, y
+    veredicto combinado de todos los circuitos.
+
+    Raises:
+        ValueError: no hay familias, alguna está vacía o repetida, o sus cuentas no encajan.
+    """
+    if not families:
+        raise ValueError("qft_qpe necesita al menos una familia de circuitos")
+    metrics: dict[str, float] = {}
+    statuses: list[VerdictStatus] = []
+    parts: list[str] = []
+    worst = 0.0
+    for label, cases in families:
+        if not cases:
+            raise ValueError(f"familia {label} sin circuitos")
+        if label + "_p_correct" in metrics:
+            raise ValueError(f"familia {label} repetida")
+        shots = hits = 0
+        ideal = 0.0
+        for counts, reference, phase in cases:
+            validation = validate_phase_estimate(counts, reference, phase=phase)
+            statuses.append(validation.verdict.status)
+            worst = max(worst, validation.verdict.max_error or 0.0)
+            case_shots, case_hits, case_ideal, _ = _phase_hits(counts, reference, phase)
+            shots += case_shots
+            hits += case_hits
+            ideal += case_ideal * case_shots
+        low, high = wilson_interval(hits, shots)
+        ideal /= shots
+        metrics.update(
+            {
+                label + "_p_correct": hits / shots,
+                label + "_p_correct_ci95_low": low,
+                label + "_p_correct_ci95_high": high,
+                label + "_p_correct_ideal": ideal,
+                label + "_retention": hits / shots / ideal,
+                label + "_circuits": float(len(cases)),
+            }
+        )
+        parts.append(f"{label}: P = {hits / shots:.3f} (ideal {ideal:.3f})")
+    status: VerdictStatus = (
+        "fail" if "fail" in statuses else "inconclusive" if "inconclusive" in statuses else "pass"
+    )
+    return HardwareValidation(
+        PHASE_FAMILIES_CRITERION, metrics, Verdict(status, "; ".join(parts), worst)
+    )

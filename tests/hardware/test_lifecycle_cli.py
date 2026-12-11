@@ -29,10 +29,11 @@ from umbral.core.hardware import (
 )
 from umbral.core.hardware_record import HardwareRunValidationError, dumps_hardware_run
 from umbral.engines.ir import CircuitBuilder
-from umbral.hardware import lifecycle
+from umbral.hardware import experiments, lifecycle
 from umbral.hardware.cli import CONFIRMATION, main
 from umbral.hardware.cost import estimate_job
 from umbral.hardware.experiments import (
+    CANDIDATES,
     EXPERIMENTS,
     PREDICTABLE,
     BatchCircuit,
@@ -1264,3 +1265,93 @@ def test_umbral_entry_point_dispatches_qpu(
     monkeypatch.delenv("IBM_QUANTUM_INSTANCE", raising=False)
     assert umbral_main(["qpu", "status"]) == 0
     assert "not_configured" in capsys.readouterr().out
+
+
+# --- qft_qpe (#89): 24 circuitos, sin mitigación ------------------------------------------------
+
+
+@pytest.fixture
+def approved_qft_qpe(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
+    """``qft_qpe`` como quedará al aprobarlo con su predicción (hoy es candidato)."""
+    experiment = dataclasses.replace(CANDIDATES["qft_qpe"], candidate=False)
+    approved = {**EXPERIMENTS, "qft_qpe": experiment}
+    monkeypatch.setattr(lifecycle, "EXPERIMENTS", approved)
+    monkeypatch.setattr(experiments, "EXPERIMENTS", approved)
+    return experiment
+
+
+def test_the_qft_qpe_candidate_cannot_be_submitted(
+    factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
+) -> None:
+    with pytest.raises(PlanNotAllowedError, match="qft_qpe es candidato") as info:
+        submit(_session(factory, ibm_env), CANDIDATES["qft_qpe"], shots=1024, out_dir=tmp_path)
+    assert info.value.exit_code == 4
+    assert fake_sdk.service_calls == []
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_qft_qpe_runs_end_to_end_with_raw_counts(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    approved_qft_qpe: HardwareExperiment,
+) -> None:
+    fake_sdk.counts_fn = _noisy_counts(_READOUT)
+    session = _session(factory, ibm_env)
+    experiment = approved_qft_qpe
+    submitted, path = submit(session, experiment, shots=2048, out_dir=tmp_path, **_FREE)
+    (sampler,) = fake_sdk.samplers
+    assert len(sampler.runs[0]["pubs"]) == 24  # sin circuitos de calibración
+    assert submitted["readout_mitigation"] is None
+    assert submitted["cost_estimate"] == estimate_job(24, 2048).to_dict()
+    assert submitted["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert parse_tags(submitted["job"]["tags"])["exp"] == "qft_qpe"
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    assert load_record(path) == record
+    assert record["status"] == "done"
+    assert record["experiment_id"] == "qft_qpe.v1"
+    assert record["params"] == dict(experiment.params)
+    qpe = next(c for c in record["circuits"] if c["name"] == "qpe_t4_phi1_3")
+    assert (qpe["num_qubits"], qpe["num_clbits"]) == (5, 4)
+    assert qpe["layout"] == [10, 11, 12, 13, 14]
+    assert set(qpe["validation"]["metrics"]) >= {"p_correct", "p_correct_ideal", "retention"}
+    qft = next(c for c in record["circuits"] if c["name"] == "qft_n2_x3")
+    assert qft["layout"] == [10, 11]
+    # Con hasta un 25 % de error de lectura en el qubit 12, todo sigue por encima de 0.5.
+    assert {c["validation"]["verdict"]["status"] for c in record["circuits"]} == {"pass"}
+    analysis = record["analysis"]
+    assert analysis["verdict"]["status"] == "pass"
+    for family in ("qft_n2", "qft_n3", "qft_n4", "qpe_t2", "qpe_t3", "qpe_t4"):
+        assert 0.5 < analysis["metrics"][f"{family}_retention"] < 1.0
+    # El qubit 12 (bit 2) solo lo leen las familias de 3 o más bits: retienen menos.
+    assert analysis["metrics"]["qft_n2_retention"] > analysis["metrics"]["qft_n3_retention"]
+    assert record["evidence"]["class"] == "hardware_measured"
+    report = render_report(record)
+    assert "## Veredicto del experimento" in report
+    assert "qft_n2: P = " in report
+    assert "`qpe_t4_phi1_3`" in report
+    assert "Veredicto del experimento: " in render_summary(record)
+    path.unlink()  # se perdió el artefacto: se rehace con el ID del job
+    recovered, _ = recover(
+        _session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=600
+    )
+    assert recovered["analysis"] == analysis
+    assert [c["layout"] for c in recovered["circuits"]] == [c["layout"] for c in record["circuits"]]
+
+
+def test_qft_qpe_rejects_m3_before_any_network(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    tmp_path: Path,
+    approved_qft_qpe: HardwareExperiment,
+) -> None:
+    session = _session(factory, ibm_env)
+    with pytest.raises(PlanNotAllowedError, match="qft_qpe no admite mitigación") as info:
+        submit(session, approved_qft_qpe, shots=1024, out_dir=tmp_path, **_M3)
+    assert info.value.exit_code == 4
+    assert fake_sdk.service_calls == []
+    assert list(tmp_path.iterdir()) == []
+    with pytest.raises(PlanNotAllowedError, match="no admite mitigación de lectura"):
+        new_record(approved_qft_qpe, shots=1024, session=session, mitigation="m3")
