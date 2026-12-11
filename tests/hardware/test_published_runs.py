@@ -10,6 +10,7 @@ registro. Los v1 se comprueban a través de su conversión a v2, que no inventa 
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +76,23 @@ def test_measured_evidence_is_fully_backed(path: Path) -> None:
     assert record["provider"]["pricing_type"] == "free"
 
 
+def _assert_same_validation(recomputed: Mapping[str, Any], stored: Mapping[str, Any]) -> None:
+    """Mismo criterio, estado y detalle; cifras iguales a 1e-12. La referencia ideal sale de
+    NumPy y sus últimos bits cambian con la CPU (``max_error`` difirió en 1e-16 entre el runner
+    que predijo y el de CI), así que las cifras no se comparan bit a bit."""
+    assert recomputed["criterion"] == stored["criterion"]
+    assert recomputed["verdict"]["status"] == stored["verdict"]["status"]
+    assert recomputed["verdict"]["detail"] == stored["verdict"]["detail"]
+    expected_error = stored["verdict"]["max_error"]
+    if expected_error is None:
+        assert recomputed["verdict"]["max_error"] is None
+    else:
+        assert math.isclose(recomputed["verdict"]["max_error"], expected_error, rel_tol=1e-12)
+    assert set(recomputed["metrics"]) == set(stored["metrics"])
+    for name, value in recomputed["metrics"].items():
+        assert math.isclose(value, stored["metrics"][name], rel_tol=1e-12, abs_tol=1e-15)
+
+
 @pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)
 def test_reference_and_validation_recompute_from_counts(path: Path) -> None:
     record = _load(path)
@@ -88,14 +106,11 @@ def test_reference_and_validation_recompute_from_counts(path: Path) -> None:
         assert all(math.isclose(stored[k], reference[k], abs_tol=1e-12) for k in reference)
 
         recomputed = item.validator(entry["result"]["counts"], reference)
-        stored_validation = entry["validation"]
-        assert recomputed.to_dict()["verdict"] == stored_validation["verdict"]
-        assert recomputed.criterion == stored_validation["criterion"]
-        assert set(recomputed.metrics) == set(stored_validation["metrics"])
-        for name, value in recomputed.metrics.items():
-            assert math.isclose(value, stored_validation["metrics"][name], rel_tol=1e-12)
+        _assert_same_validation(recomputed.to_dict(), entry["validation"])
     analysis = experiment.analyze([entry["result"]["counts"] for entry in record["circuits"]])
-    assert (None if analysis is None else analysis.to_dict()) == record["analysis"]
+    assert (analysis is None) == (record["analysis"] is None)
+    if analysis is not None:
+        _assert_same_validation(analysis.to_dict(), record["analysis"])
 
 
 @pytest.mark.parametrize("path", RECORDS, ids=lambda p: p.stem)
