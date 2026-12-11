@@ -1,6 +1,6 @@
 # Predicciones con ruido
 
-Issue: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), M10. Estado: **2 predicciones publicadas** (2026-12-10). La de `ghz8` aprueba la etapa de 8 qubits.
+Issue: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), M10. Estado: **2 predicciones publicadas** (2026-12-10). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU.
 
 Una predicción con ruido (`umbral qpu predict`, `action = predict` en [`qpu.yml`](../../.github/workflows/qpu.yml)) pasa la misma barrera económica que un envío, compila el experimento como lo haría `submit`, lee la calibración que el backend publica en ese momento y simula el circuito transpilado con Qiskit Aer (matriz densidad). No envía ningún job ni gasta cuota. Todo lo que produce es clase `simulated` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): sirve para decidir si un experimento dará señal antes de gastar cuota, nunca como resultado de hardware. Cómo lanzarla: [activación de QPU](../operations/qpu-activation.md#predecir-con-ruido-antes-de-enviar).
 
@@ -37,9 +37,22 @@ Lectura (`estimated`):
 
 `ghz8` en los qubits 0 a 7 de `ibm_marrakesh` se compila con profundidad 32 y 7 `cz` en cadena. La predicción da P(ideal) = 0,874 [0,863, 0,884] con 4096 shots: `pass`, muy por encima del umbral de 0,5. El error más frecuente predicho vuelve a ser el del qubit 4 (`11110111`, 2,9 %).
 
-Con el contraste anterior, una corrección pesimista (`estimated`) multiplica el error predicho por 1,61, el peor cociente visto. Da P(ideal) ≈ 1 − 1,61 × 0,126 ≈ 0,80. Para no pasar el umbral, el error real tendría que ser unas 4 veces el predicho. Por eso este PR añade 8 a `QUBIT_STAGES` y pasa `ghz8` de candidato a la lista de experimentos que se pueden enviar.
+Con el contraste anterior, una corrección pesimista (`estimated`) multiplica el error predicho por 1,61, el peor cociente visto. Da P(ideal) ≈ 1 − 1,61 × 0,126 ≈ 0,80. Para no pasar el umbral, el error real tendría que ser unas 4 veces el predicho. Por eso el [PR 116](https://github.com/clevervi/Umbral/pull/116) añadió 8 a `QUBIT_STAGES` y pasó `ghz8` de candidato a la lista de experimentos que se pueden enviar.
 
 Coste estimado del envío (fórmula de IBM, `estimated`): 3,43 s con 4096 shots y sin mitigación. Con `mitigation = m3`, las 8 lecturas añaden 16 circuitos de calibración: con 4096 shots el job sumaría 69 632 ejecuciones y `check-request` lo rechaza por superar el tope de 65 536; con 2048 shots se estima en 14,19 s. La predicción vale para `ibm_marrakesh` y la calibración que tenía al predecir; un envío con otro backend o tras otra calibración no está cubierto por ella.
+
+### Resultado en la QPU
+
+La [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) (run [48696620916](https://github.com/clevervi/Umbral/actions/runs/48696620916)) envió `ghz8` a `ibm_marrakesh` con 2048 shots y M3. El QASM transpilado es el mismo que el de la predicción. IBM había publicado otra calibración a las 01:53 del 2026-12-11, con los mismos T1, T2 y errores de dos qubits, y otros errores de lectura.
+
+| | P(ideal) | Clase |
+|---|---|---|
+| Predicción (4096 shots) | 0,874 [0,863, 0,884] | `simulated` |
+| Corrección pesimista con la que se aprobó la etapa | ≈ 0,80 | `estimated` |
+| Medida en bruto (2048 shots) | 0,843 [0,827, 0,858], **pass** | `hardware_measured` |
+| Mitigada con M3 | 0,943 | `hardware_mitigated` |
+
+El error medido es 1,24 veces el predicho, dentro del margen que dio el contraste con la ejecución 4. El modelo vuelve a ser optimista, y la corrección pesimista fue conservadora.
 
 ## Limitaciones
 
