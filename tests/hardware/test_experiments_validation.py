@@ -90,7 +90,7 @@ def test_parameters_schema_matches_limits() -> None:
 
 
 def test_closed_list() -> None:
-    assert tuple(EXPERIMENTS) == ("bell", "ghz3", "ghz5", "ghz_sizes")
+    assert tuple(EXPERIMENTS) == ("bell", "ghz3", "ghz5", "ghz_sizes", "ghz8")
     for key, experiment in EXPERIMENTS.items():
         assert experiment.key == key
         assert experiment.experiment_id == "ghz.v1"
@@ -98,13 +98,13 @@ def test_closed_list() -> None:
         circuits = experiment.circuits()
         assert len(circuits) == len(experiment.batch)
         for circuit, reference in zip(circuits, experiment.references(), strict=True):
-            assert circuit.num_qubits <= MAX_QUBITS
+            assert circuit.num_qubits <= experiment.max_qubits
             assert circuit.num_clbits == circuit.num_qubits
             assert math.isclose(sum(reference.values()), 1.0)
 
 
 def test_single_circuit_experiments_keep_their_circuit() -> None:
-    for key, n in (("bell", 2), ("ghz3", 3), ("ghz5", 5)):
+    for key, n in (("bell", 2), ("ghz3", 3), ("ghz5", 5), ("ghz8", 8)):
         (circuit,) = EXPERIMENTS[key].circuits()
         assert circuit == ghz_circuit(n)
         assert dict(EXPERIMENTS[key].params) == {"n": n}

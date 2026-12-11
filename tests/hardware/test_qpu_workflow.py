@@ -16,7 +16,7 @@ import pytest
 from umbral.core.hardware import ExecutionLimits
 from umbral.hardware import cli
 from umbral.hardware.cli import ACTIONS, CONFIRMATION, main
-from umbral.hardware.experiments import CANDIDATES, EXPERIMENTS, PREDICTABLE
+from umbral.hardware.experiments import EXPERIMENTS, PREDICTABLE, HardwareExperiment
 from umbral.hardware.limits import ALLOWED_SHOTS, SHOT_CHOICES, execution_limits
 from umbral.hardware.readout import MITIGATION_CHOICES
 
@@ -174,19 +174,65 @@ def test_check_request_predict_never_submits() -> None:
         assert "no envía ningún job ni gasta cuota" in out
         assert "Tiempo de QPU estimado" not in out
     code, out = _request("--action", "predict", "--experiment", "ghz8", "--shots", "1024")
-    assert "candidato de la etapa de 8 qubits, aún no aprobada" in out
+    assert "etapa aprobada de 8 qubits" in out
     assert "≤ 12 qubits activos por circuito" in out
     code, out = _request("--action", "predict", *BASE)
     assert "etapa aprobada de 5 qubits" in out
 
 
-@pytest.mark.parametrize("key", sorted(CANDIDATES))
-def test_check_request_rejects_a_submit_of_a_candidate(key: str) -> None:
+def test_check_request_predict_of_a_candidate(candidate: HardwareExperiment) -> None:
+    code, out = _request("--action", "predict", "--experiment", candidate.key, "--shots", "1024")
+    assert code == 0
+    assert "candidato de la etapa de 9 qubits, aún no aprobada" in out
+
+
+def test_check_request_rejects_a_submit_of_a_candidate(candidate: HardwareExperiment) -> None:
     code, out = _request(
-        "--action", "submit", "--experiment", key, "--shots", "1024", "--confirm", CONFIRMATION
-    )
+        "--action", "submit", "--experiment", candidate.key, "--shots", "1024",
+        "--confirm", CONFIRMATION,
+    )  # fmt: skip
     assert code == 4
-    assert "no es una etapa aprobada (5); hasta aprobarla, el experimento solo admite" in out
+    assert "9 qubits no es una etapa aprobada (5, 8); hasta aprobarla, el experimento" in out
+
+
+def test_check_request_submits_ghz8_in_its_stage() -> None:
+    code, out = _request(
+        "--action", "submit", "--experiment", "ghz8", "--shots", "4096", "--confirm", CONFIRMATION
+    )
+    assert code == 0
+    assert "Tiempo de QPU estimado: 3.43 s para 4096 ejecuciones" in out
+    assert "≤ 4096 shots por circuito y ≤ 8 qubits en este experimento" in out
+    # M3 sobre 8 qubits añade 16 circuitos de calibración: 17 · 4096 supera el tope por job.
+    code, out = _request(
+        "--action", "submit", "--experiment", "ghz8", "--shots", "4096",
+        "--mitigation", "m3", "--confirm", CONFIRMATION,
+    )  # fmt: skip
+    assert code == 4
+    assert "69632 ejecuciones (17 circuitos · 4096 shots) y supera el tope de 65536" in out
+    code, out = _request(
+        "--action", "submit", "--experiment", "ghz8", "--shots", "2048",
+        "--mitigation", "m3", "--confirm", CONFIRMATION,
+    )  # fmt: skip
+    assert code == 0
+    assert "M3, 16 circuitos de calibración en el mismo job" in out
+    assert "Tiempo de QPU estimado: 14.19 s para 34816 ejecuciones" in out
+
+
+def _status() -> str:
+    out = io.StringIO()
+    assert main(["status"], environ={}, stdout=out) == 0
+    return out.getvalue()
+
+
+def test_status_shows_the_approved_stages() -> None:
+    out = _status()
+    assert "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8" in out
+    assert "etapas de qubits aprobadas (5, 8)" in out
+    assert "candidatos" not in out
+
+
+def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
+    assert f"candidatos (solo predict): {candidate.key}" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:
