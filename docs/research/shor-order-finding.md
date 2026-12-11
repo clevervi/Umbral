@@ -56,7 +56,7 @@ Los casos están en [`experiments/shor_order.toml`](../../experiments/shor_order
 
 ## Lo que supone para la QPU (`estimated`)
 
-El caso más pequeño, N = 15 con t = 3, tiene 2661 puertas `cp` y `cx` y profundidad 2218 en la IR. Al compilarlo para un Heron r2, cada `cp` necesita al menos dos `cz`, así que son más de 4700 puertas de dos qubits. Con el error de `cz` de unos 0,25 % que publica IBM para los qubits usados en las [ejecuciones](hardware-runs.md), la probabilidad de no sufrir ningún error de dos qubits sería del orden de 10⁻⁵. Las ejecuciones publicadas llegan a profundidad 34 con 7 `cz`. Por eso [#89](https://github.com/clevervi/Umbral/issues/89) mide en QPU la QFT y la estimación de fase de pocos qubits, no este circuito completo.
+El caso más pequeño, N = 15 con t = 3, tiene 2661 puertas `cp` y `cx` y profundidad 2218 en la IR. Al compilarlo para un Heron r2, cada `cp` necesita al menos dos `cz`, así que son más de 4700 puertas de dos qubits. Con el error de `cz` de unos 0,25 % que publica IBM para los qubits usados en las [ejecuciones](hardware-runs.md), la probabilidad de no sufrir ningún error de dos qubits sería del orden de 10⁻⁵. Las ejecuciones publicadas llegan a profundidad 34 con 7 `cz`. Por eso [#89](https://github.com/clevervi/Umbral/issues/89) mide en QPU la QFT y la estimación de fase de pocos qubits ([QFT inversa y QPE](qft-phase-estimation.md)), no este circuito completo.
 
 ## Limitaciones
 

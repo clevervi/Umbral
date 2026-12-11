@@ -13,18 +13,21 @@ Cada experimento declara su tope de qubits (#102). :data:`EXPERIMENTS` solo admi
 etapas aprobadas (:data:`umbral.hardware.limits.QUBIT_STAGES`); :data:`CANDIDATES` son
 experimentos que aún no se pueden enviar, porque su etapa no está aprobada o porque se marcan
 como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
-hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada. Hoy no hay
-ninguno: ``ghz_parity`` (#104) se aprobó con la predicción del run 48702537154.
+hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
+(#104) con la del run 48702537154. Hoy lo es ``qft_qpe`` (#89).
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
-usa siempre las cuentas en bruto.
+usa siempre las cuentas en bruto. Un experimento puede rechazarla (``readout_mitigation=False``):
+``qft_qpe`` (#89) mide la degradación sin mitigar, como pide su issue.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
+from functools import partial
 from types import MappingProxyType
 from typing import Final
 
@@ -43,15 +46,20 @@ from umbral.hardware.limits import (
 )
 from umbral.hardware.validation import (
     HardwareValidation,
+    PhaseCase,
     ghz_fidelity_metrics,
     validate_ghz,
     validate_ghz_fidelity,
     validate_parity,
+    validate_phase_estimate,
+    validate_phase_families,
 )
 from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
 from umbral.research.entanglement import ghz_circuit
 from umbral.research.ghz_parity import EXPERIMENT_ID as GHZ_PARITY_ID
 from umbral.research.ghz_parity import parity_circuit, phase_count
+from umbral.research.phase_estimation import EXPERIMENT_ID as QFT_QPE_ID
+from umbral.research.phase_estimation import format_phase, qft_circuit, qpe_circuit
 
 __all__ = [
     "CANDIDATES",
@@ -114,6 +122,7 @@ class HardwareExperiment:
     ``max_qubits`` es el tope de qubits del experimento (#102): ningún circuito del lote puede
     superarlo, y solo se envía a la QPU si es una etapa aprobada. ``candidate`` impide enviarlo
     aunque lo sea, hasta que un PR publique su predicción y lo apruebe (#104).
+    ``readout_mitigation`` en falso rechaza la mitigación de lectura al enviarlo (#89).
     """
 
     key: str
@@ -125,6 +134,7 @@ class HardwareExperiment:
     max_qubits: int = MAX_QUBITS
     mitigated_analyzer: MitigatedAnalyzer | None = None
     candidate: bool = False
+    readout_mitigation: bool = True
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
@@ -205,19 +215,28 @@ class HardwareExperiment:
         return self.mitigated_analyzer(quasi, self.references())
 
 
-def submission_limits(experiment: HardwareExperiment, shots: int) -> ExecutionLimits:
-    """Límites para enviar ``experiment`` a la QPU con ``shots`` por circuito.
+def submission_limits(
+    experiment: HardwareExperiment, shots: int, *, mitigation: str = "none"
+) -> ExecutionLimits:
+    """Límites para enviar ``experiment`` a la QPU con ``shots`` por circuito y la mitigación
+    de lectura ``mitigation``.
 
     Raises:
         ValueError: ``shots`` no admitidos.
-        PlanNotAllowedError: el experimento es candidato, su tope de qubits no es una etapa
-            aprobada o los shots superan su máximo (código de salida 4).
+        PlanNotAllowedError: el experimento es candidato, rechaza la mitigación pedida, su tope
+            de qubits no es una etapa aprobada o los shots superan su máximo (código de salida 4).
     """
     if experiment.candidate:
         raise PlanNotAllowedError(
             "umbral",
             f"{experiment.key} es candidato: solo admite 'predict' hasta que un PR publique su "
             "predicción y lo apruebe",
+        )
+    if mitigation != "none" and not experiment.readout_mitigation:
+        raise PlanNotAllowedError(
+            "umbral",
+            f"{experiment.key} no admite mitigación de lectura ({mitigation}): mide la "
+            "degradación con las cuentas en bruto",
         )
     return execution_limits(shots, max_shots=experiment.max_shots, max_qubits=experiment.max_qubits)
 
@@ -295,6 +314,75 @@ def _ghz_parity(key: str, sizes: Sequence[int], description: str) -> HardwareExp
     )
 
 
+type PhaseFamily = tuple[str, tuple[tuple[Callable[[], Circuit], Fraction], ...]]
+"""Familia de ``qft_qpe``: etiqueta y, por circuito, su constructor y la fase que estima."""
+
+
+def _phase_families(
+    qft_inputs: Mapping[int, Sequence[int]], qpe_phases: Mapping[int, Sequence[Fraction]]
+) -> tuple[PhaseFamily, ...]:
+    """QFT inversa por número de qubits n (entradas x, fase x/2^n) y QPE por qubits de conteo
+    t (fases φ), en ese orden."""
+    families: list[PhaseFamily] = [
+        (
+            f"qft_n{n}",
+            tuple((partial(qft_circuit, n, x), Fraction(x, 2**n)) for x in inputs),
+        )
+        for n, inputs in qft_inputs.items()
+    ]
+    families += [
+        (f"qpe_t{t}", tuple((partial(qpe_circuit, t, phase), phase) for phase in phases))
+        for t, phases in qpe_phases.items()
+    ]
+    return tuple(families)
+
+
+def _qft_qpe(
+    key: str,
+    qft_inputs: Mapping[int, Sequence[int]],
+    qpe_phases: Mapping[int, Sequence[Fraction]],
+    description: str,
+) -> HardwareExperiment:
+    families = _phase_families(qft_inputs, qpe_phases)
+    sizes = [len(cases) for _, cases in families]
+    phases = [phase for _, cases in families for _, phase in cases]
+    batch = tuple(
+        BatchCircuit(build=build, validator=partial(validate_phase_estimate, phase=phase))
+        for _, cases in families
+        for build, phase in cases
+    )
+
+    def analyzer(
+        counts: Sequence[Mapping[str, int]], references: Sequence[Mapping[str, float]]
+    ) -> HardwareValidation:
+        if len(counts) != len(phases):
+            raise ValueError(f"{len(counts)} resultados para un lote de {len(phases)} circuitos")
+        cases: list[PhaseCase] = list(zip(counts, references, phases, strict=True))
+        groups: list[tuple[str, Sequence[PhaseCase]]] = []
+        start = 0
+        for (label, _), size in zip(families, sizes, strict=True):
+            groups.append((label, cases[start : start + size]))
+            start += size
+        return validate_phase_families(groups)
+
+    return HardwareExperiment(
+        key=key,
+        experiment_id=QFT_QPE_ID,
+        params={
+            "qft_qubits": list(qft_inputs),
+            "qft_inputs": [list(inputs) for inputs in qft_inputs.values()],
+            "qpe_counting_qubits": list(qpe_phases),
+            "qpe_phases": [[format_phase(p) for p in values] for values in qpe_phases.values()],
+        },
+        description=description,
+        batch=batch,
+        analyzer=analyzer,
+        max_qubits=MAX_QUBITS,
+        candidate=True,
+        readout_mitigation=False,
+    )
+
+
 def _registry(
     *, approved: bool, **experiments: HardwareExperiment
 ) -> Mapping[str, HardwareExperiment]:
@@ -306,6 +394,24 @@ def _registry(
 
 _GHZ_SIZES: Final = (2, 3, 5)
 _PARITY_SIZES: Final = (2, 3, 5, 8)
+_QFT_INPUTS: Final[Mapping[int, tuple[int, ...]]] = MappingProxyType(
+    {2: (0, 1, 2, 3), 3: (0, 2, 5, 7), 4: (0, 5, 10, 15)}
+)
+"""Entradas x de la QFT inversa por número de qubits: con n = 2 todas; con n = 3 y 4, 0…0,
+1…1 y las dos alternas (pares complementarios, que equilibran la asimetría de la lectura)."""
+_QPE_PHASES: Final[Mapping[int, tuple[Fraction, ...]]] = MappingProxyType(
+    {
+        t: (
+            Fraction(2 ** (t - 1) - 1, 2**t),
+            Fraction(2 ** (t - 1) + 1, 2**t),
+            Fraction(1, 3),
+            Fraction(2, 3),
+        )
+        for t in (2, 3, 4)
+    }
+)
+"""Fases de la QPE por qubits de conteo t: dos exactas, 1/2 ± 1/2^t (numerador impar, así
+ninguna puerta controlada es la identidad), y dos que no lo son, 1/3 y 2/3."""
 
 EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
     approved=True,
@@ -331,8 +437,18 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
-"""Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104). Hoy vacía."""
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=False,
+    qft_qpe=_qft_qpe(
+        "qft_qpe",
+        _QFT_INPUTS,
+        _QPE_PHASES,
+        "QFT inversa de 2, 3 y 4 qubits y estimación de fase con 2, 3 y 4 qubits de conteo en "
+        "un solo job (24 circuitos, sin mitigación)",
+    ),
+)
+"""Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104). Hoy
+``qft_qpe`` (#89), hasta que un PR publique su predicción y lo apruebe."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}

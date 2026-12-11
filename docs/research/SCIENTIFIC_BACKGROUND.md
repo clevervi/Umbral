@@ -41,7 +41,7 @@ Progresión prevista, cada paso con datos sintéticos verificables por un algori
 |---|---|---|---|
 | 1. Entrelazamiento (Bell, GHZ 3–5) | Distancia a la distribución ideal, P(estados ideales) con IC de Wilson | `hardware_measured` vs `simulated` | [#87](https://github.com/clevervi/Umbral/issues/87), [#88](https://github.com/clevervi/Umbral/issues/88) |
 | 2. Aritmética modular y campos finitos | Oráculos clásicos exactos (sin QPU) en [`umbral.research.arithmetic`](../../src/umbral/research/arithmetic.py): verifican los resultados de los pasos 3 a 5 | — | [#38](https://github.com/clevervi/Umbral/issues/38) |
-| 3. QFT y QPE de 2–4 qubits | Degradación frente al ideal según profundidad | `hardware_measured` | [#39](https://github.com/clevervi/Umbral/issues/39), [#89](https://github.com/clevervi/Umbral/issues/89) |
+| 3. QFT y QPE de 2–4 qubits | Degradación frente al ideal según profundidad | `hardware_measured` | [#39](https://github.com/clevervi/Umbral/issues/39), [#89](https://github.com/clevervi/Umbral/issues/89), [QFT y QPE](qft-phase-estimation.md) |
 | 4. Logaritmo discreto sintético en (ℤ/pℤ)* | Probabilidad de recuperar x frente a la teórica | `simulated`, `hardware_measured` si cabe | [#90](https://github.com/clevervi/Umbral/issues/90) |
 | 5. ECDLP en curvas de juguete | Circuitos mínimos; probablemente ruido: se mide cuánto | `simulated`, `hardware_measured` | [#41](https://github.com/clevervi/Umbral/issues/41), [#91](https://github.com/clevervi/Umbral/issues/91) |
 | 6. Comparación con estimaciones de secp256k1 (§2) | Brecha por dimensión (qubits lógicos y físicos, Toffoli, profundidad, tiempo) | `estimated` frente a `published` | [#47](https://github.com/clevervi/Umbral/issues/47), [#92](https://github.com/clevervi/Umbral/issues/92) |
