@@ -1,0 +1,79 @@
+# Casos del experimento discrete_log.v1: logaritmo discreto sintético en (Z/pZ)* con el
+# algoritmo de Shor y exponenciación genérica (#90, umbral.research.dlp). Los lee
+# tests/correctness/test_dlp.py, que ejecuta cada caso en cada motor de `engines` que esté
+# instalado: compara la distribución exacta con la teórica y la tasa de recuperación de x con
+# `shots` disparos con la región de aceptación al 99 %.
+#
+# h = g^x mod p, con x en [1, r) derivado de `seed` (BLAKE2b, umbral.core.seeding). El circuito
+# solo recibe p, g y h. El motor de referencia (NumPy) corre los casos de hasta 14 qubits en el
+# CI de cada PR; los demás necesitan Aer o qsim y corren en el workflow manual conformance.yml.
+# Qubits: 2·exponent_qubits + 2·bits(p) + 2.
+
+[experiment]
+id = "discrete_log.v1"
+module = "umbral.research.dlp"
+construction = "generic"
+confidence = 0.99
+
+# El grupo más pequeño: r = 2 = Q (x = 1).
+[[case]]
+p = 3
+g = 2
+seed = 90
+exponent_qubits = 1
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# r = 4 = Q: picos exactos en d ≡ x·c (mod r), x = 3.
+[[case]]
+p = 5
+g = 2
+seed = 4
+exponent_qubits = 2
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# r = 6 no divide a Q = 8: picos aproximados, x = 4.
+[[case]]
+p = 7
+g = 3
+seed = 1
+exponent_qubits = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# g = 3 genera un subgrupo de orden 5 de (Z/11Z)*, x = 4.
+[[case]]
+p = 11
+g = 3
+seed = 2
+exponent_qubits = 3
+shots = 4096
+engines = ["aer", "qsim"]
+
+# r = 10, x = 6.
+[[case]]
+p = 11
+g = 2
+seed = 7
+exponent_qubits = 4
+shots = 4096
+engines = ["aer", "qsim"]
+
+# r = 12, x = 4.
+[[case]]
+p = 13
+g = 2
+seed = 2
+exponent_qubits = 4
+shots = 4096
+engines = ["aer", "qsim"]
+
+# r = 16 = Q, x = 7.
+[[case]]
+p = 17
+g = 3
+seed = 5
+exponent_qubits = 4
+shots = 4096
+engines = ["aer", "qsim"]

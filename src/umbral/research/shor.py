@@ -63,6 +63,7 @@ __all__ = [
     "ShorOrderExperiment",
     "SuccessTest",
     "acceptance_region",
+    "controlled_multiplication",
     "factors_from_order",
     "ideal_distribution",
     "load_cases",
@@ -272,6 +273,18 @@ def _controlled_multiply(
         _multiply_add(mod_inverse(multiplier, modulus), modulus, control, layout)
     )
     return ops
+
+
+def controlled_multiplication(
+    multiplier: int, modulus: int, control: int, layout: Layout
+) -> list[Operation]:
+    """Operaciones de U_m controlado sobre los registros de ``layout`` (se ignora su registro
+    de conteo): |c⟩|x⟩|0⟩|0⟩ → |c⟩|m^c·x mod N⟩|0⟩|0⟩ para todo x < N.
+
+    Es el bloque genérico de Beauregard que reutiliza el logaritmo discreto (#90). ``multiplier``
+    debe ser coprimo con ``modulus``; no se comprueba aquí.
+    """
+    return _controlled_multiply(multiplier, modulus, control, layout)
 
 
 def modular_multiplication_circuit(
