@@ -566,10 +566,12 @@ def test_reversible_arithmetic_quotes_the_current_estimate() -> None:
 )
 def test_stale_figures_are_gone(stale: str) -> None:
     """Cifras del modelo por paso (o del 0,89 % como p) que ya no deben aparecer fuera del
-    contrafactual."""
+    contrafactual. La tabla de sensibilidad queda fuera de la búsqueda: con A = 0,03 y p = 0,1 %
+    por ciclo da legítimamente d = 23, 2,51·10⁶ y 26,8 min (otra combinación de parámetros)."""
     doc = _doc()
     box = _section(doc, "**Contrafactual del modelo anterior (no es una estimación).**", "## 5.")
-    assert stale not in doc.replace(box, "")
+    sensitivity = _section(doc, "### Sensibilidad a A, p_th y B", "### Por qué no hay filas")
+    assert stale not in doc.replace(box, "").replace(sensitivity, "")
     assert stale not in REVERSIBLE_DOC.read_text(encoding="utf-8")
 
 
