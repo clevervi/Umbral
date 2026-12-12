@@ -1,6 +1,6 @@
 # Brecha hasta secp256k1: recursos de Shor frente a lo medido en hardware
 
-Issue: [#92](https://github.com/clevervi/Umbral/issues/92) (Q11), M10. Módulo: [`umbral.research.resources`](../../src/umbral/research/resources.py). Tests: [`tests/unit/test_resources.py`](../../tests/unit/test_resources.py), que regeneran las tres tablas de esta página y comprueban que coinciden con las publicadas.
+Issue: [#92](https://github.com/clevervi/Umbral/issues/92) (Q11), M10. Módulo: [`umbral.research.resources`](../../src/umbral/research/resources.py). Tests: [`tests/unit/test_resources.py`](../../tests/unit/test_resources.py), que regeneran las tablas de esta página y las cifras que el texto toma de ellas, y comprueban que coinciden con las publicadas.
 
 **Qué es y qué no es.** Esta página cuantifica, con números reproducibles, la distancia entre lo que UMBRAL ha medido en una QPU física y lo que exigiría el algoritmo de Shor para el logaritmo discreto en una curva elíptica de 256 bits, como secp256k1. Es análisis: no envía nada a la QPU, no usa claves, direcciones ni transacciones reales, y no dice nada sobre fechas ([UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md)). Ninguna cifra de esta página es una capacidad de ataque: la conclusión es la contraria.
 
@@ -10,7 +10,7 @@ Cada cifra lleva su clase ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-cla
 
 - **Lo medido** (`hardware_measured`): entrelazamiento genuino de hasta 8 qubits (GHZ, F = 0,797, [ejecución 6](hardware-runs.md)); circuitos de QFT y QPE con señal hasta 35 `cz`, con una pérdida de 0,89 % ± 0,12 % por `cz`, que deja la mitad de la señal hacia las 81 `cz` ([límite práctico de profundidad](hardware-runs.md#límite-práctico-de-profundidad)); y el algoritmo de Shor para curvas de juguete sobre F_5 con etiquetas compactas, con señal sobre el azar en cinco de los seis circuitos del veredicto hasta 122 `cz` y profundidad 448, veredicto `inconclusive` y nada de señal con unas 530 `cz` ([ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh)). Esa versión enumera la curva entera para escribir las etiquetas: es la mínima ejecutable, no un paso hacia 256 bits.
 - **Lo necesario** (`published`): la estimación más baja publicada para el ECDLP de 256 bits pide menos de 1450 qubits lógicos y 7·10⁷ Toffolis, o menos de 1200 y 9·10⁷, y menos de 5·10⁵ qubits físicos con un error físico de 10⁻³ (Babbush et al. 2026).
-- **La brecha**: unas 180 veces en qubits entrelazados, unas 3200 en qubits físicos, del orden de 10⁶ en operaciones de dos qubits con señal y unas 4·10⁶ en profundidad. Sin corrección de errores no hay camino: para conservar la mitad de la señal en los circuitos de 256 bits haría falta un error por `cz` del orden de 10⁻¹¹, nueve órdenes de magnitud por debajo del medido. Con corrección de errores, la pérdida agregada medida (0,89 %) queda tan cerca del umbral del código de superficie (≈ 1 %) que el modelo pide distancias de cientos y del orden de 10⁹ qubits físicos. La generación de hardware que haría falta se describe en [Qué haría falta](#qué-haría-falta).
+- **La brecha**: unas 180 veces en qubits entrelazados, unas 3200 en qubits físicos, del orden de 10⁶ en operaciones de dos qubits con señal y unas 4·10⁶ en profundidad. Sin corrección de errores no hay camino: para conservar la mitad de la señal en los circuitos de 256 bits haría falta un error por `cz` del orden de 10⁻¹¹, nueve órdenes de magnitud por debajo del medido. Con corrección de errores, el modelo de superficie necesita una tasa física uniforme por operación que UMBRAL no ha medido: la pérdida agregada (0,89 % por `cz`) es una observación de una familia de circuitos y la media de la calibración de `cz` de IBM (0,21 %) describe una sola clase de error, así que ninguna de las dos entra en el modelo ([#140](https://github.com/clevervi/Umbral/issues/140)). La generación de hardware que haría falta se describe en [Qué haría falta](#qué-haría-falta).
 
 ## 1. La aritmética genérica de UMBRAL: recuento exacto (`simulated`)
 
@@ -27,11 +27,11 @@ Logaritmo discreto de Shor con la aritmética de UMBRAL, dos registros de expone
 - **Qubits**: R·t + 2n + 2 con registros completos, como los circuitos de UMBRAL, y 2n + 3 con la QFT semiclásica de un solo qubit de control reciclado (Beauregard 2003), que es lo que supone RNSL.
 - **`cz` equivalentes**: `cp` = 2, `cx` = 1, `cswap` = 8 (`CZ_PER_GATE`), sin el enrutado de un acoplamiento real, que en heavy-hex añadió de un 70 % a un 110 % en los casos medidos ([logaritmo discreto](discrete-log.md#por-qué-no-se-ejecuta-en-qpu-estimated), [ECDLP de juguete](ecdlp-toy.md#la-versión-con-coordenadas-no-cabe-estimated)). Es, por tanto, optimista.
 - **Rotaciones**: rotaciones z de ángulo arbitrario, tres por `cp` y una por `p`. Es lo que cuesta caro con corrección de errores.
-- **Retención con ε medido**: (1 − 0,0089)^`cz`, el modelo de pérdida ajustado en [#89](https://github.com/clevervi/Umbral/issues/89), solo como orden de magnitud.
+- **Retención extrapolando ε observado**: (1 − 0,0089)^`cz`, el modelo de pérdida agregada ajustado en [#89](https://github.com/clevervi/Umbral/issues/89), solo como orden de magnitud: es una observación de esa familia de circuitos, no una tasa física.
 - **ε máx. para retener 0,5**: el error por `cz` con el que, sin corrección de errores, quedaría la mitad de la señal.
 - **RNSL**: 9n + 2⌈log₂ n⌉ + 10 qubits y 448·n³·log₂ n + 4090·n³ Toffolis. Son cotas del artículo para su aritmética escalable de curvas elípticas; su recuento del circuito para n = 256 es 1,26·10¹¹ Toffolis (`published`).
 
-| n | Qubits (registros completos) | Qubits (semiclásica) | `cz` equivalentes | Rotaciones | `cswap` | Retención con ε medido | ε máx. para retener 0,5 | RNSL: qubits | RNSL: Toffolis |
+| n | Qubits (registros completos) | Qubits (semiclásica) | `cz` equivalentes | Rotaciones | `cswap` | Retención extrapolando ε observado | ε máx. para retener 0,5 | RNSL: qubits | RNSL: Toffolis |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 2 | 10 | 7 | 1828 | 2214 | 8 | 10⁻⁸ | 3,79·10⁻⁴ | 30 | 3,63·10⁴ |
 | 3 | 14 | 9 | 5988 | 7506 | 18 | 10⁻²⁴ | 1,16·10⁻⁴ | 41 | 1,30·10⁵ |
@@ -61,70 +61,92 @@ Las cifras no se pueden comparar directamente sin normalizar supuestos; por ejem
 
 ## 4. De qubits lógicos a físicos: modelo de código de superficie (`estimated`)
 
-Supuestos (`SurfaceCodeModel`), todos declarados y ninguno medido salvo la tasa de error física de las dos primeras filas de cada carga:
+Supuestos (`SurfaceCodeModel`), todos declarados y ninguno medido. Es una heurística de una línea, no una simulación con decodificador:
 
-- Error lógico por qubit y paso: p_L(d) = 0,1·(p/p_th)^((d+1)/2) con p_th = 1 % (Fowler et al., *PRA* 86, 032324, 2012; Gidney y Ekerå, *Quantum* 5, 433, 2021).
-- Se elige la menor distancia impar d con qubits lógicos × pasos × p_L(d) ≤ 0,1 (probabilidad de fallo del algoritmo, cota de la unión).
-- Un paso lógico son d ciclos de 1 µs; las operaciones no Clifford van de una en una y las fábricas de estados mágicos nunca frenan. Cada qubit lógico ocupa 2·(d+1)² qubits físicos, por 1,5 de enrutado; las fábricas no se cuentan.
+- p es una tasa de error física **uniforme por oportunidad**: la misma en cada puerta de uno y dos qubits, medida, reinicio y reposo del ciclo de corrección. Es siempre un supuesto.
+- Error lógico **por qubit lógico y por ciclo de código**: p_L(d) = 0,1·(p/p_th)^((d+1)/2) con p_th = 1 % (forma de Fowler et al., *PRA* 86, 032324, 2012, ec. 11; Gidney y Ekerå, *Quantum* 5, 433, 2021, la usan también por ciclo).
+- Un paso lógico no Clifford dura d ciclos de 1 µs. Un qubit lógico falla en un paso con probabilidad ≤ d·p_L(d) (cota de la unión), o exactamente 1 − (1 − p_L(d))^d si los ciclos fallan de forma independiente. Las operaciones no Clifford van de una en una y las fábricas de estados mágicos nunca frenan.
+- Se elige la menor distancia impar d con qubits lógicos × pasos × d × p_L(d) ≤ 0,1 (probabilidad de fallo del algoritmo, cota de la unión). Con la probabilidad exacta, 1 − (1 − p_L)^(qubits lógicos × pasos × d) ≤ 0,1, sale la misma d en todas las filas de la tabla.
+- Cada qubit lógico ocupa 2·(d+1)² qubits físicos, por 1,5 de enrutado; las fábricas no se cuentan. El tiempo es pasos × d ciclos × 1 µs.
 - Carga de UMBRAL para el ECDLP ([#47](https://github.com/clevervi/Umbral/issues/47)): 2(n + 1) = 514 sumas de puntos con la aritmética reversible y QFT semiclásica, 3594 qubits lógicos y 2,08·10¹⁰ Toffoli, un paso no Clifford cada uno.
 - Carga de UMBRAL para el logaritmo discreto: logaritmo discreto de n = 256 con QFT semiclásica (515 qubits lógicos), cada rotación aproximada con 3·log₂(1/δ) puertas T (Ross y Selinger, *QIC* 16, 901, 2016, arXiv:1403.2975) con δ = 0,01 / rotaciones, y 4 T por paso no Clifford, el coste de un Toffoli (Jones, *PRA* 87, 022328, 2013).
 
-Tasas de error físico: 0,89 % es la pérdida agregada por `cz` medida en #89 (`hardware_measured`; junta lectura, puertas de un qubit y decoherencia, así que no es un error de puerta y está casi en el umbral, donde la fórmula deja de ser fiable); 0,21 % es la media de los errores de `cz` que IBM publicó en la calibración de esas aristas, registrada con la ejecución; 0,1 % es el supuesto de Babbush et al. y de Gidney y Ekerå; 0,01 % es una generación futura hipotética.
+Tasas de error físico de la tabla, todas supuestas: 0,1 % es el supuesto de Babbush et al. y de Gidney y Ekerå (`published` como supuesto, no como medida); 0,5 %, 0,2 % y 0,01 % son hipotéticas. Ninguna fila usa una magnitud medida por UMBRAL (ver [por qué](#por-qué-no-hay-filas-con-las-magnitudes-medidas)).
 
-| Carga | Qubits lógicos | Pasos no Clifford | p físico | d | Qubits físicos | Tiempo |
+| Carga | Qubits lógicos | Pasos no Clifford | p físico supuesto (uniforme) | d | Qubits físicos | Tiempo |
 |---|---:|---:|---:|---:|---:|---|
-| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,89 % | 435 | 8,27·10⁸ | 8,5 h |
-| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,21 % | 33 | 5,03·10⁶ | 38,5 min |
-| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,10 % | 23 | 2,51·10⁶ | 26,8 min |
-| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,01 % | 11 | 6,26·10⁵ | 12,8 min |
-| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,89 % | 571 | 2,29·10⁹ | 2,3 años |
-| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,21 % | 43 | 1,35·10⁷ | 62,7 días |
-| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,10 % | 29 | 6,29·10⁶ | 42,3 días |
+| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,50 % | 85 | 3,22·10⁷ | 1,7 h |
+| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,20 % | 35 | 5,64·10⁶ | 40,8 min |
+| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,10 % | 25 | 2,94·10⁶ | 29,2 min |
+| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,01 % | 13 | 8,53·10⁵ | 15,2 min |
+| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,50 % | 109 | 8,46·10⁷ | 159,0 días |
+| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,20 % | 47 | 1,61·10⁷ | 68,5 días |
+| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,10 % | 31 | 7,16·10⁶ | 45,2 días |
 | Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,01 % | 15 | 1,79·10⁶ | 21,9 días |
-| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,89 % | 603 | 5,64·10⁸ | 65,6 años |
-| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,21 % | 45 | 3,27·10⁶ | 4,9 años |
-| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,10 % | 31 | 1,58·10⁶ | 3,4 años |
-| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,01 % | 15 | 3,96·10⁵ | 1,6 años |
-| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,89 % | 549 | 3,26·10⁹ | 132,1 días |
-| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,21 % | 41 | 1,90·10⁷ | 9,9 días |
-| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,10 % | 27 | 8,45·10⁶ | 6,5 días |
-| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,01 % | 13 | 2,11·10⁶ | 3,1 días |
+| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,50 % | 115 | 2,08·10⁷ | 12,5 años |
+| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,20 % | 49 | 3,86·10⁶ | 5,3 años |
+| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,10 % | 33 | 1,79·10⁶ | 3,6 años |
+| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,01 % | 17 | 5,01·10⁵ | 1,8 años |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,50 % | 105 | 1,21·10⁸ | 25,3 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,20 % | 45 | 2,28·10⁷ | 10,8 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,10 % | 31 | 1,10·10⁷ | 7,5 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,01 % | 15 | 2,76·10⁶ | 3,6 días |
 
 Lectura:
 
-- **El modelo es conservador frente a la literatura.** Para la carga de Babbush et al. con p = 0,1 % da d = 23, 2,5·10⁶ qubits físicos y unos 27 minutos: el tiempo coincide en orden de magnitud con los ≈ 18 minutos publicados para esa variante, y los qubits físicos son unas 5 veces los < 5·10⁵ del artículo, que usa una disposición y unas técnicas que este modelo no incluye. Sirve para ordenar escenarios, no para sustituir sus cifras.
-- **Con la pérdida medida (0,89 %)**, la carga más barata pide d = 435 y del orden de 10⁹ qubits físicos. En la práctica, con un cociente p/p_th de 0,89 no hay margen para que la corrección de errores funcione.
-- **Con los errores de `cz` publicados por IBM (0,21 %)**, la misma carga pide d = 33 y unos 5·10⁶ qubits físicos: por debajo del umbral, pero lejos del régimen de 10⁻³ y con mil veces más qubits de los que hay en el procesador.
-- **La construcción de Beauregard de UMBRAL** costaría años incluso con p = 0,01 %. **La suma de puntos aritmética** ([#47](https://github.com/clevervi/Umbral/issues/47)) baja a unos 6,5 días con p = 0,1 %, con 8,5·10⁶ qubits físicos: seis veces menos Toffoli que Roetteler et al. y 1,5 veces más qubits lógicos, pero todavía unas 300 veces los Toffoli de Babbush et al. La distancia restante está en el algoritmo: ventanas, aritmética de Montgomery con menos ancillas y las técnicas de Litinski y de Babbush et al.
+- **El modelo es conservador frente a la literatura.** Para la carga de Babbush et al. con p = 0,1 % da d = 25, 2,94·10⁶ qubits físicos y 29,2 min: el tiempo coincide en orden de magnitud con los ≈ 18 minutos publicados para esa variante, y los qubits físicos son unas 6 veces los < 5·10⁵ del artículo, que usa una disposición y unas técnicas que este modelo no incluye. Sirve para ordenar escenarios, no para sustituir sus cifras.
+- **Cerca del umbral, la distancia se dispara.** Con p = 0,5 %, la mitad del umbral supuesto, la misma carga pide d = 85 y 3,22·10⁷ qubits físicos. Cuánto se mueve d con el umbral, el prefactor o el presupuesto queda para la sensibilidad de [#140](https://github.com/clevervi/Umbral/issues/140), que esta página no incluye.
+- **La construcción de Beauregard de UMBRAL** costaría años incluso con p = 0,01 % (1,8 años). **La suma de puntos aritmética** ([#47](https://github.com/clevervi/Umbral/issues/47)) baja a unos 7,5 días con p = 0,1 %, con 1,10·10⁷ qubits físicos: seis veces menos Toffoli que Roetteler et al. y 1,5 veces más qubits lógicos, pero todavía unas 300 veces los Toffoli de Babbush et al. La distancia restante está en el algoritmo: ventanas, aritmética de Montgomery con menos ancillas y las técnicas de Litinski y de Babbush et al.
+
+### Por qué no hay filas con las magnitudes medidas
+
+UMBRAL no ha medido la tasa uniforme p que pide el modelo, y las dos cifras que sí tiene son de otra naturaleza ([#140](https://github.com/clevervi/Umbral/issues/140)):
+
+- **0,89 % por `cz`** (`hardware_measured`) es la pérdida de señal agregada ajustada a los circuitos de QFT y QPE de [#89](https://github.com/clevervi/Umbral/issues/89). Junta el error de la `cz`, la lectura, las puertas de un qubit y el reposo de esa familia de circuitos; otros circuitos dan otra pendiente (en la [ejecución 9](hardware-runs.md#ejecución-9-piezas-de-aritmética-reversible-en-ibm_marrakesh), de 0,57 % a 1,01 % por `cz`).
+- **0,21 %** (`published`) es la media de los errores de `cz` que IBM publicó para las aristas de #89: una infidelidad media de benchmarking aleatorio que incluye la capa de puertas de un qubit, de una sola clase de error.
+
+**Contrafactual del modelo anterior (no es una estimación).** Hasta la corrección de #140, esta página usaba esas dos cifras como p y aplicaba p_L por paso lógico en lugar de por ciclo. Se conservan aquí, regeneradas con esa convención (`logical_error_unit = "step"`), solo para que las cifras publicadas antes sigan siendo trazables. Con p_L por ciclo, la misma sustitución daría d = 543 para la carga de Babbush et al. con 0,89 %.
+
+| Carga | Qubits lógicos | Pasos no Clifford | p físico supuesto (uniforme) | d | Qubits físicos | Tiempo |
+|---|---:|---:|---:|---:|---:|---|
+| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,89 % | 435 | 8,27·10⁸ | 8,5 h |
+| Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli) | 1450 | 7,00·10⁷ | 0,21 % | 33 | 5,03·10⁶ | 38,5 min |
+| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,89 % | 571 | 2,29·10⁹ | 2,3 años |
+| Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli) | 2330 | 1,26·10¹¹ | 0,21 % | 43 | 1,35·10⁷ | 62,7 días |
+| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,89 % | 603 | 5,64·10⁸ | 65,6 años |
+| UMBRAL, Beauregard, logaritmo discreto n = 256 | 515 | 3,43·10¹² | 0,21 % | 45 | 3,27·10⁶ | 4,9 años |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,89 % | 549 | 3,26·10⁹ | 132,1 días |
+| UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli) | 3594 | 2,08·10¹⁰ | 0,21 % | 41 | 1,90·10⁷ | 9,9 días |
 
 ## 5. Brecha por dimensión
 
-Lo medido por UMBRAL frente a lo que exige el ECDLP de 256 bits según la estimación publicada más baja (Babbush et al. 2026, variante de 1450 qubits lógicos). El factor es el cociente entre las dos columnas; en la fila de puertas compara Toffolis lógicos con `cz` físicas, así que es una cota inferior de la brecha real.
+Lo medido por UMBRAL frente a lo que exige el ECDLP de 256 bits según la estimación publicada más baja (Babbush et al. 2026, variante de 1450 qubits lógicos), con el modelo de §4 y p = 0,1 %. El factor es el cociente entre las dos columnas; en la fila de puertas compara Toffolis lógicos con `cz` físicas, así que es una cota inferior de la brecha real. Las dos filas de error no tienen factor: comparan magnitudes distintas (una pérdida agregada y una media de calibración frente a una tasa física uniforme supuesta), y dividirlas no mide ninguna brecha.
 
 | Dimensión | Medido o disponible | Clase | Necesario (256 bits) | Clase | Factor |
 |---|---|---|---|---|---:|
 | Qubits entrelazados (GHZ con F > 0,5) | 8 | `hardware_measured` | 1450 lógicos | `published` | 181 |
 | Qubits físicos | 156 en ibm_marrakesh (8 usados a la vez) | `published` | < 5·10⁵ | `published` | 3205 |
 | Puertas de dos qubits con señal útil | 122 con señal (ECDLP de juguete, #91); m½ ≈ 81 | `hardware_measured` | 7·10⁷ Toffolis lógicos | `published` | 8,64·10⁵ |
-| Error por operación | 0,89 % por cz (agregado) | `hardware_measured` | 10⁻³ físico con QEC; p_L ≤ 9,85·10⁻¹³ lógico | `estimated` | 8,9 |
-| Profundidad | 448 capas con señal (ECDLP de juguete, #91) | `hardware_measured` | 1,61·10⁹ ciclos de corrección (d = 23, 26,8 min a 1 µs por ciclo) | `estimated` | 3,59·10⁶ |
+| Pérdida de señal por `cz` (observación agregada) | 0,89 % en QFT y QPE (#89); otros circuitos dan otra pendiente | `hardware_measured` | Sin equivalente: el modelo pide una tasa física uniforme, no una pérdida agregada | `estimated` | no comparable |
+| Error de `cz` publicado por IBM (calibración) | 0,21 % de media en las aristas de #89 (benchmarking aleatorio con la capa de un qubit) | `published` | p ≤ 10⁻³ uniforme en todas las operaciones (supuesto); p_L ≤ 3,94·10⁻¹⁴ por qubit lógico y ciclo | `estimated` | no comparable |
+| Profundidad | 448 capas con señal (ECDLP de juguete, #91) | `hardware_measured` | 1,75·10⁹ ciclos de corrección (d = 25, 29,2 min a 1 µs por ciclo) | `estimated` | 3,91·10⁶ |
 
 ## Qué haría falta
 
 Con los supuestos de §4 y la estimación de Babbush et al. como carga (`estimated` sobre `published`), un ECDLP de 256 bits necesita a la vez:
 
-- **Error físico de dos qubits de 10⁻³ o menor, sostenido en todo el chip**, incluidas lectura y reposo. Es 9 veces menos que la pérdida agregada medida en `ibm_marrakesh` y la mitad de la media de errores de `cz` publicada para esas aristas.
-- **Del orden de 10⁵ a 10⁶ qubits físicos** con conectividad plana (< 5·10⁵ según los autores, 2,5·10⁶ con este modelo), frente a 156 en el procesador usado: tres o cuatro órdenes de magnitud.
-- **Unos 1200–1450 qubits lógicos con p_L ≤ 10⁻¹²** por paso (distancia ≈ 23 con p = 10⁻³), y decodificación en tiempo real a un ciclo de ≈ 1 µs.
-- **Del orden de 10⁹ ciclos de corrección** sin fallo, frente a circuitos de 448 capas con señal hoy.
+- **Una tasa de error física uniforme de 10⁻³ o menor en todas las operaciones del ciclo** (puertas de uno y dos qubits, medida, reinicio y reposo), sostenida en todo el chip. Es el supuesto del modelo y de Babbush et al. UMBRAL no ha medido esa tasa: la pérdida agregada de 0,89 % por `cz` y la media de 0,21 % de la calibración de IBM son magnitudes distintas y no se comparan con ella ([§4](#por-qué-no-hay-filas-con-las-magnitudes-medidas)).
+- **Del orden de 10⁵ a 10⁶ qubits físicos** con conectividad plana (< 5·10⁵ según los autores, 2,94·10⁶ con este modelo), frente a 156 en el procesador usado: tres o cuatro órdenes de magnitud.
+- **Unos 1200–1450 qubits lógicos con p_L ≤ 3,94·10⁻¹⁴ por qubit lógico y ciclo** (distancia 25 con p = 10⁻³), y decodificación en tiempo real a un ciclo de ≈ 1 µs.
+- **Del orden de 10⁹ ciclos de corrección** sin fallo (1,75·10⁹), frente a circuitos de 448 capas con señal hoy.
 - **Fábricas de estados mágicos** que sirvan unos 7·10⁷ Toffolis en minutos (no incluidas en el recuento de qubits de este modelo).
 
-Hasta que el hardware cruce el umbral con margen, añadir qubits no acerca la meta: con p/p_th ≈ 0,9, la distancia necesaria crece a cientos. La [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) ([#91](https://github.com/clevervi/Umbral/issues/91)) confirma la escala de §2 desde el propio problema: el ECDLP más pequeño que cabe en la QPU, sobre F_5 y con una tabla de toda la curva, ya está en el borde de la señal con unas 110 `cz`, y su ajuste da 1,1 % ± 0,5 % por `cz`, compatible con el 0,89 % de #89. El siguiente paso medible en UMBRAL es estimar la tasa lógica de un código pequeño (repetición y superficie) con la calibración real ([#42](https://github.com/clevervi/Umbral/issues/42)).
+Hasta que el hardware cruce el umbral con margen, añadir qubits no acerca la meta: cerca del umbral la distancia crece muy deprisa (d = 85 con una p uniforme de 0,5 % en §4). La [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) ([#91](https://github.com/clevervi/Umbral/issues/91)) confirma la escala de §2 desde el propio problema: el ECDLP más pequeño que cabe en la QPU, sobre F_5 y con una tabla de toda la curva, ya está en el borde de la señal con unas 110 `cz`, y su ajuste da 1,1 % ± 0,5 % por `cz`, compatible con el 0,89 % de #89. El siguiente paso medible en UMBRAL es estimar la tasa lógica de un código pequeño (repetición y superficie) con la calibración real ([#42](https://github.com/clevervi/Umbral/issues/42)).
 
 ## Limitaciones
 
 - La curva de §2 es de la aritmética de (ℤ/pℤ)*, no de la suma de puntos de una curva elíptica: UMBRAL no ha construido aún una suma de puntos escalable. Para el ECDLP se usan las cotas publicadas de RNSL. La suma de puntos usa la misma multiplicación modular más una inversión, así que la curva de UMBRAL es una referencia de orden de magnitud, no un recuento del ECDLP.
 - El recuento exacto se verifica hasta los tamaños simulables (p ≤ 17); de ahí a n = 256 es extrapolación de una forma cerrada que es cota superior. Las `cz` no incluyen enrutado, así que en un chip real serían más.
 - La pérdida ε = 0,89 % por `cz` es un ajuste a 24 circuitos de hasta 35 `cz` en cinco qubits y una calibración (la ejecución 8 da 1,1 % ± 0,5 % con circuitos de 56 a 122 `cz`, un ajuste poco fiable); extrapolarla a miles de `cz` es un orden de magnitud, no una predicción.
-- El modelo de código de superficie es una heurística de una línea sin fábricas, sin decodificador y sin conectividad real. No reproduce las cifras físicas de los trabajos publicados (da unas 5 veces más qubits que Babbush et al.).
+- El modelo de código de superficie es una heurística de una línea sin fábricas, sin decodificador y sin conectividad real, con una tasa física uniforme supuesta y p_L por ciclo. No reproduce las cifras físicas de los trabajos publicados (da unas 6 veces más qubits que Babbush et al.). La combinación de clases de error reales en una tasa lógica necesita simulación con decodificador ([#42](https://github.com/clevervi/Umbral/issues/42)).
 - Las cifras `published` son de los autores. UMBRAL no las ha reproducido ([#15](https://github.com/clevervi/Umbral/issues/15)).

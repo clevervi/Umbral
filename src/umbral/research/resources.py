@@ -11,12 +11,14 @@ Tres piezas, cada cifra con su clase de evidencia (METHODOLOGY §2):
 2. **Forma cerrada y extrapolación** (``estimated``). :func:`beauregard_dense` es la misma cuenta
    con todas las rotaciones presentes, una cota superior del recuento exacto que se puede evaluar
    hasta n = 256 bits. :func:`scaling_rows` la tabula junto a la cota publicada de Roetteler et
-   al. (2017) para el ECDLP y la retención que dejaría la pérdida por ``cz`` medida en #89.
+   al. (2017) para el ECDLP y la retención que dejaría la pérdida agregada por ``cz`` observada
+   en #89, extrapolada solo como orden de magnitud.
 3. **Modelo de código de superficie** (``estimated``, supuestos declarados en
    :class:`SurfaceCodeModel`). :func:`surface_code_estimate` pasa de recursos lógicos a qubits
-   físicos y tiempo con la fórmula heurística p_L ≈ A·(p/p_th)^((d+1)/2) (Fowler et al., *PRA*
-   86, 032324, 2012, arXiv:1208.0928), para las tasas de error medidas en hardware y para las
-   supuestas por la literatura.
+   físicos y tiempo con la fórmula heurística p_L ≈ A·(p/p_th)^((d+1)/2) por ciclo de código
+   (Fowler et al., *PRA* 86, 032324, 2012, arXiv:1208.0928), para tasas físicas uniformes
+   supuestas. Las magnitudes medidas por UMBRAL (la pérdida agregada por ``cz`` y la media de la
+   calibración de IBM) no son una tasa física uniforme y no entran en el modelo (#140).
 
 Las estimaciones publicadas (:data:`PUBLISHED_ECDLP_256`) son ``published``: UMBRAL no las ha
 reproducido. Nada de este módulo se refiere a claves, direcciones o transacciones reales.
@@ -35,13 +37,16 @@ from umbral.research.ecdlp_toy import arithmetic_estimate
 from umbral.research.reversible_ecc import toffoli_point_addition
 
 __all__ = [
+    "CALIBRATION_CZ_ERROR",
     "CZ_PER_GATE",
     "MEASURED_CZ_LOSS",
     "MEASURED_HALF_RETENTION_CZ",
     "PUBLISHED_ECDLP_256",
     "BeauregardCounts",
     "EvidenceClass",
+    "FailureBound",
     "GapRow",
+    "LogicalErrorUnit",
     "PublishedEstimate",
     "QecRow",
     "ReviewStatus",
@@ -71,16 +76,20 @@ CZ_PER_GATE: Final[Mapping[str, int]] = {"cz": 1, "cx": 1, "cp": 2, "swap": 3, "
 
 MEASURED_CZ_LOSS: Final = 0.0089
 """ε: fracción de señal perdida por ``cz`` transpilada, ajustada a los 24 circuitos de QFT y QPE
-ejecutados en ibm_marrakesh (#89, ``hardware_measured``; ±0,12 %). Junta el error de la ``cz``,
-el de lectura, las puertas de un qubit y la decoherencia en reposo: no es el error físico de una
-puerta."""
+ejecutados en ibm_marrakesh (#89, ``hardware_measured``; ±0,12 %). Es una observación de esa
+familia de circuitos: junta el error de la ``cz``, el de lectura, las puertas de un qubit y la
+decoherencia en reposo, y otros circuitos dan otra pendiente (la ejecución 9 dio una pérdida
+aparente de 0,57 % a 1,01 % por ``cz``). No es el error físico de una puerta ni una tasa física
+uniforme, y no es una entrada válida de :func:`surface_code_estimate` (#140)."""
 
 MEASURED_HALF_RETENTION_CZ: Final = 81
 """m½: ``cz`` con las que la retención medida en #89 cae a 0,5 (``estimated`` desde el ajuste)."""
 
 CALIBRATION_CZ_ERROR: Final = 0.0021
 """Media de los errores de ``cz`` publicados por IBM en la calibración de las aristas usadas en
-#89 (de 0,13 % a 0,43 %). Es el dato del proveedor registrado con la ejecución."""
+#89 (de 0,13 % a 0,43 %; ``published``). Es una infidelidad media de benchmarking aleatorio que
+incluye la capa de Cliffords de un qubit: describe una sola clase de error, no la tasa física
+uniforme por operación que supone el modelo de superficie (#140)."""
 
 
 # --- 1. Recuento exacto de la aritmética de Beauregard -------------------------------------
@@ -366,33 +375,102 @@ PUBLISHED_ECDLP_256: Final[tuple[PublishedEstimate, ...]] = (
 # --- 4. Modelo de código de superficie -----------------------------------------------------
 
 
+LogicalErrorUnit = Literal["cycle", "step"]
+"""Unidad de p_L: ``"cycle"`` (por ciclo de código, como Fowler et al. y Gidney y Ekerå) o
+``"step"`` (por paso lógico, la convención anterior de UMBRAL, que se conserva solo para
+reproducir las cifras históricas; #140)."""
+
+FailureBound = Literal["union", "independent"]
+"""Cómo se acumula el fallo: ``"union"`` (cota de la unión, suma de probabilidades) o
+``"independent"`` (probabilidad exacta si los fallos de cada qubit y ciclo son independientes)."""
+
+
 @dataclass(frozen=True, slots=True)
 class SurfaceCodeModel:
-    """Supuestos del modelo (todos declarados, ninguno medido salvo la tasa física si se pasa
-    una medida).
+    """Supuestos del modelo heurístico de código de superficie (todos declarados, ninguno medido).
 
-    - p_L(d) = ``prefactor``·(p/``threshold``)^((d+1)/2) por qubit lógico y paso lógico
-      (Fowler et al. 2012; Gidney y Ekerå, *Quantum* 5, 433, 2021, usan la misma forma);
-    - un paso lógico son d ciclos de ``cycle_seconds``; las operaciones no Clifford se ejecutan
-      de una en una, un paso cada una, y las fábricas de estados mágicos nunca las frenan;
+    Es una fórmula de una línea, no una simulación con decodificador:
+
+    - p es una tasa de error física **uniforme por oportunidad** (cada puerta, medida, reinicio y
+      reposo del ciclo), supuesta;
+    - p_L(d) = ``prefactor``·(p/``threshold``)^((d+1)/2) es el error lógico **por qubit lógico y
+      por ciclo de código** (Fowler et al., *PRA* 86, 032324, 2012, ec. 11; Gidney y Ekerå,
+      *Quantum* 5, 433, 2021);
+    - un paso lógico no Clifford dura d ciclos de ``cycle_seconds``, así que un qubit lógico falla
+      en un paso con probabilidad ≤ d·p_L (unión) o exactamente 1 - (1 - p_L)^d (independencia);
+      las operaciones no Clifford van de una en una, un paso cada una, y las fábricas de estados
+      mágicos nunca las frenan;
+    - el algoritmo, con L qubits lógicos y S pasos (L·S·d ciclos de qubit lógico), falla con
+      probabilidad ≤ ``failure_budget``: L·S·d·p_L(d) ≤ B con ``failure_bound = "union"``, o
+      1 - (1 - p_L)^(L·S·d) ≤ B con ``"independent"``;
     - cada qubit lógico ocupa 2·(d+1)² qubits físicos y ``routing_overhead`` multiplica el total
-      para el enrutado; las fábricas no se cuentan;
-    - el algoritmo falla con probabilidad ≤ ``failure_budget`` (unión de cotas)."""
+      para el enrutado; las fábricas no se cuentan.
+
+    ``logical_error_unit = "step"`` reproduce la convención anterior de UMBRAL (p_L por paso
+    lógico, sin el factor d en el fallo). Solo sirve para regenerar las cifras históricas; no es
+    la definición de las referencias (#140)."""
 
     threshold: float = 0.01
+    """p_th: umbral de la tasa física uniforme."""
     prefactor: float = 0.1
+    """A: prefactor de p_L."""
     cycle_seconds: float = 1e-6
+    """Duración de un ciclo de código."""
     routing_overhead: float = 1.5
+    """Factor de enrutado sobre los qubits físicos de los parches."""
     failure_budget: float = 0.1
+    """B: probabilidad máxima de que falle el algoritmo completo."""
     max_distance: int = 4001
+    """Mayor distancia impar que se busca."""
+    logical_error_unit: LogicalErrorUnit = "cycle"
+    failure_bound: FailureBound = "union"
+
+    def __post_init__(self) -> None:
+        if not 0 < self.threshold < 1:
+            raise ValueError(f"se necesita 0 < threshold < 1, no {self.threshold}")
+        if not self.prefactor > 0:
+            raise ValueError(f"se necesita prefactor > 0, no {self.prefactor}")
+        if not self.cycle_seconds > 0:
+            raise ValueError(f"se necesita cycle_seconds > 0, no {self.cycle_seconds}")
+        if not self.routing_overhead >= 1:
+            raise ValueError(f"se necesita routing_overhead ≥ 1, no {self.routing_overhead}")
+        if not 0 < self.failure_budget < 1:
+            raise ValueError(f"se necesita 0 < failure_budget < 1, no {self.failure_budget}")
+        if self.max_distance < 3 or self.max_distance % 2 == 0:
+            raise ValueError(f"max_distance debe ser impar y ≥ 3, no {self.max_distance}")
+        if self.logical_error_unit not in ("cycle", "step"):
+            raise ValueError(f"logical_error_unit desconocida: {self.logical_error_unit!r}")
+        if self.failure_bound not in ("union", "independent"):
+            raise ValueError(f"failure_bound desconocido: {self.failure_bound!r}")
+
+    def logical_error(self, physical_error: float, distance: int) -> float:
+        """p_L(d) = A·(p/p_th)^((d+1)/2), en la unidad de ``logical_error_unit``."""
+        return self.prefactor * (physical_error / self.threshold) ** ((distance + 1) / 2)
 
 
 @dataclass(frozen=True, slots=True)
 class SurfaceCodeEstimate:
+    """Resultado de :func:`surface_code_estimate`. Sin solución, todo salvo ``physical_error``
+    es ``None``."""
+
     physical_error: float
+    """p: tasa de error física uniforme por oportunidad (supuesta)."""
     distance: int | None
+    """d: menor distancia impar que cumple el presupuesto."""
     physical_qubits: float | None
+    """Qubits físicos: ``routing_overhead``·L·2·(d+1)²."""
     runtime_seconds: float | None
+    """Tiempo: ``code_cycles``·``cycle_seconds``."""
+    logical_error_per_cycle: float | None = None
+    """p_L(d) por qubit lógico y ciclo. ``None`` con la convención histórica por paso."""
+    step_failure_bound: float | None = None
+    """Fallo de un qubit lógico en un paso, cota de la unión: d·p_L (por paso: p_L)."""
+    step_failure_independent: float | None = None
+    """Fallo de un qubit lógico en un paso con independencia: 1 - (1 - p_L)^d (por paso: p_L)."""
+    algorithm_failure: float | None = None
+    """Fallo del algoritmo según ``failure_bound``; ≤ ``failure_budget``."""
+    code_cycles: float | None = None
+    """Ciclos de código del algoritmo: pasos·d."""
 
     @property
     def feasible(self) -> bool:
@@ -405,22 +483,53 @@ def surface_code_estimate(
     physical_error: float,
     model: SurfaceCodeModel | None = None,
 ) -> SurfaceCodeEstimate:
-    """Menor distancia impar d con L·pasos·p_L(d) ≤ presupuesto, y los qubits físicos y el
-    tiempo que implica. Sin solución si p ≥ umbral o d supera ``max_distance``."""
+    """Menor distancia impar d con la que el algoritmo cumple el presupuesto de fallo (ver
+    :class:`SurfaceCodeModel`), y los qubits físicos y el tiempo que implica. Sin solución si
+    p ≥ umbral o d supera ``max_distance``."""
     m = model if model is not None else SurfaceCodeModel()
     if logical_qubits < 1 or non_clifford_steps <= 0 or not 0 < physical_error < 1:
         raise ValueError("se necesitan qubits lógicos ≥ 1, pasos > 0 y 0 < p < 1")
     ratio = physical_error / m.threshold
     if ratio >= 1:
         return SurfaceCodeEstimate(physical_error, None, None, None)
+    per_cycle = m.logical_error_unit == "cycle"
+    volume = logical_qubits * non_clifford_steps
     log_budget = math.log(m.failure_budget)
+    log1p_budget = math.log1p(-m.failure_budget)
     for d in range(3, m.max_distance + 1, 2):
-        volume = logical_qubits * non_clifford_steps
-        log_failure = math.log(volume) + math.log(m.prefactor) + (d + 1) / 2 * math.log(ratio)
-        if log_failure <= log_budget:
-            physical = m.routing_overhead * logical_qubits * 2 * (d + 1) ** 2
-            runtime = non_clifford_steps * d * m.cycle_seconds
-            return SurfaceCodeEstimate(physical_error, d, physical, runtime)
+        cycles_per_step = d if per_cycle else 1
+        if m.failure_bound == "union":
+            log_failure = math.log(volume) + math.log(m.prefactor) + (d + 1) / 2 * math.log(ratio)
+            if per_cycle:
+                log_failure += math.log(d)
+            accepted = log_failure <= log_budget
+        else:
+            p_l = m.logical_error(physical_error, d)
+            accepted = p_l < 1 and volume * cycles_per_step * math.log1p(-p_l) >= log1p_budget
+        if not accepted:
+            continue
+        p_l = m.logical_error(physical_error, d)
+        if per_cycle:
+            step_bound = d * p_l
+            step_independent = -math.expm1(d * math.log1p(-p_l))
+        else:
+            step_bound = step_independent = p_l
+        if m.failure_bound == "union":
+            algorithm = volume * step_bound
+        else:
+            algorithm = -math.expm1(volume * cycles_per_step * math.log1p(-p_l))
+        cycles = non_clifford_steps * d
+        return SurfaceCodeEstimate(
+            physical_error,
+            d,
+            m.routing_overhead * logical_qubits * 2 * (d + 1) ** 2,
+            cycles * m.cycle_seconds,
+            p_l if per_cycle else None,
+            step_bound,
+            step_independent,
+            algorithm,
+            cycles,
+        )
     return SurfaceCodeEstimate(physical_error, None, None, None)
 
 
@@ -445,7 +554,8 @@ def _umbral_workload() -> tuple[int, float]:
 def qec_rows(
     physical_errors: Sequence[float], model: SurfaceCodeModel | None = None
 ) -> list[QecRow]:
-    """Modelo de superficie para cuatro cargas de 256 bits y varias tasas de error físico. La
+    """Modelo de superficie para cuatro cargas de 256 bits y varias tasas físicas uniformes
+    supuestas (no medidas: ver :data:`MEASURED_CZ_LOSS` y :data:`CALIBRATION_CZ_ERROR`). La
     última es el ECDLP con la suma de puntos de :mod:`umbral.research.reversible_ecc` (#47):
     14n + 10 qubits con QFT semiclásica y 2(n + 1) sumas de puntos."""
     umbral_qubits, umbral_steps = _umbral_workload()
@@ -478,20 +588,26 @@ class GapRow:
     measured_class: EvidenceClass
     required: str
     required_class: EvidenceClass
-    factor: float
+    factor: float | None
+    """Cociente necesario / medido, o ``None`` si las dos columnas son magnitudes distintas que no
+    se pueden dividir (por ejemplo, una pérdida agregada frente a una tasa física)."""
 
 
 def gap_rows() -> list[GapRow]:
     """Lo medido por UMBRAL en hardware frente a lo que exige el ECDLP de 256 bits según la
-    estimación publicada más baja (Babbush et al. 2026, variante de 1450 qubits lógicos)."""
+    estimación publicada más baja (Babbush et al. 2026, variante de 1450 qubits lógicos), con el
+    modelo de superficie de :func:`surface_code_estimate` y p = 10⁻³ (el supuesto de los autores).
+
+    La pérdida agregada por ``cz`` y la media de la calibración de IBM salen en filas propias y
+    sin factor: no son la tasa física uniforme que supone el modelo (#140)."""
     babbush = PUBLISHED_ECDLP_256[2]
-    model = qec_rows([1e-3])[0].estimate
+    estimate = qec_rows([1e-3])[0].estimate
     measured_cz = 122
     measured_depth = 448
     ghz_qubits = 8
-    distance = model.distance or 0
-    cycles = 7e7 * distance
-    required_logical = SurfaceCodeModel().failure_budget / ((babbush.logical_qubits or 0) * 7e7)
+    distance = estimate.distance or 0
+    cycles = estimate.code_cycles or 0
+    required_logical = SurfaceCodeModel().failure_budget / ((babbush.logical_qubits or 0) * cycles)
     rows = [
         GapRow(
             "Qubits entrelazados (GHZ con F > 0,5)",
@@ -518,19 +634,29 @@ def gap_rows() -> list[GapRow]:
             7e7 / MEASURED_HALF_RETENTION_CZ,
         ),
         GapRow(
-            "Error por operación",
-            f"{_percent(MEASURED_CZ_LOSS)} por cz (agregado)",
+            "Pérdida de señal por `cz` (observación agregada)",
+            f"{_percent(MEASURED_CZ_LOSS)} en QFT y QPE (#89); otros circuitos dan otra pendiente",
             "hardware_measured",
-            f"10⁻³ físico con QEC; p_L ≤ {_sci(required_logical)} lógico",
+            "Sin equivalente: el modelo pide una tasa física uniforme, no una pérdida agregada",
             "estimated",
-            MEASURED_CZ_LOSS / 1e-3,
+            None,
+        ),
+        GapRow(
+            "Error de `cz` publicado por IBM (calibración)",
+            f"{_percent(CALIBRATION_CZ_ERROR)} de media en las aristas de #89 "
+            "(benchmarking aleatorio con la capa de un qubit)",
+            "published",
+            f"p ≤ 10⁻³ uniforme en todas las operaciones (supuesto); "
+            f"p_L ≤ {_sci(required_logical)} por qubit lógico y ciclo",
+            "estimated",
+            None,
         ),
         GapRow(
             "Profundidad",
             f"{measured_depth} capas con señal (ECDLP de juguete, #91)",
             "hardware_measured",
             f"{_sci(cycles)} ciclos de corrección (d = {distance}, "
-            f"{_duration(model.runtime_seconds or 0)} a 1 µs por ciclo)",
+            f"{_duration(estimate.runtime_seconds or 0)} a 1 µs por ciclo)",
             "estimated",
             cycles / measured_depth,
         ),
@@ -564,7 +690,7 @@ def _power(value: float) -> str:
 def scaling_markdown(rows: Sequence[ScalingRow]) -> str:
     lines = [
         "| n | Qubits (registros completos) | Qubits (semiclásica) | `cz` equivalentes "
-        "| Rotaciones | `cswap` | Retención con ε medido | ε máx. para retener 0,5 "
+        "| Rotaciones | `cswap` | Retención extrapolando ε observado | ε máx. para retener 0,5 "
         "| RNSL: qubits | RNSL: Toffolis |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
@@ -589,7 +715,8 @@ def scaling_markdown(rows: Sequence[ScalingRow]) -> str:
 
 def qec_markdown(rows: Sequence[QecRow]) -> str:
     lines = [
-        "| Carga | Qubits lógicos | Pasos no Clifford | p físico | d | Qubits físicos | Tiempo |",
+        "| Carga | Qubits lógicos | Pasos no Clifford | p físico supuesto (uniforme) | d "
+        "| Qubits físicos | Tiempo |",
         "|---|---:|---:|---:|---:|---:|---|",
     ]
     for row in rows:
@@ -621,6 +748,12 @@ def _duration(seconds: float) -> str:
     return f"{seconds:.1f} s".replace(".", ",")
 
 
+def _factor(value: float | None) -> str:
+    if value is None:
+        return "no comparable"
+    return _sci(round(value)) if value >= 10 else f"{value:.1f}".replace(".", ",")
+
+
 def gap_markdown(rows: Sequence[GapRow]) -> str:
     lines = [
         "| Dimensión | Medido o disponible | Clase | Necesario (256 bits) | Clase | Factor |",
@@ -633,7 +766,7 @@ def gap_markdown(rows: Sequence[GapRow]) -> str:
             f"`{row.measured_class}`",
             row.required,
             f"`{row.required_class}`",
-            _sci(round(row.factor)) if row.factor >= 10 else f"{row.factor:.1f}".replace(".", ","),
+            _factor(row.factor),
         )
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
