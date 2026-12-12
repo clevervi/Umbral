@@ -215,7 +215,10 @@ def test_counter_matches_built_circuit(name: OperationName, p: int) -> None:
 def test_toffoli_closed_form(name: OperationName, p: int) -> None:
     if name in BATCH_EXHAUSTIVE and p in LARGE_PRIMES[1:]:
         pytest.skip("las variantes de #142 se cuentan a 256 bits con un solo módulo")
-    assert count_operation(name, p, CONSTANT).toffoli == toffoli_formula(name, p.bit_length())
+    counts = count_operation(name, p, CONSTANT)
+    assert counts.toffoli == toffoli_formula(name, p.bit_length())
+    if name in BATCH_EXHAUSTIVE:  # el mismo recuento comprueba los qubits a 256 bits
+        assert counts.qubits == QUBIT_FORMULAS[name](p.bit_length())
 
 
 def _strong_probable_prime(n: int) -> bool:
@@ -272,4 +275,6 @@ QUBIT_FORMULAS = {
 @pytest.mark.parametrize("p", [5, 251, 2**255 - 19])
 @pytest.mark.parametrize("name", OPERATIONS)
 def test_qubit_formulas_in_the_doc(name: OperationName, p: int) -> None:
+    if name in BATCH_EXHAUSTIVE and p.bit_length() > 64:
+        pytest.skip("comprobado a 256 bits en test_toffoli_closed_form")
     assert count_operation(name, p).qubits == QUBIT_FORMULAS[name](p.bit_length())

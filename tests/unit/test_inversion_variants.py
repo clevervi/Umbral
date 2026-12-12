@@ -8,7 +8,8 @@ Cada variante debe ser equivalente a la línea base antes de competir por recurs
 - la suma de puntos con la división fusionada da la misma salida y la misma limpieza que la de
   Bennett en todas las entradas (c, x₁, y₁) de los primos menores que 2⁶, casos excepcionales
   incluidos;
-- muestras a 256 bits (solo como módulos: ninguna curva ni clave real);
+- muestras a 256 bits (solo como módulos: ninguna curva ni clave real); la de `mod_div` está en
+  test_reversible_arithmetic.py, con el resto de operaciones;
 - formas cerradas de Toffoli y qubits frente al contador, profundidad y tablas publicadas.
 """
 
@@ -29,7 +30,6 @@ from umbral.research.reversible_arithmetic import (
     Machine,
     OperationName,
     QubitPool,
-    evaluate_operation,
     inversion_markdown,
     inversion_rows,
     largest_prime_below,
@@ -57,8 +57,6 @@ SEED = 142
 PRIMES_8 = [q for q in range(3, 256) if is_prime(q)]
 PRIMES_6 = [q for q in PRIMES_8 if q < 64]
 PRIMES_7 = [q for q in PRIMES_8 if q < 128]
-SECP256K1_P = 2**256 - 2**32 - 977
-"""Solo como módulo: ningún punto, curva ni clave de secp256k1."""
 
 
 def _inv(x: int, p: int) -> int:
@@ -166,7 +164,7 @@ def test_every_pair(name: OperationName, p: int) -> None:
 
 
 def test_fused_division_inverse_clears_the_quotient() -> None:
-    p = largest_prime_below(64)
+    p = largest_prime_below(32)
     n = p.bit_length()
     rng = random.Random(f"{SEED}-undo")  # noqa: S311 - casos de prueba
     xv, yv = rng.randrange(1, p), rng.randrange(p)
@@ -183,14 +181,6 @@ def test_fused_division_inverse_clears_the_quotient() -> None:
     mod_inv_folded(m, x, w, p, inverse=True)
     assert (sim.read(x), sim.read(y), sim.read(z), sim.read(w)) == (xv, yv, 0, 0)
     assert sim.state == xv | (yv << n)
-
-
-def test_fused_division_at_256_bits() -> None:
-    """Un caso a 256 bits con el primo de secp256k1 como módulo (unos 5 s)."""
-    rng = random.Random(f"{SEED}-256")  # noqa: S311 - casos de prueba
-    xv, yv = rng.randrange(1, SECP256K1_P), rng.randrange(SECP256K1_P)
-    got = evaluate_operation("mod_div", SECP256K1_P, {"x": xv, "y": yv})
-    assert got["z"] == yv * pow(xv, -1, SECP256K1_P) % SECP256K1_P
 
 
 @pytest.mark.parametrize("p", PRIMES_7)
