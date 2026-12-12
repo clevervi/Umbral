@@ -35,6 +35,7 @@ Laboratorio público y reproducible para investigar computación cuántica **en 
 | [ECDLP de juguete](docs/research/ecdlp-toy.md) | Curvas sintéticas, baselines clásicos, circuito de Shor por tabla e informe de escalado frente a log₂ p del experimento `ecdlp_toy.v1` |
 | [Aritmética modular reversible](docs/research/reversible-arithmetic.md) | Suma, multiplicación, inversión módulo p y suma de puntos controlada con Toffoli, sin tablas, validadas contra la aritmética clásica y contadas hasta 256 bits; fracción de caminos excepcionales en curvas pequeñas; algoritmo de Shor completo hasta 256 bits frente a la literatura |
 | [Brecha hasta secp256k1](docs/research/secp256k1-gap.md) | Curva de recursos de Shor frente a log₂ p hasta 256 bits, estimaciones publicadas, modelo de código de superficie y brecha con lo medido en QPU |
+| [Clases de error de la ejecución 7](docs/research/noise-error-classes.md) | Qué publica IBM por clase de error (dos qubits, un qubit, SPAM, reposo) en los qubits de la ejecución 7, con el campo de origen de cada cifra y λ por clase y circuito |
 | [METHODOLOGY](docs/methodology/METHODOLOGY.md) | Protocolo experimental, benchmarks, pruebas y criterios de aceptación |
 | [RESEARCH_ROADMAP](docs/roadmap/RESEARCH_ROADMAP.md) | Milestones, grafo de dependencias, riesgos y primera tarea |
 | [Registros de decisión UMBRAL](docs/decisions/README.md) | Decisiones arquitectónicas `UMBRAL-NNNN` |
