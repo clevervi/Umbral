@@ -294,3 +294,53 @@ def test_readout_notes_appear_in_the_report(make_record: RecordFactory) -> None:
     text = render_report(record)
     assert "- calibración no utilizable: x" in text
     assert "| `p_ideal` |" not in text
+
+
+_PREVIOUS_HEADER = "| Qubit físico | T1 (s) | T2 (s) | Error de lectura |"
+
+
+def test_previous_calibration_form_keeps_its_table(make_record: RecordFactory) -> None:
+    calibration = {
+        "source": "job.properties()",
+        "last_update": "2026-12-10 11:00:00+00:00",
+        "qubits": {"10": {"t1_s": 1e-4, "t2_s": 5e-5, "readout_error": 0.01}},
+        "two_qubit_gate_errors": {"cz_10_11": 0.004},
+    }
+    text = render_report(make_record(calibration=calibration))
+    assert f"{_PREVIOUS_HEADER}\n|---:|---:|---:|---:|\n| 10 | 0.0001 | 5e-05 | 0.01 |\n" in text
+    assert "P(1" not in text
+    assert "leída por UMBRAL" not in text
+    assert "Errores de puertas de dos qubits: `cz_10_11` 0.004" in text
+
+
+def test_complete_calibration_shows_spam_and_capture_time(make_record: RecordFactory) -> None:
+    calibration = {
+        "format": "noise_calibration.v1",
+        "source": "job.properties()",
+        "last_update": "2026-12-10 11:00:00+00:00",
+        "captured_at": "2026-12-12T10:00:00.000000Z",
+        "backend": "ibm_fake_heron",
+        "qubits": {
+            "10": {
+                "t1_s": 1e-4,
+                "t2_s": 5e-5,
+                "readout_error": 0.02,
+                "prob_meas1_prep0": 0.01,
+                "prob_meas0_prep1": 0.03,
+                "readout_length_s": 1.2e-6,
+            },
+            "11": {"t1_s": 1e-4, "readout_error": 0.02},
+        },
+        "gates": [{"gate": "cz", "qubits": [10, 11], "error": 0.004, "length_s": 6.8e-8}],
+        "two_qubit_gate_errors": {"cz_10_11": 0.004},
+        "not_captured": ["t2_star"],
+    }
+    text = render_report(make_record(calibration=calibration))
+    assert (
+        "Calibración `job.properties()` con `last_update` 2026-12-10 11:00:00+00:00, leída por "
+        "UMBRAL a las 2026-12-12T10:00:00.000000Z. Formato `noise_calibration.v1`."
+    ) in text
+    assert "| Error de lectura | P(1\\|0) | P(0\\|1) | Duración de lectura (s) |" in text
+    assert "| 10 | 0.0001 | 5e-05 | 0.02 | 0.01 | 0.03 | 1.2e-06 |" in text
+    assert "| 11 | 0.0001 | — | 0.02 | — | — | — |" in text  # sin dato: —, nunca 0
+    assert _PREVIOUS_HEADER + "\n" not in text

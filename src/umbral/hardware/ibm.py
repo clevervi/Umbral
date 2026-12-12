@@ -69,13 +69,16 @@ from umbral.hardware.limits import (
 
 __all__ = [
     "ADAPTER_VERSION",
+    "CALIBRATION_FORMAT",
     "CHANNEL",
+    "NOT_CAPTURED",
     "NOT_CONFIGURED_MESSAGE",
     "PROVIDER_NAME",
     "IBMQuantumProvider",
     "IBMSdk",
     "QiskitIBMSdk",
     "Transpiled",
+    "two_qubit_gate_errors",
 ]
 
 PROVIDER_NAME: Final = "ibm_quantum"
@@ -275,16 +278,26 @@ def _two_qubit_gate_errors(props: Any, used: set[int]) -> dict[str, JSONValue]:
     return gates
 
 
-def _calibration(job: Any, qubits: Sequence[int]) -> dict[str, JSONValue]:
-    """Calibración al empezar a ejecutar, solo de los qubits físicos usados. Mejor esfuerzo:
-    lo que el SDK no da se omite, nunca se inventa."""
-    try:
-        props: Any = job.properties()
-    except Exception:  # la calibración es informativa: su falta no invalida el resultado
-        return {}
-    if props is None:
-        return {}
-    used = set(qubits)
+CALIBRATION_FORMAT: Final = "noise_calibration.v1"
+"""Valor de ``calibration.format`` en los registros con la calibración completa (#140)."""
+
+NOT_CAPTURED: Final[tuple[str, ...]] = (
+    "t2_star",
+    "cz_without_single_qubit_layer",
+    "crosstalk_leakage_and_measurement_dephasing",
+    "coherent_errors",
+    "drift_during_job",
+    "rep_delay",
+)
+"""Magnitudes que ``job.properties()`` no publica y que el registro declara sin rellenar:
+T2* (IBM da T2 de eco de Hahn), el error de la ``cz`` sin la capa de Cliffords de un qubit del
+RB, la diafonía, las fugas y el desfase de los espectadores durante la medida, los errores
+coherentes, la deriva durante el job y el ``rep_delay`` efectivo (#100)."""
+
+
+def _legacy_calibration(props: Any, used: set[int]) -> dict[str, JSONValue]:
+    """Captura anterior a #140, sin ``format``: respaldo si las propiedades no se pueden
+    normalizar con :func:`noise_calibration`."""
     data: dict[str, JSONValue] = {"source": "job.properties()"}
     last_update: Any = getattr(props, "last_update_date", None)
     if last_update is not None:
@@ -292,6 +305,62 @@ def _calibration(job: Any, qubits: Sequence[int]) -> dict[str, JSONValue]:
     data["qubits"] = {str(q): _qubit_calibration(props, q) for q in sorted(used)}
     data["two_qubit_gate_errors"] = _two_qubit_gate_errors(props, used)
     return data
+
+
+def two_qubit_gate_errors(gates: Sequence[Mapping[str, Any]]) -> dict[str, JSONValue]:
+    """Errores publicados de las puertas de dos qubits de ``gates`` (formato de
+    :func:`noise_calibration`), con la clave ``"{puerta}_{q0}_{q1}"`` de los registros
+    anteriores. Una puerta sin error publicado no aparece."""
+    errors: dict[str, JSONValue] = {}
+    for gate in gates:
+        gate_qubits = [int(q) for q in gate["qubits"]]
+        error = gate["error"]
+        if len(gate_qubits) == 2 and error is not None:
+            errors[f"{gate['gate']}_{gate_qubits[0]}_{gate_qubits[1]}"] = float(error)
+    return errors
+
+
+def _calibration(
+    job: Any, qubits: Sequence[int], backend: str | None = None
+) -> dict[str, JSONValue]:
+    """Calibración con la que se ejecutó el job, solo de los qubits físicos usados y de las
+    puertas entre ellos (#140).
+
+    ``job.properties()`` devuelve, según el SDK, las propiedades del backend al empezar a
+    ejecutar el job. Se normalizan con :func:`noise_calibration`, el mismo contrato que la
+    calibración de las predicciones, y se añaden ``format``, ``captured_at`` (hora de la
+    lectura), ``backend``, ``two_qubit_gate_errors`` (derivado de ``gates``) y
+    ``not_captured``. Lo que el SDK no da se omite o queda ``null``, nunca se inventa. Si las
+    propiedades no se pueden normalizar, se guarda la captura anterior (sin ``format``); si
+    no hay propiedades, un objeto vacío (el registro guardará ``null``)."""
+    try:
+        props: Any = job.properties()
+    except Exception:  # la calibración es informativa: su falta no invalida el resultado
+        return {}
+    if props is None:
+        return {}
+    try:
+        raw: Any = props.to_dict()
+    except Exception:  # sin to_dict no hay formato normalizado: queda el respaldo
+        raw = None
+    if isinstance(raw, Mapping):
+        try:
+            data = noise_calibration(
+                cast("Mapping[str, Any]", raw), qubits, source="job.properties()"
+            )
+        except ValueError:
+            pass
+        else:
+            data["format"] = CALIBRATION_FORMAT
+            data["captured_at"] = _utc_now()
+            if backend is not None:
+                data["backend"] = backend
+            data["two_qubit_gate_errors"] = two_qubit_gate_errors(
+                cast("list[Mapping[str, Any]]", data["gates"])
+            )
+            data["not_captured"] = list(NOT_CAPTURED)
+            return data
+    return _legacy_calibration(props, set(qubits))
 
 
 class IBMQuantumProvider:
@@ -605,7 +674,11 @@ class IBMQuantumProvider:
             timestamps={str(k): str(v) for k, v in timestamps_raw.items() if v},
             qpu_seconds=qpu_seconds,
             tags=tags,
-            calibration=_calibration(job, qubits) if snapshot.state == "done" else {},
+            calibration=(
+                _calibration(job, qubits, None if backend is None else str(backend.name))
+                if snapshot.state == "done"
+                else {}
+            ),
             error=snapshot.error,
         )
 

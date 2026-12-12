@@ -260,6 +260,27 @@ def test_full_flow_is_hardware_measured(
     assert load_record(path) == record
 
 
+def test_full_flow_records_the_complete_job_calibration(
+    factory: Callable[[Any], Session],
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    fakes: Any,
+    tmp_path: Path,
+) -> None:
+    """#140: el registro guarda la calibración del job con el contrato de las predicciones."""
+    fake_sdk.job_kwargs = {"properties": fakes.full_properties(20)}
+    session = _session(factory, ibm_env)
+    _, path = submit(session, get_experiment("bell"), shots=1024, out_dir=tmp_path)
+    record = collect(session, path, timeout_s=600, poll_interval_s=10)
+    calibration = record["calibration"]
+    assert calibration["format"] == "noise_calibration.v1"
+    assert calibration["backend"] == record["backend"]["name"]
+    assert set(calibration["qubits"]) == {"10", "11"}
+    assert calibration["qubits"]["10"]["prob_meas0_prep1"] == 0.03
+    assert calibration["two_qubit_gate_errors"]["cz_10_11"] == 4e-3
+    assert load_record(path) == record
+
+
 def test_submit_checks_the_estimate_before_listing_backends(
     factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:

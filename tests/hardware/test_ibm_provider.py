@@ -7,6 +7,7 @@ Sampler ni se listaron backends: abortar significa no gastar nada.
 from __future__ import annotations
 
 import dataclasses
+import re
 from typing import Any
 
 import pytest
@@ -24,7 +25,12 @@ from umbral.core.hardware import (
 from umbral.engines.conformance import bell
 from umbral.engines.ir import Circuit, CircuitBuilder
 from umbral.hardware.credentials import fingerprint
-from umbral.hardware.ibm import NOT_CONFIGURED_MESSAGE, IBMQuantumProvider
+from umbral.hardware.ibm import (
+    CALIBRATION_FORMAT,
+    NOT_CAPTURED,
+    NOT_CONFIGURED_MESSAGE,
+    IBMQuantumProvider,
+)
 from umbral.hardware.limits import MAX_JOB_TAGS, execution_limits
 
 API_KEY = "fake-api-key-0123456789abcdef"
@@ -637,3 +643,85 @@ def test_unmeasured_circuit_cannot_be_compiled(ibm_env: dict[str, str], fake_sdk
     (backend, *_) = provider.list_backends()
     with pytest.raises(ValueError, match="medida"):
         provider.compile(bell(), backend)
+
+
+# Calibración completa del job (#140, entrega C).
+
+
+def test_fetch_full_calibration_uses_the_prediction_contract(
+    ibm_env: dict[str, str], fake_sdk: Any, fakes: Any
+) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["DONE"], "properties": fakes.full_properties(20)}
+    provider, job_id, backend = _submitted(ibm_env, fake_sdk)
+    calibration: Any = provider.fetch(job_id, qubits=(10, 11)).calibration
+    assert calibration["format"] == CALIBRATION_FORMAT == "noise_calibration.v1"
+    assert calibration["source"] == "job.properties()"
+    assert calibration["last_update"] == "2026-12-10T11:00:00Z"
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z", calibration["captured_at"])
+    assert calibration["backend"] == backend
+    assert calibration["qubits"]["10"] == {
+        "t1_s": pytest.approx(110e-6),
+        "t2_s": pytest.approx(80e-6),
+        "readout_error": 0.02,
+        "prob_meas1_prep0": 0.01,
+        "prob_meas0_prep1": 0.03,
+        "readout_length_s": pytest.approx(1.2e-6),
+    }
+    cz = [g for g in calibration["gates"] if g["gate"] == "cz"]
+    assert [g["qubits"] for g in cz] == [[10, 11], [11, 10]]
+    assert all(g["error"] == 4e-3 and g["length_s"] == pytest.approx(68e-9) for g in cz)
+    assert calibration["two_qubit_gate_errors"] == {
+        "cx_10_11": 5e-3,
+        "cx_11_10": 5e-3,
+        "cz_10_11": 4e-3,
+        "cz_11_10": 4e-3,
+    }
+    assert calibration["not_captured"] == list(NOT_CAPTURED)
+    assert "t2_star" in NOT_CAPTURED
+    assert "rep_delay" in NOT_CAPTURED
+
+
+def test_full_calibration_never_invents_missing_values(
+    ibm_env: dict[str, str], fake_sdk: Any, fakes: Any
+) -> None:
+    props = fakes.full_properties(20)
+    data = props.to_dict()
+    for entry in data["qubits"]:  # sin P(1|0), P(0|1) ni duración de lectura
+        entry[:] = [p for p in entry if not p["name"].startswith(("prob_meas", "readout_length"))]
+    for gate in data["gates"]:  # sin duraciones de puerta ni error de la cz 10-11
+        gate["parameters"] = [p for p in gate["parameters"] if p["name"] != "gate_length"]
+        if gate["gate"] == "cz" and gate["qubits"] == [10, 11]:
+            gate["parameters"] = []
+    fake_sdk.job_kwargs = {"statuses": ["DONE"], "properties": props}
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    calibration: Any = provider.fetch(job_id, qubits=(10, 11)).calibration
+    assert calibration["format"] == CALIBRATION_FORMAT
+    for q in ("10", "11"):
+        assert set(calibration["qubits"][q]) == {"t1_s", "t2_s", "readout_error"}
+    assert all(g["length_s"] is None for g in calibration["gates"])
+    (cz_10_11,) = [g for g in calibration["gates"] if g["gate"] == "cz" and g["qubits"] == [10, 11]]
+    assert cz_10_11["error"] is None  # no publicado: null, nunca 0
+    assert "cz_10_11" not in calibration["two_qubit_gate_errors"]
+    assert calibration["two_qubit_gate_errors"]["cz_11_10"] == 4e-3
+
+
+@pytest.mark.parametrize("properties", [RuntimeError("sin propiedades"), "none"])
+def test_done_job_without_properties_has_empty_calibration(
+    ibm_env: dict[str, str], fake_sdk: Any, properties: object
+) -> None:
+    fake_sdk.job_kwargs = {"statuses": ["DONE"], "properties": properties}
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    assert dict(provider.fetch(job_id, qubits=(10, 11)).calibration) == {}
+
+
+def test_unnormalizable_properties_fall_back_to_the_previous_capture(
+    ibm_env: dict[str, str], fake_sdk: Any, fakes: Any
+) -> None:
+    # Las propiedades solo describen 5 qubits: noise_calibration rechaza el 10 y el 11.
+    fake_sdk.job_kwargs = {"statuses": ["DONE"], "properties": fakes.full_properties(5)}
+    provider, job_id, _ = _submitted(ibm_env, fake_sdk)
+    calibration: Any = provider.fetch(job_id, qubits=(10, 11)).calibration
+    assert "format" not in calibration
+    assert calibration["source"] == "job.properties()"
+    assert calibration["last_update"] == "2026-12-10T11:00:00Z"
+    assert set(calibration["qubits"]) == {"10", "11"}

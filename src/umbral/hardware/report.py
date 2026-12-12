@@ -447,20 +447,38 @@ def render_report(record: Mapping[str, Any]) -> str:
         lines += _circuit_section(record, index, circuit)
     calibration = cast("Mapping[str, Any] | None", record["calibration"])
     if calibration and calibration.get("qubits"):
-        lines += [
-            "## Calibración de los qubits usados",
-            "",
-            "| Qubit físico | T1 (s) | T2 (s) | Error de lectura |",
-            "|---:|---:|---:|---:|",
-        ]
+        complete = "format" in calibration  # noise_calibration.v1 (#140)
+        lines += ["## Calibración de los qubits usados", ""]
+        if complete:
+            lines += [
+                f"Calibración `{calibration['source']}` con `last_update` "
+                f"{calibration['last_update'] or 'no publicado'}, leída por UMBRAL a las "
+                f"{calibration['captured_at']}. Formato `{calibration['format']}`.",
+                "",
+                "| Qubit físico | T1 (s) | T2 (s) | Error de lectura | P(1\\|0) | P(0\\|1) "
+                "| Duración de lectura (s) |",
+                "|---:|---:|---:|---:|---:|---:|---:|",
+            ]
+        else:
+            lines += [
+                "| Qubit físico | T1 (s) | T2 (s) | Error de lectura |",
+                "|---:|---:|---:|---:|",
+            ]
         for qubit, values in sorted(
             cast("Mapping[str, Mapping[str, Any]]", calibration["qubits"]).items(),
             key=lambda item: int(item[0]),
         ):
-            lines.append(
+            row = (
                 f"| {qubit} | {_fmt(values.get('t1_s'))} | {_fmt(values.get('t2_s'))} | "
                 f"{_fmt(values.get('readout_error'))} |"
             )
+            if complete:
+                row += (
+                    f" {_fmt(values.get('prob_meas1_prep0'))} |"
+                    f" {_fmt(values.get('prob_meas0_prep1'))} |"
+                    f" {_fmt(values.get('readout_length_s'))} |"
+                )
+            lines.append(row)
         gates = cast("Mapping[str, float]", calibration.get("two_qubit_gate_errors") or {})
         if gates:
             lines += [
