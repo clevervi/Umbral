@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -108,3 +109,107 @@ def test_main_writes_json_and_summary(tmp_path: Path) -> None:
 def test_main_rejects_single_repeat() -> None:
     with pytest.raises(SystemExit):
         probe_runner.main(["--repeats", "1"])
+
+
+def test_main_annotation_is_single_line_parseable_notice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "probe.json"
+    argv = ["--output", str(out), "--annotation", "--repeats", "2", "--iterations", "100"]
+    assert probe_runner.main(argv) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    prefix = "::notice title=runner-probe::"
+    assert lines[0].startswith(prefix)
+    record = json.loads(_unescape(lines[0].removeprefix(prefix)))
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert record == probe_runner.compact_record(data)
+    # El artefacto guarda el informe completo, sin la anotación ni el registro compacto.
+    assert not out.read_text(encoding="utf-8").startswith("::")
+    assert "samples_s" in data["timing"]
+
+
+def test_compact_record_keys_and_missing_values() -> None:
+    record = probe_runner.compact_record(_minimal_probe(model="x"))
+    assert list(record) == [
+        "schema_version",
+        "collected_at",
+        "run_id",
+        "run_attempt",
+        "sha",
+        "image_os",
+        "image_version",
+        "arch",
+        "cpu",
+        "vcpu",
+        "avx2",
+        "avx512",
+        "ram_total_bytes",
+        "ram_available_bytes",
+        "disk_free_root_bytes",
+        "os",
+        "kernel",
+        "python",
+        "cv",
+    ]
+    assert record["collected_at"] == "2026-12-01T10:00:00+00:00"
+    assert record["image_os"] == "ubuntu24"
+
+    bare = _minimal_probe(model=None)
+    bare["runner"] = {}
+    bare["disk"] = []
+    bare["memory"] = {"total_bytes": None, "available_bytes": None}
+    record = probe_runner.compact_record(bare)
+    for key in ("run_id", "run_attempt", "sha", "image_os", "image_version", "cpu"):
+        assert record[key] is None
+    assert record["disk_free_root_bytes"] is None
+    assert record["ram_total_bytes"] is None
+
+
+def test_annotation_escapes_workflow_command_characters() -> None:
+    data = _minimal_probe(model="50%\r\nCPU\n::error::inyectado")
+    line = probe_runner.annotation_line(data)
+    body = line.split("::", 2)[2]
+    assert "\n" not in line
+    assert "\r" not in line
+    assert "%25" in body
+    assert "50%" not in body.replace("%25", "")
+    assert json.loads(_unescape(body))["cpu"] == "50%\r\nCPU\n::error::inyectado"
+
+
+def test_annotation_escapes_raw_newlines_if_json_contained_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # json.dumps ya codifica los saltos como \n; el escapado protege igualmente la línea.
+    monkeypatch.setattr(probe_runner.json, "dumps", lambda *a, **k: '{"a":"x\r\ny%"}')
+    line = probe_runner.annotation_line(_minimal_probe(model="x"))
+    assert line == '::notice title=runner-probe::{"a":"x%0D%0Ay%25"}'
+
+
+def test_annotation_requires_output() -> None:
+    with pytest.raises(SystemExit):
+        probe_runner.main(["--annotation"])
+
+
+def _unescape(body: str) -> str:
+    return body.replace("%0D", "\r").replace("%0A", "\n").replace("%25", "%")
+
+
+def _minimal_probe(model: str | None) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "collected_at": "2026-12-01T10:00:00+00:00",
+        "cpu": {
+            "model": model,
+            "machine": "x86_64",
+            "logical_cpus": 4,
+            "avx2": True,
+            "avx512": False,
+        },
+        "memory": {"total_bytes": 16 * 2**30, "available_bytes": 15 * 2**30},
+        "disk": [{"path": "/", "free_bytes": 10 * 2**30}],
+        "os": {"pretty_name": "Ubuntu 24.04.3 LTS", "kernel": "6.8.0"},
+        "python": {"version": "3.12.3"},
+        "timing": {"cv": 0.01},
+        "runner": {"ImageOS": "ubuntu24", "ImageVersion": "20261201.1", "GITHUB_RUN_ID": "1"},
+    }
