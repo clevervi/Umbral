@@ -38,10 +38,12 @@ from umbral.research.reversible_ecc import toffoli_point_addition
 
 __all__ = [
     "CALIBRATION_CZ_ERROR",
+    "COUNTERFACTUAL_P_HEADER",
     "CZ_PER_GATE",
     "MEASURED_CZ_LOSS",
     "MEASURED_HALF_RETENTION_CZ",
     "PUBLISHED_ECDLP_256",
+    "QEC_P_HEADER",
     "BeauregardCounts",
     "EvidenceClass",
     "FailureBound",
@@ -713,9 +715,19 @@ def scaling_markdown(rows: Sequence[ScalingRow]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def qec_markdown(rows: Sequence[QecRow]) -> str:
+QEC_P_HEADER: Final = "p físico supuesto (uniforme)"
+"""Encabezado de la columna de p en la tabla de estimaciones: tasas uniformes supuestas."""
+
+COUNTERFACTUAL_P_HEADER: Final = "Valor introducido en p por el modelo anterior (solo histórico)"
+"""Encabezado de la columna de p en el contrafactual histórico (#140): valores que el modelo
+anterior metía en la variable p, que no son tasas físicas."""
+
+
+def qec_markdown(rows: Sequence[QecRow], p_header: str = QEC_P_HEADER) -> str:
+    """Tabla Markdown de :func:`qec_rows`. ``p_header`` solo cambia el texto del encabezado de la
+    columna de p (el contrafactual usa :data:`COUNTERFACTUAL_P_HEADER`)."""
     lines = [
-        "| Carga | Qubits lógicos | Pasos no Clifford | p físico supuesto (uniforme) | d "
+        f"| Carga | Qubits lógicos | Pasos no Clifford | {p_header} | d "
         "| Qubits físicos | Tiempo |",
         "|---|---:|---:|---:|---:|---:|---|",
     ]

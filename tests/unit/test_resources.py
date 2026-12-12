@@ -14,10 +14,12 @@ from umbral.research import dlp, shor
 from umbral.research.ecdlp_toy import arithmetic_estimate
 from umbral.research.resources import (
     CALIBRATION_CZ_ERROR,
+    COUNTERFACTUAL_P_HEADER,
     CZ_PER_GATE,
     MEASURED_CZ_LOSS,
     MEASURED_HALF_RETENTION_CZ,
     PUBLISHED_ECDLP_256,
+    QEC_P_HEADER,
     QecRow,
     SurfaceCodeModel,
     beauregard_dense,
@@ -447,7 +449,12 @@ def test_counterfactual_is_kept_and_labelled() -> None:
     p_L por paso), en su recuadro y regeneradas con la convención antigua."""
     box = _section(_doc(), "**Contrafactual del modelo anterior (no es una estimación).**", "## 5.")
     model = SurfaceCodeModel(logical_error_unit="step")
-    assert qec_markdown(qec_rows(list(COUNTERFACTUAL_ERRORS), model)) in box
+    table = qec_markdown(qec_rows(list(COUNTERFACTUAL_ERRORS), model), COUNTERFACTUAL_P_HEADER)
+    assert table in box
+    assert QEC_P_HEADER not in box
+    assert "pérdida agregada observada" in box
+    assert "magnitud de calibración publicada" in box
+    assert "ninguna es una tasa física uniforme ni una tasa física por paso" in box
     per_cycle = surface_code_estimate(*BABBUSH, MEASURED_CZ_LOSS).distance
     assert per_cycle == 543
     assert f"daría d = {per_cycle} para la carga de Babbush et al. con 0,89 %" in box
