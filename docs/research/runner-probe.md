@@ -9,8 +9,8 @@ Sustituir las cifras nominales de GitHub (4 vCPU, 16 GB RAM, 14 GB SSD en `ubunt
 ## Cómo se mide
 
 - Script: [`scripts/probe_runner.py`](../../scripts/probe_runner.py), solo stdlib y `/proc`, sin instalar el paquete.
-- Workflow: [`probe.yml`](../../.github/workflows/probe.yml), manual (`workflow_dispatch`), `permissions: contents: read`, sin cron. Ejecuta en `ubuntu-latest` y, opcionalmente, en `ubuntu-24.04-arm`.
-- Salida: un JSON por runner como artefacto `probe-<runner>-<run_id>` (retención 14 días) y un resumen en la página del run.
+- Workflow: [`probe.yml`](../../.github/workflows/probe.yml), `permissions: contents: read`, sin cron. Se lanza a mano (`workflow_dispatch`) en `ubuntu-latest` y, opcionalmente, en `ubuntu-24.04-arm`; un fallo del runner ARM no invalida la sonda x86. También corre en los PRs que cambian la sonda o su workflow (solo x86, sin secretos), para validar el cambio.
+- Salida: un JSON por runner como artefacto `probe-<runner>-<run_id>` (retención 14 días), un resumen en la página del run y una anotación `runner-probe` con el registro compacto en JSON de una línea, que puede leerse con la API REST de check-runs (`GET /repos/{owner}/{repo}/check-runs/{job_id}/annotations`) sin descargar artefactos.
 
 Para lanzarlo: pestaña *Actions* → *probe* → *Run workflow*.
 
@@ -26,6 +26,21 @@ Para lanzarlo: pestaña *Actions* → *probe* → *Run workflow*.
 | `python` | Implementación, versión y ejecutable del Python del sistema |
 | `runner` | `ImageOS`, `ImageVersion`, `RUNNER_ARCH`, commit y `run_id` |
 | `timing` | 15 repeticiones de un bucle aritmético fijo: mínimo, mediana, máximo, desviación y coeficiente de variación |
+
+### Registro compacto (anotación `runner-probe`)
+
+Subconjunto estable del JSON, en este orden, pensado para la tabla de resultados. Un dato que la sonda no pudo leer sale como `null`, nunca como texto de relleno.
+
+| Clave | Origen |
+|---|---|
+| `schema_version`, `collected_at` | Versión del esquema y hora UTC de la medición |
+| `run_id`, `run_attempt`, `sha` | `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `GITHUB_SHA` |
+| `image_os`, `image_version` | `ImageOS`, `ImageVersion` del runner |
+| `arch`, `cpu`, `vcpu`, `avx2`, `avx512` | Bloque `cpu` |
+| `ram_total_bytes`, `ram_available_bytes` | Bloque `memory` |
+| `disk_free_root_bytes` | Disco libre en `/` |
+| `os`, `kernel`, `python` | `PRETTY_NAME`, versión del kernel y del Python del sistema |
+| `cv` | Coeficiente de variación del bucle |
 
 El bloque `timing` es solo un indicador grueso de ruido; la caracterización rigurosa es [#17](https://github.com/clevervi/Umbral/issues/17).
 

@@ -273,15 +273,67 @@ def markdown_summary(data: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def compact_record(data: dict[str, Any]) -> dict[str, Any]:
+    """Subconjunto estable de la sonda para la tabla de resultados de runner-probe.md.
+
+    Las claves están documentadas en ``docs/research/runner-probe.md`` y su orden es fijo. Un
+    dato que la sonda no pudo leer sale como ``None`` (``null`` en JSON), nunca como texto de
+    relleno: la tabla debe poder distinguir «ausente» de un valor medido.
+    """
+    cpu = data["cpu"]
+    memory = data["memory"]
+    runner = data["runner"]
+    root = next((d for d in data["disk"] if d["path"] == "/"), None)
+    return {
+        "schema_version": data["schema_version"],
+        "collected_at": data["collected_at"],
+        "run_id": runner.get("GITHUB_RUN_ID"),
+        "run_attempt": runner.get("GITHUB_RUN_ATTEMPT"),
+        "sha": runner.get("GITHUB_SHA"),
+        "image_os": runner.get("ImageOS"),
+        "image_version": runner.get("ImageVersion"),
+        "arch": cpu["machine"],
+        "cpu": cpu["model"],
+        "vcpu": cpu["logical_cpus"],
+        "avx2": cpu["avx2"],
+        "avx512": cpu["avx512"],
+        "ram_total_bytes": memory["total_bytes"],
+        "ram_available_bytes": memory["available_bytes"],
+        "disk_free_root_bytes": root["free_bytes"] if root else None,
+        "os": data["os"]["pretty_name"],
+        "kernel": data["os"]["kernel"],
+        "python": data["python"]["version"],
+        "cv": data["timing"]["cv"],
+    }
+
+
+def annotation_line(data: dict[str, Any]) -> str:
+    """Comando de workflow ``::notice`` con el registro compacto en JSON de una línea.
+
+    Las anotaciones se pueden leer con la API REST de check-runs, sin descargar artefactos.
+    Se escapan ``%``, ``\r`` y ``\n`` como exige la sintaxis de comandos de workflow.
+    """
+    body = json.dumps(compact_record(data), ensure_ascii=False, separators=(",", ":"))
+    body = body.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    return f"::notice title=runner-probe::{body}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     parser.add_argument("--output", type=Path, help="Ruta del JSON (por defecto, stdout).")
     parser.add_argument("--summary", type=Path, help="Añade un resumen Markdown a este archivo.")
     parser.add_argument("--repeats", type=int, default=15, help="Repeticiones del bucle.")
     parser.add_argument("--iterations", type=int, default=200_000, help="Tamaño del bucle.")
+    parser.add_argument(
+        "--annotation",
+        action="store_true",
+        help="Emite en stdout un ::notice con el registro compacto (requiere --output).",
+    )
     args = parser.parse_args(argv)
     if args.repeats < 2 or args.iterations < 1:
         parser.error("--repeats debe ser >= 2 y --iterations >= 1")
+    if args.annotation and not args.output:
+        parser.error("--annotation requiere --output para no mezclar el JSON con la anotación")
 
     data = collect(args.repeats, args.iterations)
     payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
@@ -292,6 +344,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as fh:
             fh.write(markdown_summary(data))
+    if args.annotation:
+        sys.stdout.write(annotation_line(data) + "\n")
     return 0
 
 
