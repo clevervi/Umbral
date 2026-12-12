@@ -49,6 +49,10 @@ LARGE_PRIMES = [
     2**255 - 19,
     2**256 - 189,
 ]
+INVERSIONS = ("mod_inv", "mod_inv_folded", "mod_div")
+BATCH_EXHAUSTIVE = ("mod_inv_folded", "mod_div")
+"""Variantes de #142: su prueba exhaustiva usa el simulador por lotes, que llega a todos los
+primos de 8 bits en el tiempo que el simulador de bits tarda en los de 5."""
 CONSTANT = 0x5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
 """Constante de las operaciones con constante; se reduce módulo p."""
 
@@ -56,7 +60,7 @@ CONSTANT = 0x5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
 def _keys(name: OperationName) -> list[str]:
     """Registros de entrada con valor libre: sin el control y sin el producto, que empieza a 0
     en ``mod_mul`` y ``mod_square``."""
-    out = "z" if name in ("mod_mul", "mod_square") else None
+    out = "z" if name in ("mod_mul", "mod_square", "mod_div") else None
     return [k for k in operation_registers(name, 2) if k not in ("control", out)]
 
 
@@ -76,6 +80,8 @@ def _check(name: OperationName, p: int, inputs: dict[str, int]) -> None:
 @pytest.mark.parametrize("p", SMALL_PRIMES)
 @pytest.mark.parametrize("name", OPERATIONS)
 def test_exhaustive_against_classical_oracle(name: OperationName, p: int) -> None:
+    if name in BATCH_EXHAUSTIVE:
+        pytest.skip("exhaustivo con el simulador por lotes en test_inversion_variants.py")
     top = (1 << p.bit_length()) if name == "add" else p
     for values in itertools.product(range(top), repeat=_arity(name)):
         inputs = _inputs(name, values)
@@ -89,13 +95,13 @@ def test_exhaustive_against_classical_oracle(name: OperationName, p: int) -> Non
 @pytest.mark.parametrize("p", SAMPLED_PRIMES + LARGE_PRIMES)
 @pytest.mark.parametrize("name", OPERATIONS)
 def test_sampled_against_classical_oracle(name: OperationName, p: int) -> None:
-    if name == "mod_inv" and p in LARGE_PRIMES[1:]:
+    if name in INVERSIONS and p in LARGE_PRIMES[1:]:
         pytest.skip("la inversión de 256 bits se prueba con un solo módulo (unos 5 s)")
     rng = random.Random(f"132-{name}-{p}")  # noqa: S311 - casos de prueba
     top = (1 << p.bit_length()) if name == "add" else p
     big = p.bit_length() > 64
-    samples = (1 if name == "mod_inv" else 4) if big else 40
-    edge = [] if big and name == "mod_inv" else [0, top - 1]
+    samples = (1 if name in INVERSIONS else 4) if big else 40
+    edge = [] if big and name in INVERSIONS else [0, top - 1]
     for i in range(samples):
         values = tuple(
             edge[i] if i < len(edge) else rng.randrange(top) for _ in range(_arity(name))
@@ -207,6 +213,8 @@ def test_counter_matches_built_circuit(name: OperationName, p: int) -> None:
 @pytest.mark.parametrize("p", SMALL_PRIMES + SAMPLED_PRIMES + LARGE_PRIMES)
 @pytest.mark.parametrize("name", OPERATIONS)
 def test_toffoli_closed_form(name: OperationName, p: int) -> None:
+    if name in BATCH_EXHAUSTIVE and p in LARGE_PRIMES[1:]:
+        pytest.skip("las variantes de #142 se cuentan a 256 bits con un solo módulo")
     assert count_operation(name, p, CONSTANT).toffoli == toffoli_formula(name, p.bit_length())
 
 
@@ -256,6 +264,8 @@ QUBIT_FORMULAS = {
     "mod_square": lambda n: 4 * n + 4,
     "mod_mul_constant": lambda n: 4 * n + 4,
     "mod_inv": lambda n: 12 * n + 6,
+    "mod_inv_folded": lambda n: 12 * n + 6,
+    "mod_div": lambda n: 13 * n + 6,
 }
 
 

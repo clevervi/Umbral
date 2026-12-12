@@ -31,13 +31,15 @@ from __future__ import annotations
 import random
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, Literal
 
 from umbral.engines.ir import Circuit
 from umbral.research.ecdlp_toy import EllipticCurve, Point, synthetic_curve
 from umbral.research.reversible_arithmetic import (
+    BatchSimulator,
     BitSimulator,
     BuilderSink,
+    DepthCounter,
     GateCounter,
     GateSink,
     Machine,
@@ -46,29 +48,46 @@ from umbral.research.reversible_arithmetic import (
     controlled_mod_add,
     largest_prime_below,
     mod_add_constant,
+    mod_div,
     mod_inv,
     mod_mul,
     mod_square,
 )
 
 __all__ = [
+    "DIVISIONS",
+    "DIVISION_DEPTH_BITS",
     "EXCEPTIONAL_SAMPLES",
     "POINT_ADDITION_BITS",
     "POINT_ADDITION_REGISTERS",
+    "DivisionMethod",
     "ExceptionalRow",
     "PointAdditionResources",
     "build_point_addition",
     "count_point_addition",
+    "division_comparison_markdown",
+    "division_comparison_rows",
+    "division_depth_markdown",
     "evaluate_point_addition",
+    "evaluate_point_addition_batch",
     "exceptional_markdown",
     "exceptional_paths",
     "exceptional_rows",
     "is_exceptional",
     "point_add_constant",
+    "point_addition_depth",
     "point_addition_markdown",
+    "point_addition_qubits",
     "point_addition_rows",
     "toffoli_point_addition",
 ]
+
+DivisionMethod = Literal["bennett", "fused"]
+"""Cómo se calcula λ ← y/x: ``"bennett"`` (línea base de #134: inversión con Bennett,
+multiplicación y descomputación de la inversa, cuatro pasadas de Kaliski) o ``"fused"``
+(:func:`~umbral.research.reversible_arithmetic.mod_div`, dos pasadas, #142)."""
+
+DIVISIONS: Final[tuple[DivisionMethod, ...]] = ("bennett", "fused")
 
 POINT_ADDITION_REGISTERS: Final = ("control", "x", "y")
 """Registros de datos, en el orden en que se reservan: control (1 qubit), x e y (n + 1)."""
@@ -79,11 +98,21 @@ def _run(steps: Sequence[Step], inverse: bool) -> None:
         step(inverse)
 
 
-def _divide(m: Machine, y: Sequence[int], x: Sequence[int], lam: list[int], p: int) -> Step:
+def _divide(  # noqa: PLR0913, PLR0917 - registros, módulo y método
+    m: Machine,
+    y: Sequence[int],
+    x: Sequence[int],
+    lam: list[int],
+    p: int,
+    division: DivisionMethod = "bennett",
+) -> Step:
     """Paso que hace λ ← y/x con λ a 0 (0 si x = 0). Su inverso borra λ si vale y/x."""
     n = len(x) - 1
 
     def step(inv: bool) -> None:
+        if division == "fused":
+            mod_div(m, x[:n], y[:n], lam, p, inverse=inv)
+            return
         t = m.borrow(n + 1)
         _run(
             [
@@ -166,12 +195,17 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     p: int,
     *,
     inverse: bool = False,
+    division: DivisionMethod = "bennett",
 ) -> None:
     """(x, y) ← (x, y) + c·P en el sitio, con x e y de n + 1 qubits en [0, p).
 
     Correcto para todo punto afín R si c = 0, y para R afín no excepcional si c = 1
-    (:func:`is_exceptional`). Con ``inverse`` resta c·P.
+    (:func:`is_exceptional`). Con ``inverse`` resta c·P. ``division`` elige cómo se calcula y
+    se borra λ (:data:`DivisionMethod`); las dos dan el mismo resultado para toda entrada con
+    x, y en [0, p), casos excepcionales incluidos (#142).
     """
+    if division not in DIVISIONS:
+        raise ValueError(f"división desconocida: {division!r}; opciones: {DIVISIONS}")
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
         raise ValueError(f"point_add_constant necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
@@ -180,12 +214,12 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     steps: list[Step] = [
         lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
         lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
-        _divide(m, y, x, lam, p),
+        _divide(m, y, x, lam, p, division),
         _controlled_product(m, control, lam, x, y, p, subtract=True),
         lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
         _controlled_product(m, control, lam, None, x, p, subtract=True),
         _controlled_product(m, control, lam, x, y, p, subtract=False),
-        lambda i: _divide(m, y, x, lam, p)(not i),
+        lambda i: _divide(m, y, x, lam, p, division)(not i),
         lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
         _controlled_negate(m, control, x, p),
         lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i),
@@ -216,40 +250,101 @@ class PointAdditionResources:
     x: int
 
 
-def _apply(p: int, point: tuple[int, int], sink: GateSink) -> tuple[dict[str, list[int]], int]:
+def _apply(
+    p: int, point: tuple[int, int], sink: GateSink, division: DivisionMethod = "bennett"
+) -> tuple[dict[str, list[int]], int]:
     n = p.bit_length()
     m = Machine(sink, QubitPool())
     regs = {"control": m.pool.register(1), "x": m.pool.register(n + 1), "y": m.pool.register(n + 1)}
-    point_add_constant(m, regs["control"][0], regs["x"], regs["y"], point, p)
+    point_add_constant(m, regs["control"][0], regs["x"], regs["y"], point, p, division=division)
     return regs, m.pool.num_qubits
 
 
-def build_point_addition(p: int, point: tuple[int, int]) -> Circuit:
+def build_point_addition(
+    p: int, point: tuple[int, int], *, division: DivisionMethod = "bennett"
+) -> Circuit:
     """Circuito de la IR de la suma controlada de ``point`` módulo p."""
     sink = BuilderSink()
-    _, total = _apply(p, point, sink)
+    _, total = _apply(p, point, sink, division)
     return sink.circuit(total, name=f"point_add_p{p}")
 
 
-def count_point_addition(p: int, point: tuple[int, int]) -> PointAdditionResources:
+def count_point_addition(
+    p: int, point: tuple[int, int], *, division: DivisionMethod = "bennett"
+) -> PointAdditionResources:
     """Recuento exacto del mismo generador que construye el circuito, sin guardar puertas."""
     counter = GateCounter()
-    _, total = _apply(p, point, counter)
+    _, total = _apply(p, point, counter, division)
     return PointAdditionResources(
         p.bit_length(), total, counter.ccx_count, counter.cx_count, counter.x_count
     )
 
 
-def toffoli_point_addition(n: int) -> int:
-    """Toffoli de la suma de puntos en función de n = bits de p, en forma cerrada: cuatro
-    inversiones (dos por división), ocho multiplicaciones o cuadrados, cinco sumas de constante
-    controladas y la negación controlada. Los tests la comparan con
-    :func:`count_point_addition`."""
+def point_addition_depth(
+    p: int, point: tuple[int, int], *, division: DivisionMethod = "bennett"
+) -> int:
+    """Profundidad Toffoli de la suma controlada con
+    :class:`~umbral.research.reversible_arithmetic.DepthCounter` (#142)."""
+    counter = DepthCounter()
+    _apply(p, point, counter, division)
+    return counter.depth
+
+
+def toffoli_point_addition(n: int, division: DivisionMethod = "bennett") -> int:
+    """Toffoli de la suma de puntos en función de n = bits de p, en forma cerrada.
+
+    ``"bennett"``: cuatro inversiones (dos por división), ocho multiplicaciones o cuadrados,
+    cinco sumas de constante controladas y la negación controlada, 616n² + 331n + 8.
+    ``"fused"``: cada división pasa de 2·(122n² + 48n) + 16n² + 4n - 4 a 128n² + 48n - 4
+    (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Los tests las
+    comparan con :func:`count_point_addition`."""
+    if division == "fused":
+        return 352 * n * n + 227 * n + 8
     return 616 * n * n + 331 * n + 8
 
 
+def point_addition_qubits(n: int, division: DivisionMethod = "bennett") -> int:
+    """Qubits de la suma de puntos: 14n + 10 con Bennett, 13n + 9 con la división fusionada,
+    que no necesita el registro de la inversa."""
+    return 13 * n + 9 if division == "fused" else 14 * n + 10
+
+
+def evaluate_point_addition_batch(
+    p: int,
+    point: tuple[int, int],
+    inputs: Sequence[tuple[int, int, int]],
+    *,
+    division: DivisionMethod = "bennett",
+) -> list[tuple[int, int, int, bool]]:
+    """Aplica la suma controlada a muchos estados de la base a la vez con
+    :class:`~umbral.research.reversible_arithmetic.BatchSimulator` (#142).
+
+    ``inputs`` son tripletas (c, x₁, y₁). Devuelve, para cada una, (c, x, y, limpio): el estado
+    final de los registros de datos y si todas las ancillas volvieron a 0. Si no están limpias,
+    x e y no tienen significado. No falla en los casos excepcionales: los marca."""
+    n = p.bit_length()
+    pool = QubitPool()
+    initial = {"control": pool.register(1), "x": pool.register(n + 1), "y": pool.register(n + 1)}
+    sim = BatchSimulator(len(inputs))
+    for key, column in zip(("control", "x", "y"), zip(*inputs, strict=True), strict=True):
+        sim.write(initial[key], [v % p if key != "control" else v for v in column])
+    regs, total = _apply(p, point, sim, division)
+    data = {q for reg in regs.values() for q in reg}
+    dirty = sim.dirty | sim.nonzero([q for q in range(total) if q not in data])
+    controls, xs, ys = (sim.read(regs[key]) for key in ("control", "x", "y"))
+    return [
+        (c, x, y, not (dirty >> k) & 1)
+        for k, (c, x, y) in enumerate(zip(controls, xs, ys, strict=True))
+    ]
+
+
 def evaluate_point_addition(
-    p: int, point: tuple[int, int], control: int, start: tuple[int, int]
+    p: int,
+    point: tuple[int, int],
+    control: int,
+    start: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
 ) -> tuple[int, int]:
     """Aplica la suma controlada a un estado de la base con :class:`BitSimulator` y devuelve
     (x, y). Falla con ``AssertionError`` si alguna ancilla queda sucia (casos excepcionales)."""
@@ -260,7 +355,7 @@ def evaluate_point_addition(
     sim.write(initial["control"], control)
     sim.write(initial["x"], start[0] % p)
     sim.write(initial["y"], start[1] % p)
-    regs, total = _apply(p, point, sim)
+    regs, total = _apply(p, point, sim, division)
     data = {q for reg in regs.values() for q in reg}
     leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
     if leftover:
@@ -396,4 +491,59 @@ def exceptional_markdown(rows: Sequence[ExceptionalRow]) -> str:
             f"| {row.field_bits} | {row.prime} | {row.order} | {row.counting_qubits} | {paths}"
             f" | {row.exceptional} | {row.fraction:.4f} |".replace(".", ",")
         )
+    return "\n".join(lines)
+
+
+def division_comparison_rows(
+    bits: Sequence[int] = POINT_ADDITION_BITS,
+) -> list[tuple[int, int, int, int, int]]:
+    """(n, qubits y Toffoli con Bennett, qubits y Toffoli con la división fusionada) de la suma
+    controlada, de las formas cerradas que los tests comparan con :func:`count_point_addition`
+    (#142)."""
+    return [
+        (
+            n,
+            point_addition_qubits(n),
+            toffoli_point_addition(n),
+            point_addition_qubits(n, "fused"),
+            toffoli_point_addition(n, "fused"),
+        )
+        for n in bits
+    ]
+
+
+def division_comparison_markdown(rows: Sequence[tuple[int, int, int, int, int]]) -> str:
+    lines = [
+        "| n | Qubits (Bennett) | Toffoli (Bennett) | Qubits (fusionada) | Toffoli (fusionada) "
+        "| Cociente de Toffoli |",
+        "|---:|---:|---:|---:|---:|---:|",
+    ]
+    for n, qb, tb, qf, tf in rows:
+        ratio = f"{tf / tb:.3f}".replace(".", ",")
+        tb_s, tf_s = (f"{v:,}".replace(",", " ") for v in (tb, tf))
+        lines.append(f"| {n} | {qb} | {tb_s} | {qf} | {tf_s} | {ratio} |")
+    return "\n".join(lines)
+
+
+DIVISION_DEPTH_BITS: Final = (8, 16, 32)
+"""Tamaños de la tabla de profundidad de la suma de puntos (#142)."""
+
+_DEPTH_POINT: Final = (3, 5)
+"""Punto clásico de la tabla de profundidad: la profundidad no depende de él, solo las ``x`` y
+``cx``, que no cuentan."""
+
+
+def division_depth_markdown(bits: Sequence[int] = DIVISION_DEPTH_BITS) -> str:
+    """Profundidad Toffoli de la suma controlada con cada división, medida con
+    :func:`point_addition_depth` módulo el mayor primo de n bits."""
+    lines = [
+        "| n | Profundidad (Bennett) | Profundidad (fusionada) | Cociente |",
+        "|---:|---:|---:|---:|",
+    ]
+    for n in bits:
+        p = largest_prime_below(n)
+        base, fused = (point_addition_depth(p, _DEPTH_POINT, division=d) for d in DIVISIONS)
+        ratio = f"{fused / base:.3f}".replace(".", ",")
+        base_s, fused_s = (f"{v:,}".replace(",", " ") for v in (base, fused))
+        lines.append(f"| {n} | {base_s} | {fused_s} | {ratio} |")
     return "\n".join(lines)
