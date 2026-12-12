@@ -8,8 +8,12 @@ algoritmo completo y la compara con las estimaciones publicadas. Supuestos, todo
 - **QFT semiclásica** (Griffiths y Niu, *PRL* 76, 3228, 1996): un solo qubit de control que se
   mide y se reutiliza, así que los qubits lógicos son los de una suma de puntos, 14n + 10.
 - La QFT semiclásica solo añade rotaciones de un qubit controladas clásicamente: no suma Toffoli.
-- Se ignoran los casos excepcionales, cuya fracción mide :func:`~umbral.research.reversible_ecc.
-  exceptional_rows`.
+- El registro de punto empieza en s·G con s uniforme en [1, r). Los recuentos ignoran los casos
+  excepcionales: con ese s, la fracción media de caminos con alguna suma excepcional es como mucho
+  4t/(r - 1) (demostrado, :func:`~umbral.research.reversible_ecc.average_exceptional_bound`;
+  < 2⁻²⁴⁵ a 256 bits si G tiene orden primo) y la probabilidad de éxito cambia como mucho en
+  √(2ε). Supone además que cada componente es correcto para todo n, lo que solo está probado
+  exhaustivamente en tamaños pequeños y muestreado hasta 256 bits (#141).
 
 Los recuentos son exactos para la construcción de UMBRAL (clase ``simulated``): salen de la forma
 cerrada de la suma de puntos, que los tests comparan con el generador de circuitos. Las cifras de
