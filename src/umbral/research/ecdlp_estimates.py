@@ -1,0 +1,203 @@
+"""Recursos lógicos del algoritmo de Shor para el ECDLP con la aritmética de UMBRAL (#47).
+
+Junta la suma de puntos controlada de :mod:`umbral.research.reversible_ecc` (#134) en el
+algoritmo completo y la compara con las estimaciones publicadas. Supuestos, todos declarados:
+
+- **2(n + 1) sumas de puntos controladas**, t = n + 1 qubits por exponente (por la cota de
+  Hasse, el orden r < 2ⁿ⁺¹). Roetteler et al. (2017) cuentan 2n.
+- **QFT semiclásica** (Griffiths y Niu, *PRL* 76, 3228, 1996): un solo qubit de control que se
+  mide y se reutiliza, así que los qubits lógicos son los de una suma de puntos, 14n + 10.
+- La QFT semiclásica solo añade rotaciones de un qubit controladas clásicamente: no suma Toffoli.
+- Se ignoran los casos excepcionales, cuya fracción mide :func:`~umbral.research.reversible_ecc.
+  exceptional_rows`.
+
+Los recuentos son exactos para la construcción de UMBRAL (clase ``simulated``): salen de la forma
+cerrada de la suma de puntos, que los tests comparan con el generador de circuitos. Las cifras de
+otros trabajos son ``published`` (:data:`umbral.research.resources.PUBLISHED_ECDLP_256` y la
+tabla 1 de Roetteler et al.). Nada aquí usa claves ni curvas reales (UMBRAL-0008).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from umbral.research.resources import PUBLISHED_ECDLP_256
+from umbral.research.reversible_arithmetic import toffoli_formula
+from umbral.research.reversible_ecc import toffoli_point_addition
+
+__all__ = [
+    "ESTIMATE_BITS",
+    "RNSL_TABLE1",
+    "T_PER_TOFFOLI",
+    "ComponentRow",
+    "EcdlpEstimate",
+    "component_markdown",
+    "component_rows",
+    "ecdlp_estimate",
+    "ecdlp_markdown",
+    "ecdlp_rows",
+    "literature_markdown",
+    "point_additions",
+]
+
+ESTIMATE_BITS: Final = (8, 16, 32, 64, 128, 192, 256)
+
+T_PER_TOFFOLI: Final = 7
+"""Puertas T por Toffoli sin medidas ni ancillas (Amy, Maslov, Mosca y Roetteler, *IEEE TCAD*
+32(6), 2013). Con medidas y corrección clásica bastan 4 (Jones, *PRA* 87, 022328, 2013)."""
+
+
+_SUPERSCRIPT: Final = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+
+def _sci(value: float) -> str:
+    """Notación científica con coma decimal (1,23·10⁴), como en :mod:`umbral.research.resources`;
+    enteros pequeños tal cual."""
+    if abs(value) < 1e4 and float(value).is_integer():
+        return str(int(value))
+    exponent = math.floor(math.log10(abs(value)))
+    mantissa = value / 10**exponent
+    if round(abs(mantissa), 2) >= 10:  # pragma: no cover - redondeo en el borde
+        mantissa, exponent = mantissa / 10, exponent + 1
+    return f"{mantissa:.2f}".replace(".", ",") + "·10" + str(exponent).translate(_SUPERSCRIPT)
+
+
+def point_additions(n: int) -> int:
+    """Sumas de puntos controladas del algoritmo: 2(n + 1)."""
+    return 2 * (n + 1)
+
+
+@dataclass(frozen=True, slots=True)
+class EcdlpEstimate:
+    """Algoritmo de Shor para el ECDLP sobre un primo de n bits con la construcción de UMBRAL."""
+
+    field_bits: int
+    additions: int
+    logical_qubits: int
+    toffoli: int
+
+    @property
+    def t_gates(self) -> int:
+        return T_PER_TOFFOLI * self.toffoli
+
+
+def ecdlp_estimate(n: int) -> EcdlpEstimate:
+    if n < 2:
+        raise ValueError(f"n debe ser ≥ 2; recibido {n}")
+    additions = point_additions(n)
+    return EcdlpEstimate(n, additions, 14 * n + 10, additions * toffoli_point_addition(n))
+
+
+def ecdlp_rows(bits: Sequence[int] = ESTIMATE_BITS) -> list[EcdlpEstimate]:
+    return [ecdlp_estimate(n) for n in bits]
+
+
+def _log2(n: int) -> float:
+    return math.log2(n)
+
+
+RNSL_TABLE1: Final[dict[str, tuple[Callable[[int], float], Callable[[int], int]]]] = {
+    "mod_mul": (lambda n: 16 * n * n * _log2(n) - 26.3 * n * n, lambda n: 5 * n + 4),
+    "mod_square": (lambda n: 16 * n * n * _log2(n) - 26.3 * n * n, lambda n: 4 * n + 5),
+    "mod_inv": (
+        lambda n: 32 * n * n * _log2(n),
+        lambda n: 7 * n + 2 * math.ceil(_log2(n)) + 9,
+    ),
+    "point_addition": (
+        lambda n: 224 * n * n * _log2(n) + 2045 * n * n,
+        lambda n: 9 * n + 2 * math.ceil(_log2(n)) + 10,
+    ),
+}
+"""Toffoli y qubits de Roetteler, Naehrig, Svore y Lauter (2017, arXiv:1706.06752, tabla 1 y
+§5): multiplicación y cuadrado de Montgomery, inversión y suma de puntos controlada. Sus
+sumadores de constantes no usan ancillas y cuestan O(n log n) Toffoli; los de UMBRAL cargan la
+constante en n ancillas y cuestan 2n."""
+
+
+@dataclass(frozen=True, slots=True)
+class ComponentRow:
+    operation: str
+    umbral_toffoli: int
+    umbral_qubits: int
+    rnsl_toffoli: float
+    rnsl_qubits: int
+
+
+_UMBRAL_QUBITS: Final[dict[str, Callable[[int], int]]] = {
+    "mod_mul": lambda n: 5 * n + 4,
+    "mod_square": lambda n: 4 * n + 4,
+    "mod_inv": lambda n: 12 * n + 6,
+    "point_addition": lambda n: 14 * n + 10,
+}
+
+
+def component_rows(n: int = 256) -> list[ComponentRow]:
+    rows: list[ComponentRow] = []
+    for op, (rnsl_toffoli, rnsl_qubits) in RNSL_TABLE1.items():
+        toffoli = (
+            toffoli_point_addition(n) if op == "point_addition" else toffoli_formula(op, n)  # pyright: ignore[reportArgumentType]
+        )
+        rows.append(
+            ComponentRow(op, toffoli, _UMBRAL_QUBITS[op](n), rnsl_toffoli(n), rnsl_qubits(n))
+        )
+    return rows
+
+
+_NAMES: Final = {
+    "mod_mul": "Multiplicación modular",
+    "mod_square": "Cuadrado modular",
+    "mod_inv": "Inversión modular",
+    "point_addition": "Suma de puntos controlada",
+}
+
+
+def component_markdown(rows: Sequence[ComponentRow]) -> str:
+    lines = [
+        "| Operación | Toffoli UMBRAL | Toffoli RNSL | Cociente | Qubits UMBRAL | Qubits RNSL |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        lines.append(
+            f"| {_NAMES[r.operation]} | {_sci(r.umbral_toffoli)} | {_sci(r.rnsl_toffoli)} | "
+            f"{r.rnsl_toffoli / r.umbral_toffoli:.1f}".replace(".", ",")
+            + f" | {r.umbral_qubits} | {r.rnsl_qubits} |"
+        )
+    return "\n".join(lines)
+
+
+def ecdlp_markdown(rows: Sequence[EcdlpEstimate]) -> str:
+    lines = [
+        "| n | Sumas de puntos | Qubits lógicos | Toffoli | T (7 por Toffoli) |",
+        "|---:|---:|---:|---:|---:|",
+    ]
+    lines += [
+        f"| {r.field_bits} | {r.additions} | {r.logical_qubits} | {_sci(r.toffoli)} | "
+        f"{_sci(r.t_gates)} |"
+        for r in rows
+    ]
+    return "\n".join(lines)
+
+
+def literature_markdown(n: int = 256) -> str:
+    """UMBRAL frente a cada estimación publicada de :data:`PUBLISHED_ECDLP_256`."""
+    ours = ecdlp_estimate(n)
+    lines = [
+        "| Trabajo | Estado | Qubits lógicos | Toffoli | Toffoli de UMBRAL / publicado |",
+        "|---|---|---:|---:|---:|",
+        f"| UMBRAL, aritmética reversible (este trabajo) | `simulated` | {ours.logical_qubits} | "
+        f"{_sci(ours.toffoli)} | 1 |",
+    ]
+    for est in PUBLISHED_ECDLP_256:
+        if est.toffoli is None or est.logical_qubits is None:
+            continue
+        ratio = ours.toffoli / est.toffoli
+        status = "revisado" if est.status == "peer_reviewed" else "preprint"
+        lines.append(
+            f"| {est.reference} | {status} | {est.logical_qubits} | {_sci(est.toffoli)} | "
+            + (f"{ratio:.2g}" if ratio < 10 else f"{ratio:.0f}").replace(".", ",")
+            + " |"
+        )
+    return "\n".join(lines)

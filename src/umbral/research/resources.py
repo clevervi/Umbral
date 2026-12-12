@@ -32,6 +32,7 @@ from typing import Final, Literal
 
 from umbral.research.arithmetic import mod_inverse, mod_pow
 from umbral.research.ecdlp_toy import arithmetic_estimate
+from umbral.research.reversible_ecc import toffoli_point_addition
 
 __all__ = [
     "CZ_PER_GATE",
@@ -444,7 +445,9 @@ def _umbral_workload() -> tuple[int, float]:
 def qec_rows(
     physical_errors: Sequence[float], model: SurfaceCodeModel | None = None
 ) -> list[QecRow]:
-    """Modelo de superficie para tres cargas de 256 bits y varias tasas de error físico."""
+    """Modelo de superficie para cuatro cargas de 256 bits y varias tasas de error físico. La
+    última es el ECDLP con la suma de puntos de :mod:`umbral.research.reversible_ecc` (#47):
+    14n + 10 qubits con QFT semiclásica y 2(n + 1) sumas de puntos."""
     umbral_qubits, umbral_steps = _umbral_workload()
     babbush = PUBLISHED_ECDLP_256[2]
     rnsl = PUBLISHED_ECDLP_256[0]
@@ -452,6 +455,11 @@ def qec_rows(
         ("Babbush et al. 2026 (1450 q, 7·10⁷ Toffoli)", babbush.logical_qubits or 0, 7e7),
         ("Roetteler et al. 2017 (2330 q, 1,26·10¹¹ Toffoli)", rnsl.logical_qubits or 0, 1.26e11),
         ("UMBRAL, Beauregard, logaritmo discreto n = 256", umbral_qubits, umbral_steps),
+        (
+            "UMBRAL, aritmética reversible, ECDLP n = 256 (3594 q, 2,08·10¹⁰ Toffoli)",
+            14 * 256 + 10,
+            float(2 * 257 * toffoli_point_addition(256)),
+        ),
     ]
     return [
         QecRow(name, qubits, steps, surface_code_estimate(qubits, steps, p, model))
