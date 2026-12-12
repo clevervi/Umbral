@@ -1,6 +1,6 @@
 # Predicciones con ruido
 
-Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104), [#89](https://github.com/clevervi/Umbral/issues/89), [#91](https://github.com/clevervi/Umbral/issues/91) y [#135](https://github.com/clevervi/Umbral/issues/135), M10. Estado: **6 predicciones publicadas** (2026-12-10 a 2026-12-12). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después. La de `qft_qpe` aprobó ese experimento para enviarlo, y la [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) lo midió después. La de `ecdlp_toy` aprobó ese experimento para enviarlo, y la [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) lo midió después, con un veredicto `inconclusive` en lugar del `pass` predicho. La de `reversible_pieces` aprobó ese experimento para enviarlo; aún no se ha medido.
+Issues: [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104), [#89](https://github.com/clevervi/Umbral/issues/89), [#91](https://github.com/clevervi/Umbral/issues/91) y [#135](https://github.com/clevervi/Umbral/issues/135), M10. Estado: **6 predicciones publicadas** (2026-12-10 a 2026-12-12). La de `ghz8` aprobó la etapa de 8 qubits, y la [ejecución 5](hardware-runs.md#ejecución-5-ghz-de-8-qubits-con-m3-en-ibm_marrakesh) la midió después en la QPU. La de `ghz_parity` aprobó ese experimento para enviarlo, y la [ejecución 6](hardware-runs.md#ejecución-6-fidelidad-ghz-por-oscilaciones-de-paridad-con-m3-en-ibm_marrakesh) lo midió después. La de `qft_qpe` aprobó ese experimento para enviarlo, y la [ejecución 7](hardware-runs.md#ejecución-7-qft-inversa-y-estimación-de-fase-en-ibm_marrakesh) lo midió después. La de `ecdlp_toy` aprobó ese experimento para enviarlo, y la [ejecución 8](hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh) lo midió después, con un veredicto `inconclusive` en lugar del `pass` predicho. La de `reversible_pieces` aprobó ese experimento para enviarlo, y la [ejecución 9](hardware-runs.md#ejecución-9-piezas-de-aritmética-reversible-en-ibm_marrakesh) lo midió después con el mismo QASM, el mismo layout y la misma calibración publicada: veredicto `pass`, como el predicho, con una pérdida de 1,75 a 3,06 veces la predicha.
 
 Una predicción con ruido (`umbral qpu predict`, `action = predict` en [`qpu.yml`](../../.github/workflows/qpu.yml)) pasa la misma barrera económica que un envío, compila el experimento como lo haría `submit`, lee la calibración que el backend publica en ese momento y simula el circuito transpilado con Qiskit Aer (matriz densidad). No envía ningún job ni gasta cuota. Todo lo que produce es clase `simulated` ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): sirve para decidir si un experimento dará señal antes de gastar cuota, nunca como resultado de hardware. Cómo lanzarla: [activación de QPU](../operations/qpu-activation.md#predecir-con-ruido-antes-de-enviar).
 
@@ -190,6 +190,21 @@ Lectura (`estimated`):
 - Con eso, el PR de aprobación pasó `reversible_pieces` de candidato a la lista de experimentos que se pueden enviar. El criterio, las nulas y las familias del veredicto quedaron fijados en el código antes de predecir, y el resultado se publicará tal como salga.
 
 Coste estimado del envío (fórmula de IBM, `estimated`): 10,60 s con 4096 shots (24 576 ejecuciones), con 522 s de cuota restante según IBM. El experimento no admite M3. La predicción vale para `ibm_marrakesh` y la calibración que tenía al predecir: si IBM publica otra antes del envío, el transpilador puede elegir otros qubits.
+
+### Resultado en la QPU
+
+La [ejecución 9](hardware-runs.md#ejecución-9-piezas-de-aritmética-reversible-en-ibm_marrakesh) (run [48921644496](https://github.com/clevervi/Umbral/actions/runs/48921644496)) envió `reversible_pieces` a `ibm_marrakesh` con 4096 shots y sin mitigación. IBM había publicado otra calibración a las 02:19:24, con los mismos T1, T2, errores de lectura y errores de `cz` en los ocho qubits, y el transpilador produjo el mismo QASM y el mismo layout que en la predicción.
+
+| Circuito | P(exacta) predicha — `simulated` | Con reposo — `estimated` | P(exacta) medida [IC 99 %] — `hardware_measured` | Pérdida medida / predicha | Veredicto medido |
+|---|---:|---:|---|---:|---|
+| `mod_double_p3_x1` | 0,667 | 0,57 | 0,310 [0,292, 0,329] | 2,89 | **pass** |
+| `mod_double_p3_x2` | 0,677 | 0,63 | 0,505 [0,485, 0,525] | 1,75 | **pass** |
+| `add_n2_a1_b2` | 0,796 | 0,74 a 0,77 | 0,557 [0,537, 0,577] | 2,56 | **pass** |
+| `add_n2_a3_b1` | 0,798 | 0,74 a 0,77 | 0,552 [0,532, 0,572] | 2,64 | **pass** |
+| `add_n2_a2_b3` | 0,812 | 0,74 a 0,77 | 0,626 [0,606, 0,645] | 2,25 | **pass** |
+| `mod_double_p3_zero_x0` | 0,672 | 0,57 | 0,296 [0,278, 0,315] | 3,06 | **pass** |
+
+El veredicto del experimento es **pass**, como el predicho. La pérdida, −ln P(exacta), fue de 1,75 a 3,06 veces la predicha, algo por encima del intervalo de 1,2 a 2,7 de las ejecuciones anteriores y muy lejos de las 8,2 a 8,7 veces a partir de las cuales el veredicto habría fallado. El modelo da casi la misma P(exacta) a las tres entradas de la duplicación y el hardware no (0,310, 0,505 y 0,296). La regla agregada (1 − 0,0089)^cz, que daba 0,34 y 0,56, queda más cerca que el modelo de puertas, sin que eso identifique el error físico de una `cz`.
 
 ## Limitaciones
 
