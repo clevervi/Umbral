@@ -17,6 +17,8 @@ operaciones con constante, la constante.
 - :class:`BitSimulator` las aplica a un estado de la base guardado como entero de Python. Como
   todas las puertas son permutaciones de la base, esto basta para validar la aritmética contra
   el oráculo clásico (:mod:`umbral.research.arithmetic`) también a 256 bits.
+- :class:`BatchSimulator` las aplica a muchos estados de la base a la vez (un carril por bit) y
+  :class:`DepthCounter` mide la profundidad Toffoli (#142).
 
 Los registros son listas de índices de qubit en orden **little-endian**: el qubit ``reg[i]``
 tiene peso 2^i. Los operandos de las operaciones modulares guardan valores en ``[0, p)``; el
@@ -45,6 +47,9 @@ Construcciones (todas reversibles; la inversa recorre los pasos al revés):
   controladas por los bits de x. 10n² + 4n Toffoli.
 - **Inversión modular** z ← z + x⁻¹ mod p: Euclides binario de Kaliski con 2n iteraciones fijas,
   r y s reducidos módulo p, y Bennett (calcular, copiar, descomputar). 122n² + 48n Toffoli.
+  Es la línea base; #142 añade :func:`mod_inv_folded` (corrección plegada en el valor inicial
+  de s, 112n² + 54n + 4) y :func:`mod_div` (división fusionada z ← y·x⁻¹ con dos pasadas de
+  Kaliski en vez de cuatro, 128n² + 48n - 4).
 
 No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
 de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
@@ -66,13 +71,18 @@ from umbral.research.arithmetic import is_prime, mod_inverse
 
 __all__ = [
     "CONSTRUCTION",
+    "INVERSION_DEPTH_BITS",
+    "INVERSION_VARIANTS",
     "OPERATIONS",
     "SCALING_BITS",
     "SCALING_OPERATIONS",
+    "BatchSimulator",
     "BitSimulator",
     "BuilderSink",
+    "DepthCounter",
     "GateCounter",
     "GateSink",
+    "InversionRow",
     "Machine",
     "OperationName",
     "OperationResult",
@@ -85,17 +95,22 @@ __all__ = [
     "count_operation",
     "evaluate_operation",
     "expected_output",
+    "inversion_markdown",
+    "inversion_rows",
     "largest_prime_below",
     "mod_add",
     "mod_add_constant",
+    "mod_div",
     "mod_double",
     "mod_inv",
+    "mod_inv_folded",
     "mod_mul",
     "mod_mul_constant",
     "mod_square",
     "operation_registers",
     "scaling_markdown",
     "scaling_rows",
+    "toffoli_depth",
     "toffoli_formula",
 ]
 
@@ -114,6 +129,8 @@ OperationName = Literal[
     "mod_square",
     "mod_mul_constant",
     "mod_inv",
+    "mod_inv_folded",
+    "mod_div",
 ]
 
 OPERATIONS: Final[tuple[OperationName, ...]] = (
@@ -127,6 +144,8 @@ OPERATIONS: Final[tuple[OperationName, ...]] = (
     "mod_square",
     "mod_mul_constant",
     "mod_inv",
+    "mod_inv_folded",
+    "mod_div",
 )
 """Operaciones que :func:`build_operation`, :func:`count_operation` y
 :func:`evaluate_operation` saben montar con sus registros."""
@@ -245,6 +264,100 @@ class BitSimulator:
         for i, q in enumerate(register):
             if (value >> i) & 1:
                 self.state |= 1 << q
+
+
+class BatchSimulator:
+    """Aplica las puertas a muchos estados de la base a la vez (#142): el qubit q es un entero
+    de Python cuyo bit k es el valor de q en el carril k. ``x``, ``cx`` y ``ccx`` son
+    operaciones de bits sobre los carriles, así que una sola pasada por las puertas recorre
+    todas las entradas de un primo pequeño.
+
+    Al liberar ancillas no falla: acumula en ``dirty`` los carriles en que alguna estaba a 1.
+    En esos carriles el resultado posterior no vale, porque el reparto reutiliza la ancilla
+    como si estuviera a |0⟩.
+    """
+
+    __slots__ = ("dirty", "lanes", "qubits")
+
+    def __init__(self, lanes: int) -> None:
+        if lanes < 1:
+            raise ValueError(f"hace falta al menos un carril; recibido {lanes}")
+        self.lanes = lanes
+        self.qubits: dict[int, int] = {}
+        self.dirty = 0
+
+    def x(self, target: int) -> None:
+        self.qubits[target] = self.qubits.get(target, 0) ^ ((1 << self.lanes) - 1)
+
+    def cx(self, control: int, target: int) -> None:
+        self.qubits[target] = self.qubits.get(target, 0) ^ self.qubits.get(control, 0)
+
+    def ccx(self, control1: int, control2: int, target: int) -> None:
+        both = self.qubits.get(control1, 0) & self.qubits.get(control2, 0)
+        self.qubits[target] = self.qubits.get(target, 0) ^ both
+
+    def release(self, qubits: Sequence[int]) -> None:
+        for q in qubits:
+            self.dirty |= self.qubits.get(q, 0)
+
+    def write(self, register: Sequence[int], values: Sequence[int]) -> None:
+        """Escribe ``values[k]`` en el registro en el carril k; el registro debe estar a 0."""
+        if len(values) != self.lanes:
+            raise ValueError(f"hacen falta {self.lanes} valores; recibidos {len(values)}")
+        if any(self.qubits.get(q, 0) for q in register):
+            raise ValueError("el registro no está a 0")
+        for k, value in enumerate(values):
+            if value < 0 or value >> len(register):
+                raise ValueError(f"{value} no cabe en {len(register)} qubits")
+            for i, q in enumerate(register):
+                if (value >> i) & 1:
+                    self.qubits[q] = self.qubits.get(q, 0) | (1 << k)
+
+    def read(self, register: Sequence[int]) -> list[int]:
+        """Valor del registro (little-endian) en cada carril."""
+        masks = [self.qubits.get(q, 0) for q in register]
+        return [
+            sum(((mask >> k) & 1) << i for i, mask in enumerate(masks)) for k in range(self.lanes)
+        ]
+
+    def nonzero(self, qubits: Sequence[int]) -> int:
+        """Carriles en que alguno de los qubits vale 1."""
+        out = 0
+        for q in qubits:
+            out |= self.qubits.get(q, 0)
+        return out
+
+
+class DepthCounter:
+    """Profundidad Toffoli por orden ASAP (#142): cada ``ccx`` va una capa después de la última
+    que tocó a alguno de sus tres qubits. ``x`` y ``cx`` no añaden capas pero respetan el orden:
+    un ``cx`` deja sus dos qubits en la capa del más tardío. Mide el circuito tal como se genera,
+    con las ancillas que reparte :class:`QubitPool`, que al reutilizarse crean dependencias que
+    otro reparto evitaría."""
+
+    __slots__ = ("depth", "layers", "toffoli")
+
+    def __init__(self) -> None:
+        self.layers: dict[int, int] = {}
+        self.depth = 0
+        self.toffoli = 0
+
+    def x(self, target: int) -> None:
+        pass
+
+    def cx(self, control: int, target: int) -> None:
+        layer = max(self.layers.get(control, 0), self.layers.get(target, 0))
+        self.layers[control] = self.layers[target] = layer
+
+    def ccx(self, control1: int, control2: int, target: int) -> None:
+        get = self.layers.get
+        layer = max(get(control1, 0), get(control2, 0), get(target, 0)) + 1
+        self.layers[control1] = self.layers[control2] = self.layers[target] = layer
+        self.depth = max(self.depth, layer)
+        self.toffoli += 1
+
+    def release(self, qubits: Sequence[int]) -> None:
+        pass
 
 
 class QubitPool:
@@ -652,6 +765,46 @@ def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia y
     ]
 
 
+def _kaliski(
+    m: Machine, x: Sequence[int], p: int, start: int
+) -> tuple[list[list[int]], list[Step], list[int]]:
+    """Reserva u, v, r, s y la historia, y devuelve los registros, los pasos de una pasada de
+    Kaliski (carga incluida) y el registro r, que al final de la pasada vale
+    -x⁻¹·2²ⁿ·start mod p (0 si x = 0).
+
+    r y s empiezan en (0, ``start``). Las ramas solo dependen de u y v, y cada actualización de
+    (r, s) es lineal módulo p (r ← r + s, s ← 2s y el intercambio), así que r es lineal en
+    ``start`` (#142).
+    """
+    n = len(x)
+    u, v = m.borrow(n), m.borrow(n)
+    r, s = m.borrow(n + 1), m.borrow(n + 1)
+    history = m.borrow(4 * n)
+    load: list[tuple[int, ...]] = [
+        *[(q,) for i, q in enumerate(u) if (p >> i) & 1],
+        *[(q,) for i, q in enumerate(s[:n]) if (start >> i) & 1],
+        *[(a, b) for a, b in zip(x, v, strict=True)],
+    ]
+    steps: list[Step] = [lambda inv: m.gates(load, inv)]
+    for i in range(2 * n):
+        steps += _kaliski_iteration(m, u, v, r, s, (history[2 * i], history[2 * i + 1]), p)
+    return [history, s, r, v, u], steps, r
+
+
+def _give_back_all(m: Machine, registers: Sequence[Sequence[int]]) -> None:
+    for reg in registers:
+        m.give_back(reg)
+
+
+def _check_inv_registers(name: str, x: Sequence[int], z: Sequence[int], p: int) -> int:
+    _prime(p)
+    n = len(x)
+    if len(z) != n + 1 or p >> n:
+        raise ValueError(f"{name} necesita p < 2ⁿ, x de n qubits y z de n + 1 (n = {n})")
+    _check_distinct(x, z)
+    return n
+
+
 def mod_inv(
     m: Machine, x: Sequence[int], z: Sequence[int], p: int, *, inverse: bool = False
 ) -> None:
@@ -663,23 +816,12 @@ def mod_inv(
     -2⁻²ⁿ mod p. Cada iteración deja dos bits de historia (4n qubits en total), así que se usa
     el esquema de Bennett: calcular, copiar el resultado a z y descomputar, y todos los
     registros auxiliares vuelven a |0⟩. Con ``inverse`` resta x⁻¹ de z.
+
+    Es la línea base de #133; :func:`mod_inv_folded` hace lo mismo sin la multiplicación de
+    corrección.
     """
-    _prime(p)
-    n = len(x)
-    if len(z) != n + 1 or p >> n:
-        raise ValueError(f"mod_inv necesita p < 2ⁿ, x de n qubits y z de n + 1 (n = {n})")
-    _check_distinct(x, z)
-    u, v = m.borrow(n), m.borrow(n)
-    r, s = m.borrow(n + 1), m.borrow(n + 1)
-    history = m.borrow(4 * n)
-    load: list[tuple[int, ...]] = [
-        *[(q,) for i, q in enumerate(u) if (p >> i) & 1],
-        (s[0],),
-        *[(a, b) for a, b in zip(x, v, strict=True)],
-    ]
-    kaliski: list[Step] = [lambda inv: m.gates(load, inv)]
-    for i in range(2 * n):
-        kaliski += _kaliski_iteration(m, u, v, r, s, (history[2 * i], history[2 * i + 1]), p)
+    n = _check_inv_registers("mod_inv", x, z, p)
+    registers, kaliski, r = _kaliski(m, x, p, 1)
     correction = (-pow(2, -2 * n, p)) % p
     steps: list[Step] = [
         lambda inv: _run(kaliski, inv),
@@ -687,11 +829,60 @@ def mod_inv(
         lambda inv: _run(kaliski, not inv),
     ]
     _run(steps, inverse)
-    m.give_back(history)
-    m.give_back(s)
-    m.give_back(r)
-    m.give_back(v)
-    m.give_back(u)
+    _give_back_all(m, registers)
+
+
+def mod_inv_folded(
+    m: Machine, x: Sequence[int], z: Sequence[int], p: int, *, inverse: bool = False
+) -> None:
+    """z ← z + x⁻¹ mod p como :func:`mod_inv`, con la corrección plegada en el valor inicial
+    de s (#142).
+
+    Como r es lineal en el valor inicial de s, empezar con s = -2⁻²ⁿ mod p en vez de 1 deja
+    r = x⁻¹ al final de la pasada, y la multiplicación por la constante se sustituye por una
+    suma modular z ← z + r. 112n² + 54n + 4 Toffoli, 12n + 6 qubits.
+    """
+    n = _check_inv_registers("mod_inv_folded", x, z, p)
+    registers, kaliski, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p)
+    steps: list[Step] = [
+        lambda inv: _run(kaliski, inv),
+        lambda inv: mod_add(m, r[:n], z, p, inverse=inv),
+        lambda inv: _run(kaliski, not inv),
+    ]
+    _run(steps, inverse)
+    _give_back_all(m, registers)
+
+
+def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    x: Sequence[int],
+    y: Sequence[int],
+    z: list[int],
+    p: int,
+    *,
+    inverse: bool = False,
+) -> None:
+    """z ← y·x⁻¹ mod p fuera de sitio (0 si x = 0), con x e y de n qubits en [0, p) y z de
+    n + 1 a 0: división fusionada (#142).
+
+    Una pasada de Kaliski con la corrección plegada deja r = x⁻¹, :func:`mod_mul` escribe y·r
+    en z y la pasada inversa borra r y la historia. Ahorra la copia de Bennett y la segunda
+    inversión de «invertir, multiplicar, desinvertir»: dos pasadas en vez de cuatro.
+    Con ``inverse`` borra z si vale y/x. 128n² + 48n - 4 Toffoli.
+    """
+    n = len(x)
+    if len(y) != n:
+        raise ValueError(f"mod_div necesita x e y de n qubits (n = {n})")
+    _check_inv_registers("mod_div", x, z, p)
+    _check_distinct(y, z)
+    registers, kaliski, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p)
+    steps: list[Step] = [
+        lambda inv: _run(kaliski, inv),
+        lambda inv: mod_mul(m, y, r[:n], z, p, inverse=inv),
+        lambda inv: _run(kaliski, not inv),
+    ]
+    _run(steps, inverse)
+    _give_back_all(m, registers)
 
 
 # --- Operaciones completas: registros, circuito, recuento y evaluación ----------------------
@@ -737,12 +928,14 @@ def operation_registers(name: OperationName, n: int) -> dict[str, int]:  # noqa:
             return {"x": n, "y": n, "z": n + 1}
         case "mod_square":
             return {"x": n, "z": n + 1}
-        case "mod_mul_constant" | "mod_inv":
+        case "mod_mul_constant" | "mod_inv" | "mod_inv_folded":
             return {"x": n, "z": n + 1}
+        case "mod_div":
+            return {"x": n, "y": n, "z": n + 1}
     raise ValueError(f"operación desconocida: {name!r}")
 
 
-def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> OperationResult:
+def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> OperationResult:  # noqa: PLR0912
     _prime(p)
     if name not in OPERATIONS:
         raise ValueError(f"operación desconocida: {name!r}; opciones: {OPERATIONS}")
@@ -770,6 +963,10 @@ def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> Operat
             mod_mul_constant(m, constant, regs["x"], regs["z"], p)
         case "mod_inv":
             mod_inv(m, regs["x"], regs["z"], p)
+        case "mod_inv_folded":
+            mod_inv_folded(m, regs["x"], regs["z"], p)
+        case "mod_div":
+            mod_div(m, regs["x"], regs["y"], regs["z"], p)
     return OperationResult({k: tuple(v) for k, v in regs.items()}, m.pool.num_qubits)
 
 
@@ -797,6 +994,13 @@ def count_operation(name: OperationName, p: int, constant: int = 0) -> ResourceC
     )
 
 
+def toffoli_depth(name: OperationName, p: int, constant: int = 0) -> int:
+    """Profundidad Toffoli de la operación módulo p con :class:`DepthCounter` (#142)."""
+    counter = DepthCounter()
+    _apply(name, p, constant, counter)
+    return counter.depth
+
+
 def toffoli_formula(name: OperationName, n: int) -> int:
     """Toffoli de la operación en función de n = bits de p, en forma cerrada. Los tests la
     comparan con :func:`count_operation`."""
@@ -811,6 +1015,8 @@ def toffoli_formula(name: OperationName, n: int) -> int:
         "mod_square": 16 * n * n + 2 * n - 4,
         "mod_mul_constant": 10 * n * n + 4 * n,
         "mod_inv": 122 * n * n + 48 * n,
+        "mod_inv_folded": 112 * n * n + 54 * n + 4,
+        "mod_div": 128 * n * n + 48 * n - 4,
     }
     if name not in formulas:
         raise ValueError(f"operación desconocida: {name!r}")
@@ -842,9 +1048,12 @@ def expected_output(
             out["z"] = inputs["x"] * inputs["x"] % p
         case "mod_mul_constant":
             out["z"] = (inputs["z"] + constant * inputs["x"]) % p
-        case "mod_inv":
+        case "mod_inv" | "mod_inv_folded":
             inv = mod_inverse(inputs["x"], p) if inputs["x"] % p else 0
             out["z"] = (inputs.get("z", 0) + inv) % p
+        case "mod_div":
+            inv = mod_inverse(inputs["x"], p) if inputs["x"] % p else 0
+            out["z"] = inputs["y"] * inv % p
     return out
 
 
@@ -937,4 +1146,49 @@ def scaling_markdown(rows: Sequence[ResourceCount]) -> str:
             for op in operations
         ]
         lines.append(f"| {n} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+# --- Variantes de la inversión (#142) --------------------------------------------------------
+
+INVERSION_VARIANTS: Final[tuple[OperationName, ...]] = ("mod_inv", "mod_inv_folded", "mod_div")
+"""Línea base (#133), corrección plegada y división fusionada."""
+
+INVERSION_DEPTH_BITS: Final = (8, 16, 32)
+"""Tamaños de la tabla de variantes, con la profundidad medida (a 64 bits ya tarda segundos)."""
+
+
+@dataclass(frozen=True, slots=True)
+class InversionRow:
+    """Recuento y profundidad Toffoli de una variante de la inversión módulo el mayor primo de
+    n bits."""
+
+    operation: str
+    field_bits: int
+    qubits: int
+    toffoli: int
+    toffoli_depth: int
+
+
+def inversion_rows(bits: Sequence[int] = INVERSION_DEPTH_BITS) -> list[InversionRow]:
+    rows: list[InversionRow] = []
+    for n in bits:
+        p = largest_prime_below(n)
+        for op in INVERSION_VARIANTS:
+            count = count_operation(op, p)
+            rows.append(InversionRow(op, n, count.qubits, count.toffoli, toffoli_depth(op, p)))
+    return rows
+
+
+def inversion_markdown(rows: Sequence[InversionRow]) -> str:
+    lines = [
+        "| n | Variante | Qubits | Toffoli | Profundidad Toffoli | Profundidad / Toffoli |",
+        "|---:|---|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        ratio = f"{r.toffoli_depth / r.toffoli:.2f}".replace(".", ",")
+        toffoli, depth = (f"{v:,}".replace(",", " ") for v in (r.toffoli, r.toffoli_depth))
+        lines.append(
+            f"| {r.field_bits} | `{r.operation}` | {r.qubits} | {toffoli} | {depth} | {ratio} |"
+        )
     return "\n".join(lines)

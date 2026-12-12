@@ -6,7 +6,8 @@ algoritmo completo y la compara con las estimaciones publicadas. Supuestos, todo
 - **2(n + 1) sumas de puntos controladas**, t = n + 1 qubits por exponente (por la cota de
   Hasse, el orden r < 2ⁿ⁺¹). Roetteler et al. (2017) cuentan 2n.
 - **QFT semiclásica** (Griffiths y Niu, *PRL* 76, 3228, 1996): un solo qubit de control que se
-  mide y se reutiliza, así que los qubits lógicos son los de una suma de puntos, 14n + 10.
+  mide y se reutiliza, así que los qubits lógicos son los de una suma de puntos, 14n + 10
+  (13n + 9 con la división fusionada de #142).
 - La QFT semiclásica solo añade rotaciones de un qubit controladas clásicamente: no suma Toffoli.
 - El registro de punto empieza en s·G con s uniforme en [1, r). Los recuentos ignoran los casos
   excepcionales: con ese s, la fracción media de caminos con alguna suma excepcional es como mucho
@@ -30,7 +31,11 @@ from typing import Final
 
 from umbral.research.resources import PUBLISHED_ECDLP_256
 from umbral.research.reversible_arithmetic import toffoli_formula
-from umbral.research.reversible_ecc import toffoli_point_addition
+from umbral.research.reversible_ecc import (
+    DivisionMethod,
+    point_addition_qubits,
+    toffoli_point_addition,
+)
 
 __all__ = [
     "ESTIMATE_BITS",
@@ -88,15 +93,24 @@ class EcdlpEstimate:
         return T_PER_TOFFOLI * self.toffoli
 
 
-def ecdlp_estimate(n: int) -> EcdlpEstimate:
+def ecdlp_estimate(n: int, division: DivisionMethod = "bennett") -> EcdlpEstimate:
+    """Estimación con la división de la línea base (``"bennett"``, #47) o con la división
+    fusionada (``"fused"``, #142)."""
     if n < 2:
         raise ValueError(f"n debe ser ≥ 2; recibido {n}")
     additions = point_additions(n)
-    return EcdlpEstimate(n, additions, 14 * n + 10, additions * toffoli_point_addition(n))
+    return EcdlpEstimate(
+        n,
+        additions,
+        point_addition_qubits(n, division),
+        additions * toffoli_point_addition(n, division),
+    )
 
 
-def ecdlp_rows(bits: Sequence[int] = ESTIMATE_BITS) -> list[EcdlpEstimate]:
-    return [ecdlp_estimate(n) for n in bits]
+def ecdlp_rows(
+    bits: Sequence[int] = ESTIMATE_BITS, division: DivisionMethod = "bennett"
+) -> list[EcdlpEstimate]:
+    return [ecdlp_estimate(n, division) for n in bits]
 
 
 def _log2(n: int) -> float:
@@ -188,11 +202,14 @@ def ecdlp_markdown(rows: Sequence[EcdlpEstimate]) -> str:
 def literature_markdown(n: int = 256) -> str:
     """UMBRAL frente a cada estimación publicada de :data:`PUBLISHED_ECDLP_256`."""
     ours = ecdlp_estimate(n)
+    fused = ecdlp_estimate(n, "fused")
     lines = [
         "| Trabajo | Estado | Qubits lógicos | Toffoli | Toffoli de UMBRAL / publicado |",
         "|---|---|---:|---:|---:|",
         f"| UMBRAL, aritmética reversible (este trabajo) | `simulated` | {ours.logical_qubits} | "
         f"{_sci(ours.toffoli)} | 1 |",
+        f"| UMBRAL, con la división fusionada (#142) | `simulated` | {fused.logical_qubits} | "
+        f"{_sci(fused.toffoli)} | — |",
     ]
     for est in PUBLISHED_ECDLP_256:
         if est.toffoli is None or est.logical_qubits is None:

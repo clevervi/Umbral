@@ -1,6 +1,6 @@
 # Aritmética modular reversible
 
-Issues: [#132](https://github.com/clevervi/Umbral/issues/132) (aritmética), [#133](https://github.com/clevervi/Umbral/issues/133) (inversión) [#134](https://github.com/clevervi/Umbral/issues/134) (suma de puntos), M4, y [#47](https://github.com/clevervi/Umbral/issues/47) (estimaciones), M5. Estado: **implementado y verificado** contra la aritmética clásica con un simulador de bits (hasta 256 bits) y con el motor de vectores de estado de referencia (primos de 2 y 3 bits). Incluye la inversión modular ([#133](https://github.com/clevervi/Umbral/issues/133)) y la [suma de puntos controlada](#suma-de-puntos-controlada) ([#134](https://github.com/clevervi/Umbral/issues/134)) del algoritmo de Shor en curvas elípticas. Con ella se estima el [algoritmo de Shor completo hasta 256 bits](#el-algoritmo-de-shor-completo-hasta-256-bits) ([#47](https://github.com/clevervi/Umbral/issues/47)). Una pieza pequeña se medirá en QPU en [#135](https://github.com/clevervi/Umbral/issues/135).
+Issues: [#132](https://github.com/clevervi/Umbral/issues/132) (aritmética), [#133](https://github.com/clevervi/Umbral/issues/133) (inversión), [#134](https://github.com/clevervi/Umbral/issues/134) (suma de puntos), M4, y [#47](https://github.com/clevervi/Umbral/issues/47) (estimaciones), M5. Estado: **implementado y verificado** contra la aritmética clásica con un simulador de bits (hasta 256 bits) y con el motor de vectores de estado de referencia (primos de 2 y 3 bits). Incluye la inversión modular ([#133](https://github.com/clevervi/Umbral/issues/133)) y la [suma de puntos controlada](#suma-de-puntos-controlada) ([#134](https://github.com/clevervi/Umbral/issues/134)) del algoritmo de Shor en curvas elípticas. Con ella se estima el [algoritmo de Shor completo hasta 256 bits](#el-algoritmo-de-shor-completo-hasta-256-bits) ([#47](https://github.com/clevervi/Umbral/issues/47)). Una pieza pequeña se medirá en QPU en [#135](https://github.com/clevervi/Umbral/issues/135). La [inversión optimizada](#inversión-optimizada-corrección-plegada-y-división-fusionada) ([#142](https://github.com/clevervi/Umbral/issues/142), M5) reduce la suma de puntos a 0,57 veces sus Toffoli, con la versión anterior conservada como línea base.
 
 El módulo [`umbral.research.reversible_arithmetic`](../../src/umbral/research/reversible_arithmetic.py) construye suma, resta, duplicación, multiplicación, cuadrado e inversión módulo un primo p solo con `x`, `cx` y `ccx` (Toffoli). Declara `CONSTRUCTION = "arithmetic"`, frente a la suma de puntos por tabla del [ECDLP de juguete](ecdlp-toy.md#suma-de-puntos-por-tabla-no-aritmética), que recorre todos los puntos de la curva y crece de forma exponencial con n = log₂ p. Aquí ningún circuito depende del valor de los registros: solo entran p y, en las operaciones con constante, la constante. El número de puertas crece como n o n².
 
@@ -15,6 +15,8 @@ Cada operación emite sus puertas a un destino intercambiable:
 | `BuilderSink` | Construye un `Circuit` de la IR, que se simula con cualquier motor |
 | `GateCounter` | Solo cuenta: los recursos a 256 bits salen del mismo código que construye los circuitos, no de una fórmula aparte |
 | `BitSimulator` | Aplica las puertas a un estado de la base guardado como entero de Python |
+| `BatchSimulator` | Aplica las puertas a muchos estados de la base a la vez: cada qubit es un entero cuyo bit k es su valor en el carril k ([#142](https://github.com/clevervi/Umbral/issues/142)) |
+| `DepthCounter` | Mide la profundidad Toffoli por orden ASAP ([#142](https://github.com/clevervi/Umbral/issues/142)) |
 
 Como todas las puertas son permutaciones de la base, el simulador de bits basta para validar la aritmética, también a 256 bits: una multiplicación modular de 256 bits (un millón de Toffoli) se simula en menos de un segundo. Las ancillas se piden a un `QubitPool` que las reutiliza al liberarlas, y el simulador comprueba en ese momento que vuelvan a 0, así que una descomputación incorrecta falla en el punto exacto en que deja basura. El ancho del circuito es el máximo de qubits en uso a la vez.
 
@@ -33,6 +35,8 @@ Los registros son little-endian (el qubit `reg[i]` pesa 2ⁱ). Los operandos gua
 | `mod_square` | z ← x² mod p | `mod_mul` con y = x; la copia del bit que es a la vez control usa `cx` | 16n² + 2n − 4 | 4n + 4 |
 | `mod_mul_constant` | z ← (z + k·x) mod p | Una suma modular de k·2ⁱ mod p controlada por cada bit x_i | 10n² + 4n | 4n + 4 |
 | `mod_inv` | z ← (z + x⁻¹) mod p (0 si x = 0) | Euclides binario de Kaliski con 2n iteraciones fijas y Bennett: calcular, copiar y descomputar ([Inversión modular](#inversión-modular)) | 122n² + 48n | 12n + 6 |
+| `mod_inv_folded` | z ← (z + x⁻¹) mod p (0 si x = 0) | `mod_inv` con la corrección plegada en el valor inicial de s y `mod_add` en vez de `mod_mul_constant` ([#142](#inversión-optimizada-corrección-plegada-y-división-fusionada)) | 112n² + 54n + 4 | 12n + 6 |
+| `mod_div` | z ← y·x⁻¹ mod p (0 si x = 0) | Una pasada de Kaliski con la corrección plegada, `mod_mul` con r y la pasada inversa ([#142](#inversión-optimizada-corrección-plegada-y-división-fusionada)) | 128n² + 48n − 4 | 13n + 6 |
 
 Todas son reversibles: la inversa recorre los pasos al revés con cada paso invertido. La inversa de `mod_add` es `mod_sub`, la de `mod_double` divide entre 2 y la de `mod_mul` borra el producto, que es lo que necesitará la suma de puntos para descomputar. Toffoli y qubits solo dependen de n. Las `x` y `cx` dependen además de los bits de p y de la constante.
 
@@ -54,6 +58,44 @@ Con u = p, v = x, r = 0 y s = 1, cada iteración aplica uno de cuatro casos (u y
 Los casos segundo y cuarto son el primero y el tercero con (u, s) y (v, r) intercambiados. Por eso cada iteración guarda dos bits: h = ¬(u₀ ∧ v₀) (alguno es par) y sw (hay que intercambiar), calculado con un comparador de 4n Toffoli. Con el intercambio controlado hecho, la iteración siempre es: si ¬h, u ← u − v y r ← r + s mod p; después, s ← 2s mod p y u ← u/2, que es un reetiquetado porque u es par. Luego se deshace el intercambio. Cada iteración real reduce u·v a menos de la mitad, así que v llega a 0 en 2n iteraciones como mucho. A partir de ahí u = 1 y la iteración solo duplica r. Se mantiene x·r ≡ −u·2ᵏ (mod p), así que al final r ≡ −x⁻¹·2²ⁿ y la corrección es una multiplicación por la constante −2⁻²ⁿ mod p.
 
 Los 4n bits de historia son basura, así que se usa el esquema de Bennett: calcular las 2n iteraciones, sumar el resultado corregido a z con `mod_mul_constant` y descomputar las iteraciones. Todo vuelve a |0⟩ salvo x y z. Cuesta el doble de Toffoli que una sola pasada y 12n + 6 qubits. Una inversión de 256 bits son 8,0·10⁶ Toffoli y 3078 qubits, y el simulador de bits la comprueba en unos 5 segundos.
+
+## Inversión optimizada: corrección plegada y división fusionada
+
+[#142](https://github.com/clevervi/Umbral/issues/142) parte del perfil de `mod_inv`. Una iteración de Kaliski cuesta 28n + 11 Toffoli: 16n + 8 de la aritmética módulo p sobre r y s (`controlled_mod_add` y `mod_double`), 4n + 2 del comparador, 4n de los dos intercambios controlados, 4n de la resta controlada y 1 de la paridad. Una pasada son 2n iteraciones, y `mod_inv` hace dos más la multiplicación de corrección. En la suma de puntos, cada división hacía cuatro pasadas: `mod_inv` (calcular, copiar, descomputar), `mod_mul` y la inversa de `mod_inv`.
+
+Dos cambios, cada uno con su prueba de equivalencia. `mod_inv` sigue disponible sin cambios como línea base, y sus recuentos y tablas no cambian.
+
+**C1, corrección plegada (`mod_inv_folded`).** *Lema [demostrado, condicionado a la corrección de los componentes]:* en una pasada de Kaliski con (u, v, r, s) = (p, x, 0, s₀), el r final vale s₀ · r₁ mod p, con r₁ el valor final cuando s₀ = 1. *Prueba:* las ramas (h, sw) y la historia solo dependen de (u, v), que evolucionan sin mirar r ni s. Fijadas las ramas, cada paso sobre (r, s) es lineal y homogéneo en F_p: el intercambio controlado, r ← r + s, s ← 2s y el intercambio de vuelta. La composición es una matriz A(x) sobre F_p, y (r, s) final = A(x)·(0, s₀)ᵀ es lineal en s₀. ∎ Como r₁ = −x⁻¹·2²ⁿ ([Inversión modular](#inversión-modular)), con s₀ = −2⁻²ⁿ mod p el r final ya es x⁻¹. Basta sumarlo a z con `mod_add` (10n + 4 Toffoli) en vez de `mod_mul_constant` (10n² + 4n). Con x = 0, r se queda en 0 con cualquier s₀. La historia y las ramas son las mismas, así que la descomputación deja las ancillas a 0 igual que antes. La condición es que `mod_add`, `controlled_mod_add` y `mod_double` calculen exactamente su función para entradas en [0, p). Eso está probado de forma exhaustiva hasta 31 y por muestras a 256 bits, pero no demostrado para todo n (laguna L4 de [#141](https://github.com/clevervi/Umbral/issues/141)).
+
+**C2, división fusionada (`mod_div` y `division="fused"`).** `mod_div` hace una pasada K de Kaliski con la corrección plegada, `mod_mul(y, r → z)` y K⁻¹. *Lema [demostrado, con la misma condición]:* para todo x, y ∈ [0, p), `mod_div` lleva |x, y, 0⟩ a |x, y, y·x⁻¹ mod p⟩ con las ancillas a 0. *Prueba:* K solo escribe en su espacio de trabajo y deja r = x⁻¹ ∈ [0, p). `mod_mul` solo lee y y r, solo escribe en z y en sus ancillas, y estas vuelven a 0. Así K⁻¹ encuentra el estado exacto que dejó K y lo devuelve a 0. ∎
+
+*Equivalencia en la suma de puntos [demostrado, con la misma condición]:* las dos divisiones son la misma función de los valores de los registros para cualquier λ ∈ [0, p), no solo para λ = 0. La línea base y la fusionada llaman a `mod_mul` con los mismos operandos en el mismo orden (y, y un registro que vale x⁻¹), y con la inversa de `mod_mul` como función de λ cuando la división se deshace en el paso 6. En las dos, la inversión vuelve a 0 sin depender de λ. Por eso la suma de puntos completa da el mismo x, el mismo y y el mismo λ final para toda entrada en [0, p)², también en los [casos excepcionales](#casos-excepcionales): sale el mismo resultado incorrecto y queda la misma basura en λ. La división fusionada no necesita el registro t de la inversa, así que la suma usa 13n + 9 qubits en vez de 14n + 10, y 352n² + 227n + 8 Toffoli en vez de 616n² + 331n + 8. La inversión pasa del 79 % al 64 % de los Toffoli de la suma.
+
+Recuento y profundidad Toffoli medidos módulo el mayor primo de n bits (`inversion_markdown(inversion_rows())`, regenerada por un test). La profundidad se mide por orden ASAP: cada `ccx` va una capa después de la última que tocó alguno de sus qubits, y `x` y `cx` no añaden capas pero respetan el orden. Se mide el circuito tal como se genera, con las ancillas reutilizadas del `QubitPool`, que crean dependencias que otro reparto evitaría.
+
+| n | Variante | Qubits | Toffoli | Profundidad Toffoli | Profundidad / Toffoli |
+|---:|---|---:|---:|---:|---:|
+| 8 | `mod_inv` | 102 | 8 192 | 6 188 | 0,76 |
+| 8 | `mod_inv_folded` | 102 | 7 604 | 5 594 | 0,74 |
+| 8 | `mod_div` | 110 | 8 572 | 6 450 | 0,75 |
+| 16 | `mod_inv` | 198 | 32 000 | 23 889 | 0,75 |
+| 16 | `mod_inv_folded` | 198 | 29 540 | 21 418 | 0,73 |
+| 16 | `mod_div` | 214 | 33 532 | 24 930 | 0,74 |
+| 32 | `mod_inv` | 390 | 126 464 | 93 860 | 0,74 |
+| 32 | `mod_inv_folded` | 390 | 116 420 | 83 786 | 0,72 |
+| 32 | `mod_div` | 422 | 132 604 | 97 986 | 0,74 |
+
+A 256 bits, por las formas cerradas, que los tests comparan con el contador hasta 64 bits y con un primo de 256 bits: `mod_inv` 8,01·10⁶ Toffoli, `mod_inv_folded` 7,35·10⁶ y `mod_div` 8,40·10⁶ con 3334 qubits. `mod_div` hace una división entera, mientras que una sola `mod_inv` solo da la inversa, y la división de la línea base costaba 2·8,01·10⁶ + 1,05·10⁶ = 1,71·10⁷. La profundidad es unas tres cuartas partes del número de Toffoli: el circuito es casi secuencial, por los sumadores de acarreo en serie y las ancillas compartidas. Ninguna de las dos optimizaciones cambia eso. Reducir la profundidad (ancillas propias por iteración o sumadores de acarreo anticipado) es una propuesta aparte en [#142](https://github.com/clevervi/Umbral/issues/142).
+
+**Evidencia, por clase:**
+
+- *Demostrado:* los dos lemas y la equivalencia en la suma de puntos, condicionados a la corrección de los componentes.
+- *Exhaustivo* ([`tests/unit/test_inversion_variants.py`](../../tests/unit/test_inversion_variants.py), con `BatchSimulator`): todos los x de todos los primos menores que 2⁸ para `mod_inv_folded` y `mod_div`; todos los pares (x, z) y (x, y) para los primos menores que 2⁶, frente al oráculo clásico, con las ancillas a 0. La suma de puntos fusionada frente a la de Bennett, en todas las entradas (c, x₁, y₁) ∈ {0, 1} × [0, p)² de los primos menores que 2⁷, con dos puntos P por primo, uno de ellos con x₂ = 0: misma salida y misma limpieza en cada entrada, con casos excepcionales en todos los primos.
+- *Muestreado:* `mod_div` con un caso módulo el primo de secp256k1, y la suma de puntos fusionada con un caso módulo 2²⁵⁶ − 189. Solo módulos: ni puntos ni curvas reales.
+- *Contado:* formas cerradas de Toffoli y qubits frente al contador hasta 64 bits (y un primo de 256 bits en las operaciones). Profundidad medida hasta 32 bits.
+- *Sin demostrar:* la corrección de los componentes para todo n, como en el resto del módulo.
+
+Lo que queda fuera de este cambio, con su estado, está en [#142](https://github.com/clevervi/Umbral/issues/142): el Kaliski entero de Roetteler et al. con un bit de historia por iteración (estimado), compartir comparador y resta (estimado) y la reducción de profundidad (estimado).
 
 ## Suma de puntos controlada
 
@@ -81,6 +123,26 @@ Solo se controlan los pasos que cambian x e y. Con c = 0, el paso 2 calcula y₁
 
 Toffoli y qubits no dependen de p ni del punto, solo de n. La tabla sale de las formas cerradas, que los tests comparan con el recuento del generador hasta 64 bits (clase `simulated`). A 256 bits, `count_point_addition` da lo mismo en unos 16 s: una suma controlada son 4,0·10⁷ Toffoli, 7,7·10⁷ `cx` y 3594 qubits.
 
+Con la [división fusionada](#inversión-optimizada-corrección-plegada-y-división-fusionada) (`division="fused"`, [#142](https://github.com/clevervi/Umbral/issues/142)), la tabla anterior se queda como línea base y esta va al lado, también por formas cerradas comprobadas hasta 64 bits:
+
+| n | Qubits (Bennett) | Toffoli (Bennett) | Qubits (fusionada) | Toffoli (fusionada) | Cociente de Toffoli |
+|---:|---:|---:|---:|---:|---:|
+| 4 | 66 | 11 188 | 61 | 6 548 | 0,585 |
+| 8 | 122 | 42 080 | 113 | 24 352 | 0,579 |
+| 16 | 234 | 163 000 | 217 | 93 752 | 0,575 |
+| 32 | 458 | 641 384 | 425 | 367 720 | 0,573 |
+| 64 | 906 | 2 544 328 | 841 | 1 456 328 | 0,572 |
+| 128 | 1802 | 10 134 920 | 1673 | 5 796 232 | 0,572 |
+| 256 | 3594 | 40 454 920 | 3337 | 23 126 792 | 0,572 |
+
+Profundidad Toffoli medida de la suma completa (`division_depth_markdown()`):
+
+| n | Profundidad (Bennett) | Profundidad (fusionada) | Cociente |
+|---:|---:|---:|---:|
+| 8 | 33 068 | 19 348 | 0,585 |
+| 16 | 126 504 | 73 484 | 0,581 |
+| 32 | 494 660 | 286 204 | 0,579 |
+
 ### Validación
 
 [`tests/unit/test_reversible_ecc.py`](../../tests/unit/test_reversible_ecc.py) compara la suma con la ley de grupo de [`EllipticCurve`](ecdlp-toy.md#curvas-sintéticas-y-ley-de-grupo):
@@ -89,6 +151,7 @@ Toffoli y qubits no dependen de p ni del punto, solo de n. La tabla sale de las 
 - **Por muestras**: 12 pares no excepcionales en curvas sintéticas sobre F_p con p = 17, 31, 61, 127 y 251.
 - **256 bits**: una curva sintética que pasa por dos puntos al azar (a y b se despejan de ellos), módulo 2²⁵⁶ − 189. El resultado coincide con la regla de la cuerda y está en la curva. No es secp256k1 ni ninguna curva real. La suma de 256 bits tarda unos 25 s en el simulador de bits.
 - **Recuento**: el contador coincide con `count_ops` del circuito para p = 5, 13 y 31, y con las formas cerradas hasta 64 bits.
+- **División fusionada**: la comparación exhaustiva con la línea base está en [Inversión optimizada](#inversión-optimizada-corrección-plegada-y-división-fusionada).
 
 ### Casos excepcionales
 
@@ -194,8 +257,8 @@ La suma es exacta en las entradas no excepcionales. La construcción completa es
 
 [`tests/unit/test_reversible_arithmetic.py`](../../tests/unit/test_reversible_arithmetic.py) compara cada operación con el resultado clásico:
 
-- **Exhaustiva**: todas las entradas en [0, p) (y el control a 0 y a 1) para los primos de 3 a 31, de 2 a 5 bits.
-- **Por muestras**: 40 entradas, con 0 y p − 1 incluidos, para p = 61, 127 y 251 (6, 7 y 8 bits), y 4 para cada uno de los cuatro primos de 256 bits (la inversión, que tarda unos 5 s, solo con el primo de secp256k1 y una entrada).
+- **Exhaustiva**: todas las entradas en [0, p) (y el control a 0 y a 1) para los primos de 3 a 31, de 2 a 5 bits. Las variantes de [#142](https://github.com/clevervi/Umbral/issues/142) tienen su propia prueba exhaustiva, más amplia, con el simulador por lotes.
+- **Por muestras**: 40 entradas, con 0 y p − 1 incluidos, para p = 61, 127 y 251 (6, 7 y 8 bits), y 4 para cada uno de los cuatro primos de 256 bits (cada variante de la inversión, que tarda unos 5 s, solo con el primo de secp256k1 y una entrada).
 - **Ancillas e inversas**: toda ancilla vuelve a 0, las entradas se conservan, y `mod_mul`, `mod_inv`, `mod_double` y `mod_add` seguidas de su inversa devuelven el estado inicial, a 256 bits.
 - **Recuento**: el contador da exactamente las mismas `x`, `cx`, `ccx` y qubits que `count_ops` del circuito construido para p de 3 a 251, y los Toffoli coinciden con la forma cerrada de la tabla para todos los primos probados, también los de 256 bits.
 
@@ -238,6 +301,18 @@ Los recuentos son exactos para esta construcción (`simulated`): salen de la for
 | 192 | 386 | 2698 | 8,79·10⁹ | 6,15·10¹⁰ |
 | 256 | 514 | 3594 | 2,08·10¹⁰ | 1,46·10¹¹ |
 
+Con la [división fusionada](#inversión-optimizada-corrección-plegada-y-división-fusionada) ([#142](https://github.com/clevervi/Umbral/issues/142)), con los mismos supuestos y 13n + 9 qubits lógicos (`ecdlp_rows(division="fused")`):
+
+| n | Sumas de puntos | Qubits lógicos | Toffoli | T (7 por Toffoli) |
+|---:|---:|---:|---:|---:|
+| 8 | 18 | 113 | 4,38·10⁵ | 3,07·10⁶ |
+| 16 | 34 | 217 | 3,19·10⁶ | 2,23·10⁷ |
+| 32 | 66 | 425 | 2,43·10⁷ | 1,70·10⁸ |
+| 64 | 130 | 841 | 1,89·10⁸ | 1,33·10⁹ |
+| 128 | 258 | 1673 | 1,50·10⁹ | 1,05·10¹⁰ |
+| 192 | 386 | 2505 | 5,03·10⁹ | 3,52·10¹⁰ |
+| 256 | 514 | 3337 | 1,19·10¹⁰ | 8,32·10¹⁰ |
+
 ### Por componente, frente a Roetteler et al. (2017)
 
 A 256 bits, con las fórmulas de la tabla 1 y del §5 de Roetteler, Naehrig, Svore y Lauter (arXiv:1706.06752, `published`):
@@ -256,6 +331,7 @@ Con los mismos qubits en la multiplicación (5n + 4), UMBRAL usa unas seis veces
 | Trabajo | Estado | Qubits lógicos | Toffoli | Toffoli de UMBRAL / publicado |
 |---|---|---:|---:|---:|
 | UMBRAL, aritmética reversible (este trabajo) | `simulated` | 3594 | 2,08·10¹⁰ | 1 |
+| UMBRAL, con la división fusionada (#142) | `simulated` | 3337 | 1,19·10¹⁰ | — |
 | Roetteler, Naehrig, Svore y Lauter (2017), arXiv:1706.06752 | revisado | 2330 | 1,26·10¹¹ | 0,17 |
 | Litinski (2023), arXiv:2306.08585 | preprint | 6000 | 1,09·10⁸ | 191 |
 | Babbush et al. (2026), arXiv:2603.28846; PRX Quantum 7, 031001 | revisado | 1450 | 7,00·10⁷ | 297 |
@@ -264,7 +340,7 @@ Con los mismos qubits en la multiplicación (5n + 4), UMBRAL usa unas seis veces
 | Luo et al. (2026), arXiv:2607.13816 | preprint | 835 | 1,98·10⁹ | 11 |
 | Häner et al. (2026), arXiv:2609.05625 | preprint | 1450 | 4,00·10⁷ | 520 |
 
-UMBRAL queda seis veces por debajo de Roetteler et al. en Toffoli y entre 190 y 520 veces por encima de Litinski (2023), Babbush et al. (2026) y Häner et al. (2026), que usan ventanas, aritmética mucho más optimizada y, en el caso de Babbush et al., circuitos no publicados. Luo et al. (2026) queda 11 veces por debajo con solo 835 qubits. Chevignard, Fouque y Schrottenloher (2026) apuestan por el extremo contrario: menos qubits a costa de muchos más Toffoli. Los qubits lógicos de UMBRAL (3594) son los más altos de la tabla salvo los 6000 de Litinski.
+La última columna compara siempre la línea base. La división fusionada multiplica los Toffoli de UMBRAL por 0,57 y los qubits por 0,93, y no cambia el orden de magnitud de ninguna comparación: sigue unas 110 veces por encima de Litinski (2023) y unas 300 por encima de Häner et al. (2026). UMBRAL queda seis veces por debajo de Roetteler et al. en Toffoli y entre 190 y 520 veces por encima de Litinski (2023), Babbush et al. (2026) y Häner et al. (2026), que usan ventanas, aritmética mucho más optimizada y, en el caso de Babbush et al., circuitos no publicados. Luo et al. (2026) queda 11 veces por debajo con solo 835 qubits. Chevignard, Fouque y Schrottenloher (2026) apuestan por el extremo contrario: menos qubits a costa de muchos más Toffoli. Los qubits lógicos de UMBRAL (3594) son los más altos de la tabla salvo los 6000 de Litinski.
 
 **Lo que esto significa.** Es la primera estimación de UMBRAL para el ECDLP de 256 bits que sale de circuitos construidos y validados, y no de fórmulas ajenas: la misma función que cuenta las puertas construye el circuito que se compara con la ley de grupo clásica. No acerca ningún ataque a una curva real. Con el [modelo de código de superficie](secp256k1-gap.md#4-de-qubits-lógicos-a-físicos-modelo-de-código-de-superficie-estimated) y un error físico de 10⁻³, esta carga pediría unos 8,5·10⁶ qubits físicos durante unos 6,5 días, frente a los 156 qubits de `ibm_marrakesh` y las unas 120 `cz` con señal medidas en QPU.
 
