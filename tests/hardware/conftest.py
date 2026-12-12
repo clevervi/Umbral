@@ -347,6 +347,13 @@ class FakeProps:
         return 0.01
 
 
+def full_properties(num_qubits: int, **overrides: Any) -> Any:
+    """``BackendProperties`` con ``to_dict()`` (el formato de :func:`fake_properties`), como
+    los de ``job.properties()`` del SDK. ``overrides`` sustituye claves del diccionario."""
+    data = {**fake_properties(num_qubits), **overrides}
+    return SimpleNamespace(to_dict=lambda: data, last_update_date=data.get("last_update_date"))
+
+
 class FakeJob:
     """``RuntimeJobV2``: estados en texto, resultado ``PrimitiveResult`` y ``metrics()``."""
 
@@ -362,8 +369,10 @@ class FakeJob:
         usage: dict[str, Any] | None = None,
         timestamps: dict[str, Any] | None = None,
         error: str | None = None,
+        properties: Any = None,
     ) -> None:
         self._id = job_id
+        self._properties = FakeProps() if properties is None else properties
         self._backend = backend
         self.tags = tags
         self.instance = instance
@@ -410,8 +419,14 @@ class FakeJob:
     def backend(self) -> FakeBackend | None:
         return self._backend
 
-    def properties(self) -> FakeProps:
-        return FakeProps()
+    def properties(self) -> Any:
+        """Por defecto, ``FakeProps`` (sin ``to_dict``: captura de respaldo). Con
+        ``properties=``, lo que se le pase: ``full_properties``, ``None`` o una excepción."""
+        if isinstance(self._properties, Exception):
+            raise self._properties
+        if self._properties == "none":
+            return None
+        return self._properties
 
     def cancel(self) -> None:
         self.cancelled = True
@@ -586,7 +601,12 @@ def ibm_env() -> dict[str, str]:
 @pytest.fixture
 def fakes() -> SimpleNamespace:
     """Clases de los dobles, para pruebas que construyen backends o jobs propios."""
-    return SimpleNamespace(FakeBackend=FakeBackend, FakeSdkBackend=FakeSdkBackend, FakeJob=FakeJob)
+    return SimpleNamespace(
+        FakeBackend=FakeBackend,
+        FakeSdkBackend=FakeSdkBackend,
+        FakeJob=FakeJob,
+        full_properties=full_properties,
+    )
 
 
 @pytest.fixture
