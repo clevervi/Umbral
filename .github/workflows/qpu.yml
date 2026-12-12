@@ -5,8 +5,8 @@
 #   pasan por env: y los valida `umbral qpu check-request` antes de pedir ninguna aprobación.
 #   Un experimento puede llevar varios circuitos, que viajan en un solo job (#96).
 # - `predict` (#102) simula el experimento con la calibración publicada del backend: no envía
-#   ningún job ni gasta cuota. Es la única acción que admiten los candidatos (hoy
-#   reversible_pieces, #135; ghz_parity, qft_qpe y ecdlp_toy se aprobaron así) hasta que un PR publique su predicción y
+#   ningún job ni gasta cuota. Es la única acción que admiten los candidatos (hoy ninguno;
+#   ghz_parity, qft_qpe, ecdlp_toy y reversible_pieces se aprobaron así) hasta que un PR publique su predicción y
 #   los apruebe.
 # - El job `prepare` no recibe secretos. El job `qpu` usa el Environment `ibm-quantum-open`
 #   (solo rama main y revisor obligatorio); los secretos solo se exponen a los pasos que hablan
@@ -27,7 +27,7 @@ on:
         options: [check-account, submit, recover, predict]
         default: check-account
       experiment:
-        description: "Experimento de la lista cerrada (ghz_parity: fidelidad GHZ por paridad, n = 2, 3, 5 y 8 en 28 circuitos · qft_qpe: QFT inversa y estimación de fase en 24 circuitos, sin mitigación · ecdlp_toy: ECDLP de juguete en 10 circuitos, sin mitigación · reversible_pieces: piezas de aritmética reversible en 6 circuitos, sin mitigación, candidato solo predict)"
+        description: "Experimento de la lista cerrada (ghz_parity: fidelidad GHZ por paridad, n = 2, 3, 5 y 8 en 28 circuitos · qft_qpe: QFT inversa y estimación de fase en 24 circuitos, sin mitigación · ecdlp_toy: ECDLP de juguete en 10 circuitos, sin mitigación · reversible_pieces: piezas de aritmética reversible en 6 circuitos, sin mitigación)"
         type: choice
         options: [bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity, qft_qpe, ecdlp_toy, reversible_pieces]
         default: bell
