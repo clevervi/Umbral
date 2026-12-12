@@ -23,6 +23,11 @@ de la fase, con el mismo intervalo de Wilson y el mismo umbral de 0.5.
 Los de ``ecdlp_toy.v1`` en QPU (#91) se validan frente al azar, no frente a 0.5: la fracción de
 disparos cuyo posprocesado clásico da una solución verificada, contra la que daría una medida
 uniforme. Es el criterio de señal de un algoritmo cuyo ideal ya está cerca del azar.
+
+Los de ``reversible_pieces.v1`` (#135) son deterministas: una sola cadena correcta, que exige el
+resultado bien calculado y las ancillas limpias. Se validan al 99 % frente al azar y frente a
+las hipótesis nulas que discriminan: «identidad» (el circuito no hace nada) y «relajación»
+(todo ceros).
 """
 
 from __future__ import annotations
@@ -44,11 +49,16 @@ __all__ = [
     "PARITY_CRITERION",
     "PHASE_CRITERION",
     "PHASE_FAMILIES_CRITERION",
+    "REVERSIBLE_CRITERION",
+    "REVERSIBLE_FAMILIES_CRITERION",
     "SIGNAL_CRITERION",
     "SIGNAL_FAMILIES_CRITERION",
     "Z_95",
+    "Z_99",
     "HardwareValidation",
     "PhaseCase",
+    "ReversibleCase",
+    "ReversibleTarget",
     "SignalCase",
     "ghz_fidelity_metrics",
     "hellinger_fidelity",
@@ -58,6 +68,8 @@ __all__ = [
     "validate_parity",
     "validate_phase_estimate",
     "validate_phase_families",
+    "validate_reversible",
+    "validate_reversible_families",
     "validate_signal",
     "validate_signal_families",
     "wilson_interval",
@@ -65,6 +77,8 @@ __all__ = [
 
 Z_95: Final = 1.959963984540054
 """Cuantil 0.975 de la normal estándar."""
+Z_99: Final = 2.5758293035489004
+"""Cuantil 0.995 de la normal estándar."""
 
 GHZ_THRESHOLD: Final = 0.5
 
@@ -155,6 +169,25 @@ def hellinger_fidelity(counts: Mapping[str, int], reference: Mapping[str, float]
     empirical = _empirical(counts)
     overlap = math.fsum(math.sqrt(p * reference.get(k, 0.0)) for k, p in empirical.items())
     return min(overlap * overlap, 1.0)
+
+
+REVERSIBLE_CRITERION: Final = (
+    "P(exacta): fracción de disparos con la cadena correcta completa (resultado bien calculado, "
+    "operandos intactos y ancillas a 0), con intervalo de Wilson al 99 %, frente a u = 1/2^bits "
+    "(medida uniforme) y frente a cada hipótesis nula que no coincide con la correcta: "
+    "«identidad» (las entradas tal cual) y «relajación» (todo ceros), cada una con su intervalo "
+    "al 99 %. pass si el límite inferior de P(exacta) supera u y el límite superior de cada nula; "
+    "fail si el límite superior no llega a u o queda por debajo del inferior de alguna nula; "
+    "inconclusive en otro caso. Las marginales P(resultado), P(operandos) y P(ancillas a 0) "
+    "separan el error aritmético de la suciedad de las ancillas. Solo poblaciones en la base Z: "
+    "no prueba la coherencia."
+)
+REVERSIBLE_FAMILIES_CRITERION: Final = (
+    "Por familia: P(exacta) con los disparos de todos sus circuitos, intervalo de Wilson al 99 %, "
+    "azar u, visibilidad V = (P - u)/(P_ideal - u) y las marginales P(resultado) y P(ancillas a "
+    "0). El veredicto usa solo los circuitos de las familias declaradas de veredicto: pass si "
+    "todos pasan el criterio por circuito, fail si alguno falla e inconclusive en otro caso."
+)
 
 
 def wilson_interval(successes: int, trials: int, z: float = Z_95) -> tuple[float, float]:
@@ -564,4 +597,194 @@ def validate_signal_families(
     )
     return HardwareValidation(
         SIGNAL_FAMILIES_CRITERION, metrics, Verdict(status, "; ".join(parts), worst)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ReversibleTarget:
+    """Lo que se espera de un circuito determinista de aritmética reversible: la cadena correcta,
+    las hipótesis nulas que discriminan (nombre → cadena, distintas de la correcta) y las
+    posiciones del resultado y de las ancillas; las demás son operandos que deben quedar
+    intactos."""
+
+    expected: str
+    nulls: Mapping[str, str]
+    result: tuple[int, ...]
+    ancillas: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "nulls", MappingProxyType(dict(self.nulls)))
+        width = len(self.expected)
+        if width < 1 or set(self.expected) - {"0", "1"}:
+            raise ValueError(f"cadena correcta no válida: {self.expected!r}")
+        for name, outcome in self.nulls.items():
+            if len(outcome) != width or set(outcome) - {"0", "1"}:
+                raise ValueError(f"nula {name} con un ancho o caracteres no válidos")
+            if outcome == self.expected:
+                raise ValueError(f"la nula {name} coincide con la salida correcta: no discrimina")
+        positions = (*self.result, *self.ancillas)
+        if not self.result or len(set(positions)) != len(positions):
+            raise ValueError("posiciones de resultado vacías o repetidas")
+        if any(not 0 <= i < width for i in positions):
+            raise ValueError(f"posiciones fuera de [0, {width})")
+
+    def operands(self) -> tuple[int, ...]:
+        """Posiciones que no son ni resultado ni ancillas."""
+        used = {*self.result, *self.ancillas}
+        return tuple(i for i in range(len(self.expected)) if i not in used)
+
+
+def _marginal(counts: Mapping[str, int], expected: str, positions: Sequence[int]) -> float:
+    """Fracción de disparos que coinciden con ``expected`` en ``positions`` (1 si no hay)."""
+    shots = sum(counts.values())
+    hits = sum(v for k, v in counts.items() if all(k[i] == expected[i] for i in positions))
+    return hits / shots
+
+
+def _reversible_hits(
+    counts: Mapping[str, int], reference: Mapping[str, float], target: ReversibleTarget
+) -> tuple[int, int, float, float]:
+    """Disparos, aciertos exactos, probabilidad ideal de la cadena correcta y la del azar."""
+    _check_widths(counts, reference)
+    width = len(next(iter(reference)))
+    if len(target.expected) != width:
+        raise ValueError(f"cadena correcta de {len(target.expected)} bits para cuentas de {width}")
+    shots = sum(counts.values())
+    if shots <= 0:
+        raise ValueError("cuentas vacías: no hay disparos que validar")
+    ideal = reference.get(target.expected, 0.0)
+    uniform = 1 / 2**width
+    if ideal <= uniform:
+        raise ValueError(f"P_ideal = {ideal:.4f} no supera el azar u = {uniform:.4g}")
+    return shots, counts.get(target.expected, 0), ideal, uniform
+
+
+def validate_reversible(
+    counts: Mapping[str, int], reference: Mapping[str, float], *, target: ReversibleTarget
+) -> HardwareValidation:
+    """Valida un circuito determinista de aritmética reversible (#135) con
+    :data:`REVERSIBLE_CRITERION`.
+
+    Raises:
+        ValueError: anchos incoherentes, cuentas vacías o un ideal que no supera el azar.
+    """
+    shots, hits, ideal, uniform = _reversible_hits(counts, reference, target)
+    p = hits / shots
+    low, high = wilson_interval(hits, shots, Z_99)
+    tvd = total_variation(counts, reference)
+    metrics: dict[str, float] = {
+        "shots": float(shots),
+        "p_exact": p,
+        "p_exact_ci99_low": low,
+        "p_exact_ci99_high": high,
+        "p_exact_ideal": ideal,
+        "uniform_baseline": uniform,
+        "visibility": _visibility(p, ideal, uniform),
+        "p_result": _marginal(counts, target.expected, target.result),
+        "p_operands": _marginal(counts, target.expected, target.operands()),
+        "p_ancillas_clean": _marginal(counts, target.expected, target.ancillas),
+        "nulls": float(len(target.nulls)),
+        "tvd": tvd,
+        "hellinger_fidelity": hellinger_fidelity(counts, reference),
+    }
+    null_low = null_high = 0.0
+    names: list[str] = []
+    for name, outcome in sorted(target.nulls.items()):
+        n_low, n_high = wilson_interval(counts.get(outcome, 0), shots, Z_99)
+        metrics |= {
+            f"p_null_{name}": counts.get(outcome, 0) / shots,
+            f"p_null_{name}_ci99_low": n_low,
+            f"p_null_{name}_ci99_high": n_high,
+        }
+        null_low, null_high = max(null_low, n_low), max(null_high, n_high)
+        names.append(name)
+    status: VerdictStatus
+    if low > uniform and low > null_high:
+        status = "pass"
+    elif high <= uniform or high < null_low:
+        status = "fail"
+    else:
+        status = "inconclusive"
+    against = f"azar {uniform:.4f}" + (f", nulas {', '.join(names)}" if names else "")
+    summary = f"P(exacta) = {p:.3f}, IC99 [{low:.3f}, {high:.3f}] frente a {against}"
+    detail = {
+        "pass": f"{summary}: por encima de todas",
+        "fail": f"{summary}: no supera el azar o una nula la supera",
+    }.get(status, f"{summary}: no se distingue de alguna")
+    return HardwareValidation(REVERSIBLE_CRITERION, metrics, Verdict(status, detail, tvd))
+
+
+type ReversibleCase = tuple[Mapping[str, int], Mapping[str, float], ReversibleTarget]
+"""Cuentas, referencia y objetivo de un circuito de ``reversible_pieces.v1``."""
+
+
+def validate_reversible_families(
+    families: Sequence[tuple[str, Sequence[ReversibleCase]]], *, verdict: Collection[str]
+) -> HardwareValidation:
+    """Métricas por familia, en orden, y veredicto con los circuitos de las familias ``verdict``
+    (:data:`REVERSIBLE_FAMILIES_CRITERION`); las demás solo dan métricas.
+
+    Raises:
+        ValueError: no hay familias, alguna está vacía o repetida, ``verdict`` nombra una que no
+            existe o ninguna, o sus cuentas no encajan.
+    """
+    labels = [label for label, _ in families]
+    if not families:
+        raise ValueError("el experimento necesita al menos una familia de circuitos")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"familias repetidas: {labels}")
+    chosen = frozenset(verdict)
+    if not chosen or not chosen <= set(labels):
+        raise ValueError(f"familias de veredicto {sorted(chosen)} fuera de {labels}")
+    metrics: dict[str, float] = {}
+    statuses: list[VerdictStatus] = []
+    parts: list[str] = []
+    worst = 0.0
+    for label, cases in families:
+        if not cases:
+            raise ValueError(f"familia {label} sin circuitos")
+        shots = hits = 0
+        ideal = uniform = result = clean = 0.0
+        for counts, reference, target in cases:
+            if label in chosen:
+                validation = validate_reversible(counts, reference, target=target)
+                statuses.append(validation.verdict.status)
+                worst = max(worst, validation.verdict.max_error or 0.0)
+            case_shots, case_hits, case_ideal, case_uniform = _reversible_hits(
+                counts, reference, target
+            )
+            shots += case_shots
+            hits += case_hits
+            ideal += case_ideal * case_shots
+            uniform += case_uniform * case_shots
+            result += _marginal(counts, target.expected, target.result) * case_shots
+            clean += _marginal(counts, target.expected, target.ancillas) * case_shots
+        ideal, uniform, result, clean = (v / shots for v in (ideal, uniform, result, clean))
+        p = hits / shots
+        low, high = wilson_interval(hits, shots, Z_99)
+        visibility = _visibility(p, ideal, uniform)
+        metrics.update(
+            {
+                label + "_p_exact": p,
+                label + "_p_exact_ci99_low": low,
+                label + "_p_exact_ci99_high": high,
+                label + "_p_exact_ideal": ideal,
+                label + "_uniform_baseline": uniform,
+                label + "_visibility": visibility,
+                label + "_p_result": result,
+                label + "_p_ancillas_clean": clean,
+                label + "_circuits": float(len(cases)),
+                label + "_in_verdict": float(label in chosen),
+            }
+        )
+        mark = "" if label in chosen else ", sin veredicto"
+        parts.append(
+            f"{label}: P(exacta) = {p:.3f} (V = {visibility:.2f}, resultado {result:.3f}, "
+            f"ancillas {clean:.3f}{mark})"
+        )
+    status: VerdictStatus = (
+        "fail" if "fail" in statuses else "inconclusive" if "inconclusive" in statuses else "pass"
+    )
+    return HardwareValidation(
+        REVERSIBLE_FAMILIES_CRITERION, metrics, Verdict(status, "; ".join(parts), worst)
     )
