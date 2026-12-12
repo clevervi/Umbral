@@ -155,7 +155,9 @@ Profundidad Toffoli medida de la suma completa (`division_depth_markdown()`):
 
 ### Casos excepcionales
 
-La regla de la cuerda no vale si x₁ = x₂ (R = ±P), si x₃ = x₂ (R = −2P) ni con el punto del infinito, que no tiene coordenadas afines. En esos casos, con c = 1, el resultado es incorrecto y, en general, λ queda sucio (con R = P no, porque x = y = 0 y λ vale 0, pero el punto sale mal). Roetteler et al. los descartan porque en una curva de 256 bits su probabilidad es despreciable. En curvas diminutas no lo es. La tabla mide, con la ley de grupo clásica, qué fracción de los caminos (a, b) del algoritmo de Shor tiene alguna suma activa excepcional. El registro empieza en un múltiplo s·G y Q = k·G, con s y k sacados de la semilla 41, y t = n + 1 qubits por exponente (`exceptional_rows`):
+La regla de la cuerda no vale si x₁ = x₂ (R = ±P), si x₃ = x₂ (R = −2P) ni con el punto del infinito, que no tiene coordenadas afines. Roetteler et al. los descartan porque en una curva de 256 bits su probabilidad es despreciable. En curvas diminutas no lo es. Esta sección dice qué hace la suma en cada caso, demuestra cotas de su fracción ([#141](https://github.com/clevervi/Umbral/issues/141)) y separa lo demostrado de lo probado y de lo muestreado. Cada afirmación lleva su clase: **demostrado**, **exhaustivo** (todas las entradas de un tamaño), **muestreado** o **sin demostrar**.
+
+La primera tabla, que se conserva tal como se publicó en [#134](https://github.com/clevervi/Umbral/issues/134), mide con la ley de grupo clásica qué fracción de los caminos (a, b) del algoritmo de Shor tiene alguna suma activa excepcional. El registro empieza en un múltiplo s·G y Q = k·G, con s y k sacados de la semilla 41, y t = n + 1 qubits por exponente (`exceptional_rows`). Desde n = 6 es una **muestra** de 4096 caminos:
 
 | n | p | r | t | Caminos | Excepcionales | Fracción |
 |---:|---:|---:|---:|---|---:|---:|
@@ -173,7 +175,83 @@ La regla de la cuerda no vale si x₁ = x₂ (R = ±P), si x₃ = x₂ (R = −2
 | 15 | 32749 | 32401 | 16 | 4096 (muestra) | 3 | 0,0007 |
 | 16 | 65521 | 65699 | 17 | 4096 (muestra) | 1 | 0,0002 |
 
-La fracción cae de 0,56 con n = 4 a 0,0002 con n = 16, aproximadamente como 1/r: entre 13 y 29 veces 1/r para n de 8 a 16, con pocas cuentas en las últimas filas. El punto de partida importa: empezar en 2·G hace excepcional todo camino cuyo segundo bit es el primero a 1 (sumar 2·G a 2·G), y la fracción se queda en torno a 0,24 con cualquier n. Por eso la construcción aritmética sirve para estimar recursos de curvas grandes, pero en las curvas de juguete que caben en simulación da un resultado incorrecto en una fracción grande de los caminos. Allí la suma por tabla de `ecdlp_toy` sigue siendo la correcta.
+La fracción cae de 0,56 con n = 4 a 0,0002 con n = 16. Las últimas filas tienen muy pocas cuentas (una sola con n = 16), así que no sirven para extrapolar. La fracción exacta y las cotas de abajo las sustituyen como resultado; la tabla se deja como registro de lo que se midió.
+
+#### Modelo
+
+G tiene orden primo r y Q = k·G con k ∈ [1, r). Las 2t sumas añaden wᵢ·G con wᵢ = 2ⁱ (bit i de a) y luego wₜ₊ᵢ = k·2ⁱ (bit i de b), todos ≢ 0 mod r. En el camino (a, b), antes de la suma i el registro ideal vale σᵢ·G con σᵢ = s + (suma de cⱼ·wⱼ para j < i) mod r. Como dos puntos afines tienen la misma x solo si son iguales u opuestos, la suma activa i es excepcional **si y solo si σᵢ ∈ Xᵢ = {0, wᵢ, −wᵢ, −2wᵢ}** (infinito, R = P, R = −P y R = −2P) (**demostrado**).
+
+#### Qué hace la suma en cada caso excepcional
+
+Con c = 1, siguiendo los siete pasos del algoritmo (**demostrado** algebraicamente, y **exhaustivo** en el simulador de bits para todos los puntos P de una curva sintética por primo, p de 5 a 31: 130 casos R = P, 130 R = −P y 128 R = −2P):
+
+| Caso | Salida (x, y) | Ancillas | Resultado correcto |
+|---|---|---|---|
+| R = P | (−2x₂, −y₂) | limpias | 2P: la salida es incorrecta |
+| R = −P | (−2x₂, −3y₂) | λ sucio salvo si x₂ = 0 | el infinito, que no se puede representar |
+| R = −2P | (x₂, −y₂) = −P | λ sucio salvo si λ = 0 | −P: la salida es correcta, pero deja basura |
+| R = O | — | — | inalcanzable (lema A) |
+
+Con R = −2P, el paso 6 debería borrar λ con y/x, pero en ese momento x = y = 0, y la inversa de 0 vale 0 por convención. El valor exacto que queda en λ es una biyección de la pendiente debida al reetiquetado de `mod_double`, no siempre ±λ, y no se ha caracterizado (**sin demostrar**, sin efecto en las cotas). Con c = 0 la suma es la identidad para todo punto afín, porque λ = y/x se calcula y se borra con la misma convención (**exhaustivo** para p ≤ 17, en la validación de arriba).
+
+#### Demostración de las cotas
+
+**Lema A (estados alcanzables).** Si s ≢ 0, σ solo puede valer 0 justo después de una suma con σ = −wᵢ, que ya es excepcional. El infinito nunca aparece en un camino bueno, y por eso el registro afín no necesita representarlo. Empezar en el infinito (s = 0) haría excepcional la primera suma en la mitad de los caminos. Empezar en s·G no cambia el resultado de Shor: el estado final es Σ |a, b⟩ |(s + a + kb)·G⟩, y s solo reetiqueta la base del registro de punto (**demostrado**).
+
+**Lema B (reversibilidad).** El circuito solo usa `x`, `cx` y `ccx`, así que es una permutación de la base para cualquier entrada, incluidas las excepcionales y las ancillas sucias. Las excepciones nunca rompen la unitariedad: rompen la promesa de ancillas a 0 y salida R + P (**demostrado**).
+
+**Lema C (aislamiento).** Cada camino (a, b) es un estado de la base que evoluciona por separado. Un camino malo ensucia sus propias ancillas, y las sumas siguientes las reutilizan como si valieran 0, pero no toca los caminos buenos. Hasta su primera suma excepcional, el registro real coincide con el ideal. Por tanto un camino es malo si y solo si existe una suma i con cᵢ = 1 y σᵢ ∈ Xᵢ (**demostrado**).
+
+**Lema D (fidelidad).** Sea ε la fracción de caminos malos. El registro de control no cambia, y en un camino bueno el estado final, con las ancillas, es el ideal. Así ⟨ψ_ideal|ψ_real⟩ ≥ 1 − ε, con igualdad salvo que algún camino malo acabe por casualidad en el estado ideal. La distancia de traza es como mucho √(1 − (1 − ε)²) ≤ √(2ε), y esa es la mayor diferencia posible en la probabilidad de éxito de Shor o de cualquier otra medida. Con la QFT semiclásica vale lo mismo por el principio de medida diferida (**demostrado**).
+
+**Cota por suma.** La suma i es excepcional con probabilidad ½·P[σᵢ ∈ Xᵢ]:
+
+- *Fase de a.* σᵢ = s + A con A uniforme en [0, 2ⁱ). La probabilidad es Nᵢ(s)/2ⁱ, con Nᵢ(s) el número de A del intervalo con s + A ∈ Xᵢ, que es ≤ 4⌈2ⁱ/r⌉. Solo puede ser no nula si s ∈ (−3·2ⁱ, 2ⁱ] mod r. En las primeras sumas puede valer ½ o ¼ si s es pequeño: con s = 1, ε ≥ ½, y con s = 2, ε ≥ ¼, que explica el 0,24 que se observa empezando en 2·G (**demostrado**).
+- *Fase de b.* a ya es uniforme en [0, 2ᵗ), así que cada residuo de σ tiene probabilidad ≤ ⌈2ᵗ/r⌉/2ᵗ, y la suma aporta ≤ 2⌈2ᵗ/r⌉/2ᵗ para cualquier s (**demostrado**).
+
+**Cota acumulada con s fijo.** Por la cota de la unión, ε(s) ≤ B(s) = (suma de Nᵢ(s)/2ⁱ⁺¹ para i de 0 a t − 1) + 2t·⌈2ᵗ/r⌉/2ᵗ. `exceptional_bound` la calcula exactamente en O(t) si se conoce r, así que sirve para **certificar** un s concreto (**demostrado**).
+
+**Cota acumulada con s aleatorio.** Si s es uniforme en [1, r), cada σᵢ, condicionado a los bits anteriores, es uniforme en r − 1 residuos, así que cada una de las 2t sumas es excepcional con probabilidad ≤ ½·4/(r − 1) y
+
+**E_s[ε] ≤ 4t/(r − 1)** (**demostrado**; `average_exceptional_bound`).
+
+Por Markov, la probabilidad de sacar un s con ε(s) > δ es ≤ 4t/((r − 1)·δ). No hay cota uniforme en s: en todos los s, con n de 4 a 9, el peor deja más de la mitad de los caminos excepcionales (**exhaustivo**). Por eso la cota exige un s aleatorio o certificado con B(s).
+
+**A 256 bits.** Si G genera una curva de orden primo sobre el mayor primo de 256 bits, por Hasse r ≥ (⌊√p⌋ − 1)², y E_s[ε] ≤ 4·257/(r − 1) < 2⁻²⁴⁵ (`average_exceptional_bound_bits`). Por el lema D y la desigualdad de Jensen, la pérdida media de probabilidad de éxito es menor que 2⁻¹²². Es una cota con sus hipótesis escritas, no una extrapolación de la muestra. Lo que queda **sin demostrar** es que una curva sintética concreta de 256 bits tenga orden primo: aquí no se pueden contar sus puntos, porque `cardinality` cuesta O(p).
+
+La cota es del mismo orden que la pérdida de fidelidad de unos 4n/p que estiman Proos y Zalka (arXiv:quant-ph/0301141), y que Roetteler et al. (2017, §4.2) también usan con un punto inicial aleatorio no nulo. Su argumento para R = −P es por analogía, y R = −2P no aparece en él. Aquí los cuatro casos están demostrados.
+
+#### Fracción exacta
+
+`exceptional_fraction_exact` calcula ε exactamente, como fracción, con programación dinámica sobre σ mod r: en cada suma, la mitad de la masa se queda (c = 0) y la otra mitad avanza wᵢ, salvo la que está en Xᵢ, que se cuenta como mala. Equivale a recorrer los 4^t caminos, pero cuesta O(t·r). Los tests comprueban que coincide con `exceptional_paths` recorriendo todos los caminos para todo s con n = 4 y 5, y que ε(s) ≤ B(s) para todo s y la media ≤ 4t/(r − 1) con n de 4 a 9 (**exhaustivo**). Para las mismas instancias de la tabla de arriba (`exact_exceptional_markdown(exact_exceptional_rows(range(4, 17)))`; la cota media es para s aleatorio, no para el s de la fila, y las cotas mayores que 1 se muestran como 1):
+
+| n | r | t | s | Fracción exacta | Cota B(s) | Cota media 4t/(r - 1) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 4 | 17 | 5 | 11 | 0,560547 | 1,000000 | 1,000000 |
+| 5 | 37 | 6 | 24 | 0,300781 | 0,531250 | 0,666667 |
+| 6 | 61 | 7 | 17 | 0,223572 | 0,421875 | 0,466667 |
+| 7 | 137 | 8 | 112 | 0,122177 | 0,203125 | 0,235294 |
+| 8 | 281 | 9 | 182 | 0,056507 | 0,093750 | 0,128571 |
+| 9 | 479 | 10 | 137 | 0,035863 | 0,070312 | 0,083682 |
+| 10 | 1013 | 11 | 885 | 0,027768 | 0,049805 | 0,043478 |
+| 11 | 2063 | 12 | 964 | 0,009828 | 0,014648 | 0,023278 |
+| 12 | 4013 | 13 | 467 | 0,005549 | 0,011963 | 0,012961 |
+| 13 | 8221 | 14 | 5761 | 0,003199 | 0,004639 | 0,006813 |
+| 14 | 16217 | 15 | 10103 | 0,001695 | 0,003357 | 0,003700 |
+| 15 | 32401 | 16 | 22758 | 0,000884 | 0,001770 | 0,001975 |
+| 16 | 65699 | 17 | 8835 | 0,000385 | 0,000610 | 0,001035 |
+
+Con n = 16 la fracción exacta es 0,000385, casi el doble del 0,0002 de la muestra. ε·r crece con t, aproximadamente como 1,5t a 1,7t, como prevé la cota. No es 1/r con una constante fija.
+
+#### Exacta frente a aproximada
+
+La suma es exacta en las entradas no excepcionales. La construcción completa es **aproximada con error acotado**: fidelidad ≥ 1 − ε, con E_s[ε] ≤ 4t/(r − 1) si el registro empieza en un múltiplo aleatorio de G. Una construcción exacta tendría que tratar las excepciones dentro del circuito, con las fórmulas completas proyectivas de Renes, Costello y Batina (EUROCRYPT 2016), que Roetteler et al. dejan como problema abierto, o detectando x₁ = x₂ y desviando a un doblado controlado. Las dos cambian los recuentos de esta página y quedan fuera de [#141](https://github.com/clevervi/Umbral/issues/141).
+
+#### Lo que queda sin demostrar
+
+- **Corrección a nivel de puertas para todo n.** La secuencia de siete pasos está demostrada algebraicamente, pero que el circuito implemente cada operación modular para todo n solo está probado exhaustivamente para p ≤ 31 (aritmética) y p ≤ 17 (suma de puntos), y muestreado hasta 256 bits. La cota de 2n iteraciones de Kaliski es un teorema conocido, pero su implementación concreta no tiene prueba formal. Todas las cotas de esta sección suponen que esa corrección vale.
+- **Orden de una curva de 256 bits.** Las cotas se enuncian en función de r = ord(G); aquí no se instancia ninguna curva de 256 bits de orden conocido.
+- **Valor sucio de λ** en los casos R = −P y R = −2P (ver arriba).
 
 ## Validación de la aritmética
 
@@ -208,7 +286,7 @@ Una multiplicación modular de 256 bits cuesta 1,05·10⁶ Toffoli y 1284 qubits
 
 - **2(n + 1) sumas de puntos controladas**, con t = n + 1 qubits por exponente, porque por la cota de Hasse el orden del grupo es menor que 2ⁿ⁺¹. Roetteler et al. cuentan 2n.
 - **QFT semiclásica** (Griffiths y Niu, *PRL* 76, 3228, 1996): un solo qubit de control que se mide y se reutiliza, así que los qubits lógicos son los de una suma de puntos, 14n + 10. Las rotaciones de la QFT semiclásica son de un qubit y no añaden Toffoli.
-- **Sin casos excepcionales**, que a 256 bits tienen una probabilidad despreciable ([Casos excepcionales](#casos-excepcionales)).
+- **Sin casos excepcionales en los recuentos.** El registro empieza en un múltiplo s·G con s aleatorio, y entonces la fracción media de caminos con alguna suma excepcional es como mucho 4t/(r − 1), menos de 2⁻²⁴⁵ a 256 bits si el orden de G es primo. La pérdida de probabilidad de éxito es como mucho √(2ε) ([Demostración de las cotas](#demostración-de-las-cotas)).
 - **7 T por Toffoli** (Amy, Maslov, Mosca y Roetteler, *IEEE TCAD* 32(6), 2013); con medidas y corrección clásica bastan 4 (Jones, *PRA* 87, 022328, 2013).
 
 Los recuentos son exactos para esta construcción (`simulated`): salen de la forma cerrada de la suma de puntos, que los tests comparan con el generador de circuitos.

@@ -28,9 +28,11 @@ reales (UMBRAL-0008): las curvas de 256 bits de los tests son sintéticas.
 
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Final, Literal
 
 from umbral.engines.ir import Circuit
@@ -61,8 +63,12 @@ __all__ = [
     "POINT_ADDITION_BITS",
     "POINT_ADDITION_REGISTERS",
     "DivisionMethod",
+    "ExactExceptionalRow",
     "ExceptionalRow",
     "PointAdditionResources",
+    "addition_weights",
+    "average_exceptional_bound",
+    "average_exceptional_bound_bits",
     "build_point_addition",
     "count_point_addition",
     "division_comparison_markdown",
@@ -70,9 +76,15 @@ __all__ = [
     "division_depth_markdown",
     "evaluate_point_addition",
     "evaluate_point_addition_batch",
+    "exact_exceptional_markdown",
+    "exact_exceptional_rows",
+    "exceptional_bound",
+    "exceptional_fraction_exact",
     "exceptional_markdown",
     "exceptional_paths",
+    "exceptional_residues",
     "exceptional_rows",
+    "hasse_order_lower_bound",
     "is_exceptional",
     "point_add_constant",
     "point_addition_depth",
@@ -433,20 +445,30 @@ def exceptional_paths(  # noqa: PLR0913 - curva, puntos, t, inicio y muestreo ke
     return count, exceptional
 
 
+def _shor_instance(n: int, seed: int) -> tuple[EllipticCurve, tuple[int, int], int, int, int]:
+    """Curva sintética de orden primo r sobre el mayor primo de n bits, generador G y los
+    escalares k (Q = k·G) y s (registro inicial s·G) derivados de la semilla, en [1, r)."""
+    p = largest_prime_below(n)
+    curve, generator = synthetic_curve(p, seed)
+    order = curve.cardinality()
+    rng = random.Random(f"{seed}-{p}")  # noqa: S311 - escalares de prueba, no claves
+    k = 1 + rng.randrange(order - 1)
+    s = 1 + rng.randrange(order - 1)
+    return curve, generator, order, k, s
+
+
 def exceptional_rows(bits: Sequence[int], seed: int = 41) -> list[ExceptionalRow]:
     """Una fila por tamaño: la curva sintética de orden primo sobre el mayor primo de n bits
     (``synthetic_curve(p, seed)``), Q = k·G y registro inicial s·G con k y s derivados de la
-    semilla, y t = n + 1. Exhaustivo si 4^t ≤ :data:`EXCEPTIONAL_SAMPLES`."""
+    semilla, y t = n + 1. Exhaustivo si 4^t ≤ :data:`EXCEPTIONAL_SAMPLES`; si no, una muestra.
+    La fracción exacta de las mismas instancias la da :func:`exact_exceptional_rows`."""
     rows: list[ExceptionalRow] = []
     for n in bits:
-        p = largest_prime_below(n)
-        curve, generator = synthetic_curve(p, seed)
-        order = curve.cardinality()
-        rng = random.Random(f"{seed}-{p}")  # noqa: S311 - escalares de prueba, no claves
-        target = curve.multiply(1 + rng.randrange(order - 1), generator)
-        start = curve.multiply(1 + rng.randrange(order - 1), generator)
+        curve, generator, order, k, s = _shor_instance(n, seed)
+        target = curve.multiply(k, generator)
+        start = curve.multiply(s, generator)
         if target is None or start is None:
-            raise ValueError(f"curva degenerada para p = {p}")
+            raise ValueError(f"curva degenerada para p = {curve.prime}")
         t = n + 1
         exhaustive = 4**t <= EXCEPTIONAL_SAMPLES
         count, bad = exceptional_paths(
@@ -458,7 +480,132 @@ def exceptional_rows(bits: Sequence[int], seed: int = 41) -> list[ExceptionalRow
             samples=None if exhaustive else EXCEPTIONAL_SAMPLES,
             seed=seed,
         )
-        rows.append(ExceptionalRow(n, p, order, t, count, bad, exhaustive))
+        rows.append(ExceptionalRow(n, curve.prime, order, t, count, bad, exhaustive))
+    return rows
+
+
+# --- Fracción exacta y cotas demostradas (#141) ----------------------------------------------
+#
+# Todo se expresa con escalares módulo r = ord(G): antes de la suma i el registro vale e·G y la
+# suma i añade wᵢ·G, con wᵢ = 2ⁱ (bits de a) y k·2ⁱ (bits de b). La suma activa es excepcional
+# si y solo si e ∈ {0, wᵢ, -wᵢ, -2wᵢ} (infinito, R = P, R = -P, R = -2P). Las demostraciones
+# están en docs/research/reversible-arithmetic.md#demostración-de-las-cotas.
+
+
+def addition_weights(order: int, k: int, counting_qubits: int) -> list[int]:
+    """Pesos wᵢ mod r de las 2t sumas: 2ⁱ·G para los bits de a y 2ⁱ·Q = k·2ⁱ·G para los de b."""
+    t = counting_qubits
+    return [pow(2, i, order) for i in range(t)] + [k * pow(2, i, order) % order for i in range(t)]
+
+
+def exceptional_residues(order: int, weight: int) -> frozenset[int]:
+    """Los e mod r para los que sumar weight·G a e·G es excepcional: {0, w, -w, -2w}."""
+    w = weight % order
+    return frozenset({0, w, -w % order, -2 * w % order})
+
+
+def exceptional_fraction_exact(order: int, k: int, counting_qubits: int, start: int) -> Fraction:
+    """Fracción exacta de los 4^t caminos (a, b) en que alguna suma activa es excepcional, con
+    el registro en start·G y Q = k·G.
+
+    Programación dinámica sobre e mod r: en cada suma, la mitad de la masa (c = 0) se queda y la
+    otra mitad (c = 1) avanza wᵢ, salvo la que está en un residuo excepcional, que se cuenta
+    como mala y sale del cálculo. Equivale a recorrer los 4^t caminos, pero cuesta O(t·r)
+    operaciones con enteros, sin muestreo ni coma flotante.
+    """
+    if order < 3:
+        raise ValueError(f"el orden debe ser ≥ 3; recibido {order}")
+    t = counting_qubits
+    mass = [0] * order  # caminos con el prefijo hasta la suma i, en unidades de 2^(2t - i)
+    mass[start % order] = 1
+    bad = 0
+    for i, w in enumerate(addition_weights(order, k, t)):
+        blocked = exceptional_residues(order, w)
+        moved = mass.copy()  # c = 0: la mitad de cada prefijo se queda
+        for x in blocked:
+            bad += mass[x] << (2 * t - i - 1)
+        for x, value in enumerate(mass):
+            if value and x not in blocked:  # c = 1: avanza w si no es excepcional
+                moved[(x + w) % order] += value
+        mass = moved
+    return Fraction(bad, 1 << (2 * t))
+
+
+def exceptional_bound(order: int, counting_qubits: int, start: int) -> Fraction:
+    """Cota demostrada B(s) ≥ fracción excepcional para un registro inicial s·G fijo y cualquier
+    k ≢ 0.
+
+    Fase de a: eᵢ = s + A con A uniforme en [0, 2ⁱ); la suma i aporta Nᵢ(s)/2^(i+1), con Nᵢ(s)
+    los A del intervalo que caen en un residuo excepcional (se cuentan exactamente). Fase de b:
+    a ya es uniforme en [0, 2ᵗ), así que cada residuo tiene probabilidad ≤ ⌈2ᵗ/r⌉/2ᵗ y cada suma
+    aporta ≤ 2·⌈2ᵗ/r⌉/2ᵗ. La cota es la suma de todas (unión). Cuesta O(t).
+    """
+    r, t = order, counting_qubits
+    total = Fraction(0)
+    for i in range(t):
+        span = 1 << i
+        hits = 0
+        for v in exceptional_residues(r, span):
+            first = (v - start) % r  # menor A ≥ 0 con s + A ≡ v
+            if first < span:
+                hits += (span - 1 - first) // r + 1
+        total += Fraction(hits, 2 * span)
+    return total + t * Fraction(2 * -(-(1 << t) // r), 1 << t)
+
+
+def average_exceptional_bound(order: int, counting_qubits: int) -> Fraction:
+    """Cota demostrada de la media de la fracción excepcional con s uniforme en [1, r): cada una
+    de las 2t sumas es excepcional con probabilidad ≤ ½·4/(r - 1), luego la media ≤ 4t/(r - 1).
+    Vale para cualquier k ≢ 0 y no necesita conocer la curva, solo r = ord(G)."""
+    if order < 3:
+        raise ValueError(f"el orden debe ser ≥ 3; recibido {order}")
+    return Fraction(4 * counting_qubits, order - 1)
+
+
+def hasse_order_lower_bound(p: int) -> int:
+    """Cota inferior entera del orden de una curva de orden primo sobre F_p: por Hasse,
+    r ≥ p + 1 - 2√p = (√p - 1)² ≥ (⌊√p⌋ - 1)²."""
+    return (math.isqrt(p) - 1) ** 2
+
+
+def average_exceptional_bound_bits(n: int) -> Fraction:
+    """4t/(r - 1) con t = n + 1 y r acotado por :func:`hasse_order_lower_bound` del mayor primo
+    de n bits. Supone que G genera una curva de orden primo; no construye ninguna curva."""
+    return average_exceptional_bound(hasse_order_lower_bound(largest_prime_below(n)), n + 1)
+
+
+@dataclass(frozen=True, slots=True)
+class ExactExceptionalRow:
+    """Fracción exacta de caminos excepcionales y sus cotas para la instancia de
+    :func:`exceptional_rows` del mismo tamaño (misma curva, k y s)."""
+
+    field_bits: int
+    prime: int
+    order: int
+    counting_qubits: int
+    start: int
+    exact: Fraction
+    bound: Fraction
+    average_bound: Fraction
+
+
+def exact_exceptional_rows(bits: Sequence[int], seed: int = 41) -> list[ExactExceptionalRow]:
+    rows: list[ExactExceptionalRow] = []
+    for n in bits:
+        curve, _, order, k, s = _shor_instance(n, seed)
+        t = n + 1
+        rows.append(
+            ExactExceptionalRow(
+                n,
+                curve.prime,
+                order,
+                t,
+                s,
+                exceptional_fraction_exact(order, k, t, s),
+                exceptional_bound(order, t, s),
+                average_exceptional_bound(order, t),
+            )
+        )
     return rows
 
 
@@ -490,6 +637,20 @@ def exceptional_markdown(rows: Sequence[ExceptionalRow]) -> str:
         lines.append(
             f"| {row.field_bits} | {row.prime} | {row.order} | {row.counting_qubits} | {paths}"
             f" | {row.exceptional} | {row.fraction:.4f} |".replace(".", ",")
+        )
+    return "\n".join(lines)
+
+
+def exact_exceptional_markdown(rows: Sequence[ExactExceptionalRow]) -> str:
+    lines = [
+        "| n | r | t | s | Fracción exacta | Cota B(s) | Cota media 4t/(r - 1) |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in rows:
+        values = (float(row.exact), min(1.0, float(row.bound)), min(1.0, float(row.average_bound)))
+        cells = " | ".join(f"{v:.6f}".replace(".", ",") for v in values)
+        lines.append(
+            f"| {row.field_bits} | {row.order} | {row.counting_qubits} | {row.start} | {cells} |"
         )
     return "\n".join(lines)
 
