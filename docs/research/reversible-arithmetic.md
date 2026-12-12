@@ -344,9 +344,46 @@ La última columna compara siempre la línea base. La división fusionada multip
 
 **Lo que esto significa.** Es la primera estimación de UMBRAL para el ECDLP de 256 bits que sale de circuitos construidos y validados, y no de fórmulas ajenas: la misma función que cuenta las puertas construye el circuito que se compara con la ley de grupo clásica. No acerca ningún ataque a una curva real. Con el [modelo de código de superficie](secp256k1-gap.md#4-de-qubits-lógicos-a-físicos-modelo-de-código-de-superficie-estimated) y un error físico de 10⁻³, esta carga pediría unos 8,5·10⁶ qubits físicos durante unos 6,5 días, frente a los 156 qubits de `ibm_marrakesh` y las unas 120 `cz` con señal medidas en QPU.
 
+## En QPU: evaluación parcial ([#135](https://github.com/clevervi/Umbral/issues/135))
+
+Ningún sumador modular de esta biblioteca cabe tal cual en el límite práctico de la QPU. Con todos los qubits medidos, el adaptador de IBM (OpenQASM 2, optimización 1, semilla 0) y el `FakeMarrakesh` del SDK (clase `simulated`):
+
+| Operación | p (n) | Qubits | Toffoli | CX | `cz` tras transpilar |
+|---|---|---:|---:|---:|---:|
+| `add` (entera) | n = 2 | 5 | 4 | 8 | 53 |
+| `mod_double` | 3 (2) | 8 | 12 | 30 | 195 |
+| `mod_add` | 3 (2) | 10 | 24 | 57 | 396 |
+| `mod_add_constant` | 3 (2) | 10 | 24 | 57 | 411 |
+| `controlled_mod_add` | 3 (2) | 13 | 28 | 57 | 492 |
+| `mod_add` | 5 (3) | 13 | 34 | 77 | ~590 |
+
+`mod_add` son 10n + 4 Toffoli: con n = 2 ya son al menos 144 CNOT antes de rutar, y 10 qubits superan la etapa de 8. La ejecución 8 ([#91](https://github.com/clevervi/Umbral/issues/91)) perdió la señal en un circuito de 108 `cz`.
+
+**Evaluación parcial.** [`umbral.research.reversible_pieces`](../../src/umbral/research/reversible_pieces.py) obtiene versiones más cortas **del mismo circuito**: propaga por las puertas los valores clásicos conocidos (ancillas a 0, bit alto de los registros de n + 1 qubits a 0 por contrato, constantes cargadas con `x`). Un control conocido a 0 elimina la puerta, uno conocido a 1 se quita y una puerta sin controles desconocidos se resuelve en clásico. El lema de la documentación del módulo, demostrado por inducción sobre las puertas, dice que el circuito plegado aplica la misma permutación de la base que el literal en el subespacio en que esos qubits valen lo que deben. Es una identidad exacta, no una aproximación. Los tests lo comprueban además de forma exhaustiva para las diez operaciones con p = 3, 5 y 7, sobre todas las entradas de los qubits de datos (clase **exhaustiva**).
+
+| Operación plegada | Qubits | Toffoli | CX | `cz` |
+|---|---:|---:|---:|---:|
+| `mod_double` p = 3 | 8 | 6 | 26 | **120** (antes 195) |
+| `mod_double` p = 7 | 10 | 8 | 34 | 182 |
+| `mod_add` p = 3 | 10 | 24 | 53 | 386 |
+
+En la suma modular casi no ayuda: el primer MAJ de Cuccaro mezcla en seguida la constante con los datos. La única pieza modular que llega al límite es la **duplicación modular con p = 3**: resta p, decide con el bit alto, vuelve a sumar p de forma condicional y borra la bandera con la paridad. Es una duplicación, no una suma modular.
+
+**Candidato `reversible_pieces`** (etapa de 8 qubits, solo `predict` hasta que un PR publique su predicción y lo apruebe, sin mitigación de lectura). Son 6 circuitos con todos los qubits medidos:
+
+- `mod_double_p3` (veredicto): x = 2, la rama con reducción (2·2 = 4 → 1), y x = 1, la rama sin reducción (2·1 = 2). En x = 1 el resultado es un reetiquetado de qubits: las puertas deben dejar todos los bits como estaban, así que la nula «identidad» coincide con la salida correcta y solo cuentan el azar y la «relajación».
+- `add_n2` (sin veredicto): la suma entera de Cuccaro con n = 2, que el plegado no cambia, con (a, b) = (1, 2), (3, 1) y (2, 3). Es el ancla corta de la curva de degradación (65 `cz` con el layout compartido).
+- `mod_double_p3_zero` (sin veredicto): x = 0, cuya salida es todo ceros, la que favorece la relajación.
+
+**Criterio.** Cada circuito es determinista: una sola cadena correcta, que exige el resultado bien calculado, los operandos intactos y las ancillas a 0. Pasa si el límite inferior del intervalo de Wilson al 99 % de P(exacta) supera el azar u = 1/2^bits y el límite superior de cada nula que discrimina («identidad»: las entradas tal cual; «relajación»: todo ceros). Falla si no supera u o si una nula queda por encima, y es `inconclusive` en otro caso. Las marginales P(resultado), P(operandos) y P(ancillas a 0) separan el error aritmético de la suciedad de las ancillas. El experimento pasa si pasan los dos circuitos de `mod_double_p3`.
+
+**Estimación local** (clase `simulated`; la predicción oficial saldrá de `umbral qpu predict` con la calibración real): con el ruido de puertas y lectura del `FakeMarrakesh`, P(exacta) ≈ 0,70–0,73 en `mod_double_p3` y 0,80–0,81 en `add_n2`, con todas las nulas por debajo de 0,03. El modelo empírico P ≈ (1 − 0,0089)^cz, con el 0,89 % medido en la ejecución 7 como observación agregada (lectura, reposo y SWAP incluidos, no el error físico de una `cz`), da 0,34 y 0,56. En las ejecuciones anteriores la QPU dio entre 1,2 y 2,7 veces el error del modelo de solo puertas. Coste: 10,60 s estimados a 4096 shots.
+
+**Lo que mediría y lo que no.** Mediría la tabla de verdad en la base Z de tres entradas de la duplicación y la limpieza de sus ancillas en hardware. No prueba la coherencia entre ramas: medir en la base Z no distingue una superposición de una mezcla. Tampoco dice nada de 256 bits: solo que una primitiva de la construcción funciona a esta escala.
+
 ## Límites
 
 - **Solo la base computacional.** El simulador de bits no ve fases, pero los circuitos solo usan `x`, `cx` y `ccx`, que no las introducen. El test de vectores de estado lo confirma en los tamaños pequeños.
 - **Sin descomposición en Clifford + T.** Los recuentos son de Toffoli lógicos. La tabla del algoritmo completo pasa a puertas T con 7 por Toffoli, y el paso a qubits físicos usa el [modelo de código de superficie](secp256k1-gap.md#4-de-qubits-lógicos-a-físicos-modelo-de-código-de-superficie-estimated).
-- **No cabe en QPU como multiplicación.** Con p = 5, `mod_add` ya usa 13 qubits y 34 Toffoli. Para [#135](https://github.com/clevervi/Umbral/issues/135) solo es candidata una pieza de 2 o 3 bits, siempre con predicción con ruido previa y autorización explícita.
+- **No cabe en QPU como multiplicación.** Con p = 5, `mod_add` ya usa 13 qubits y 34 Toffoli. En QPU solo cabe la duplicación modular con p = 3 plegada ([arriba](#en-qpu-evaluación-parcial-135)), siempre con predicción con ruido previa y autorización explícita.
 - **El circuito de Shor completo con esta suma no se simula.** Con n = 4 y t = 5, el algoritmo necesitaría 2t + 14n + 10 = 76 qubits, fuera del alcance de cualquier simulador de vectores de estado, y más de la mitad de sus caminos serían excepcionales. Lo que sí se comprueba es cada suma por separado, que es lo que determina el circuito porque es una permutación de la base.

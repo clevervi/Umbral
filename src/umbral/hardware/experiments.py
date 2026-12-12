@@ -15,12 +15,13 @@ experimentos que aún no se pueden enviar, porque su etapa no está aprobada o p
 como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
 hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
 (#104) con la del run 48702537154, ``qft_qpe`` (#89) con la del run 48723892632 y
-``ecdlp_toy`` (#91) con la del run 48778395580. Hoy no hay ninguno.
+``ecdlp_toy`` (#91) con la del run 48778395580. Hoy lo es ``reversible_pieces`` (#135).
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
 usa siempre las cuentas en bruto. Un experimento puede rechazarla (``readout_mitigation=False``):
-``qft_qpe`` (#89) y ``ecdlp_toy`` (#91) miden la degradación sin mitigar, como piden sus issues.
+``qft_qpe`` (#89), ``ecdlp_toy`` (#91) y ``reversible_pieces`` (#135) miden la degradación sin
+mitigar, como piden sus issues.
 """
 
 from __future__ import annotations
@@ -48,6 +49,8 @@ from umbral.hardware.limits import (
 from umbral.hardware.validation import (
     HardwareValidation,
     PhaseCase,
+    ReversibleCase,
+    ReversibleTarget,
     SignalCase,
     ghz_fidelity_metrics,
     validate_ghz,
@@ -55,6 +58,8 @@ from umbral.hardware.validation import (
     validate_parity,
     validate_phase_estimate,
     validate_phase_families,
+    validate_reversible,
+    validate_reversible_families,
     validate_signal,
     validate_signal_families,
 )
@@ -71,6 +76,14 @@ from umbral.research.ghz_parity import EXPERIMENT_ID as GHZ_PARITY_ID
 from umbral.research.ghz_parity import parity_circuit, phase_count
 from umbral.research.phase_estimation import EXPERIMENT_ID as QFT_QPE_ID
 from umbral.research.phase_estimation import format_phase, qft_circuit, qpe_circuit
+from umbral.research.reversible_arithmetic import OperationName
+from umbral.research.reversible_pieces import EXPERIMENT_ID as PIECES_ID
+from umbral.research.reversible_pieces import (
+    FoldedOperation,
+    fold_operation,
+    piece_circuit,
+    piece_outcomes,
+)
 
 __all__ = [
     "CANDIDATES",
@@ -479,6 +492,105 @@ def _ecdlp(key: str, families: Sequence[_EcdlpFamily], description: str) -> Hard
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _PieceFamily:
+    """Familia de ``reversible_pieces``: una operación de la aritmética reversible módulo p,
+    plegada, con varias entradas de la base; ``verdict`` si entra en el veredicto."""
+
+    label: str
+    operation: OperationName
+    p: int
+    inputs: tuple[Mapping[str, int], ...]
+    verdict: bool
+
+    def folded(self) -> FoldedOperation:
+        return fold_operation(self.operation, self.p)
+
+    def name(self, inputs: Mapping[str, int]) -> str:
+        return self.label + "".join(f"_{key}{value}" for key, value in inputs.items())
+
+    def target(self, folded: FoldedOperation, inputs: Mapping[str, int]) -> ReversibleTarget:
+        outcomes = piece_outcomes(folded, inputs)
+        return ReversibleTarget(
+            outcomes.expected, outcomes.nulls, outcomes.result, outcomes.ancillas
+        )
+
+
+def _pieces_params(families: Sequence[_PieceFamily]) -> dict[str, JSONValue]:
+    """Parámetros públicos del lote: por circuito, la operación, las entradas, la cadena
+    correcta del oráculo clásico, las nulas y los recuentos literal y plegado."""
+    circuits: list[JSONValue] = []
+    for family in families:
+        folded = family.folded()
+        for inputs in family.inputs:
+            target = family.target(folded, inputs)
+            literal: dict[str, JSONValue] = dict(folded.literal_counts)
+            compact: dict[str, JSONValue] = dict(folded.circuit.count_ops())
+            entry: dict[str, JSONValue] = {
+                "name": family.name(inputs),
+                "family": family.label,
+                "operation": family.operation,
+                "p": family.p,
+                "inputs": dict[str, JSONValue](inputs),
+                "expected": target.expected,
+                "nulls": dict[str, JSONValue](target.nulls),
+                "literal_qubits": folded.literal_qubits,
+                "literal_counts": literal,
+                "folded_qubits": len(folded.qubits),
+                "folded_counts": compact,
+            }
+            circuits.append(entry)
+    return {
+        "construction": "partial_evaluation",
+        "families": [family.label for family in families],
+        "verdict_families": [family.label for family in families if family.verdict],
+        "circuits": circuits,
+    }
+
+
+def _pieces(key: str, families: Sequence[_PieceFamily], description: str) -> HardwareExperiment:
+    folded = [family.folded() for family in families]
+    targets = [
+        [family.target(op, inputs) for inputs in family.inputs]
+        for family, op in zip(families, folded, strict=True)
+    ]
+    batch = tuple(
+        BatchCircuit(
+            build=partial(piece_circuit, op, inputs, name=family.name(inputs)),
+            validator=partial(validate_reversible, target=target),
+        )
+        for family, op, group in zip(families, folded, targets, strict=True)
+        for inputs, target in zip(family.inputs, group, strict=True)
+    )
+    verdict = [family.label for family in families if family.verdict]
+
+    def analyzer(
+        counts: Sequence[Mapping[str, int]], references: Sequence[Mapping[str, float]]
+    ) -> HardwareValidation:
+        flat = [target for group in targets for target in group]
+        if len(counts) != len(flat):
+            raise ValueError(f"{len(counts)} resultados para un lote de {len(flat)} circuitos")
+        cases: list[ReversibleCase] = list(zip(counts, references, flat, strict=True))
+        groups: list[tuple[str, Sequence[ReversibleCase]]] = []
+        start = 0
+        for family in families:
+            groups.append((family.label, cases[start : start + len(family.inputs)]))
+            start += len(family.inputs)
+        return validate_reversible_families(groups, verdict=verdict)
+
+    return HardwareExperiment(
+        key=key,
+        experiment_id=PIECES_ID,
+        params=_pieces_params(families),
+        description=description,
+        batch=batch,
+        analyzer=analyzer,
+        max_qubits=QUBIT_STAGES[1],
+        candidate=True,
+        readout_mitigation=False,
+    )
+
+
 def _registry(
     *, approved: bool, **experiments: HardwareExperiment
 ) -> Mapping[str, HardwareExperiment]:
@@ -521,6 +633,21 @@ degradación y r = 5 (7 qubits, el más ancho, que fija el layout compartido) la
 veces más ``cz``. Los registros de exponente y el de punto ocupan las mismas posiciones en todos
 los circuitos de t = 2, así que el prefijo del layout de r = 5 les sirve sin apenas SWAP."""
 
+_PIECE_FAMILIES: Final = (
+    _PieceFamily("mod_double_p3", "mod_double", 3, ({"x": 1}, {"x": 2}), verdict=True),
+    _PieceFamily(
+        "add_n2", "add", 3, ({"a": 1, "b": 2}, {"a": 3, "b": 1}, {"a": 2, "b": 3}), verdict=False
+    ),
+    _PieceFamily("mod_double_p3_zero", "mod_double", 3, ({"x": 0},), verdict=False),
+)
+"""Familias de ``reversible_pieces`` (#135). El veredicto lo da la duplicación modular con
+p = 3 plegada (8 qubits, unas 120 ``cz``): x = 2 recorre la rama con reducción (2·2 = 4 → 1) y
+x = 1 la rama sin ella (2·1 = 2), en la que el resultado es un reetiquetado de qubits y las
+puertas deben dejar todos los bits como estaban (la nula «identidad» coincide con la correcta y
+no cuenta). La suma entera de Cuccaro con n = 2 (5 qubits, sin cambios al plegar) es el ancla
+corta de la curva de degradación, con acarreos que se propagan (3 + 1 = 0 mod 4). x = 0 es un
+control sin veredicto: su salida es todo ceros, la que favorece la relajación."""
+
 EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
     approved=True,
     **{
@@ -558,9 +685,17 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=False,
+    reversible_pieces=_pieces(
+        "reversible_pieces",
+        _PIECE_FAMILIES,
+        "Piezas de la aritmética reversible por evaluación parcial: duplicación modular con "
+        "p = 3 y suma entera de 2 bits (6 circuitos de 5 a 8 qubits, sin mitigación)",
+    ),
+)
 """Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104) hasta que un
-PR publique su predicción y los apruebe. Hoy ninguno."""
+PR publique su predicción y los apruebe. Hoy ``reversible_pieces`` (#135)."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
