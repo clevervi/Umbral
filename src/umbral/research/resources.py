@@ -40,10 +40,14 @@ __all__ = [
     "CALIBRATION_CZ_ERROR",
     "COUNTERFACTUAL_P_HEADER",
     "CZ_PER_GATE",
+    "FOWLER_2012",
     "MEASURED_CZ_LOSS",
     "MEASURED_HALF_RETENTION_CZ",
     "PUBLISHED_ECDLP_256",
     "QEC_P_HEADER",
+    "WILLOW_CYCLE_SECONDS",
+    "WILLOW_EPS7",
+    "WILLOW_LAMBDA",
     "BeauregardCounts",
     "EvidenceClass",
     "FailureBound",
@@ -53,20 +57,28 @@ __all__ = [
     "QecRow",
     "ReviewStatus",
     "ScalingRow",
+    "SensitivityRow",
     "SurfaceCodeEstimate",
     "SurfaceCodeModel",
+    "ThresholdReference",
+    "WillowRow",
     "beauregard_dense",
     "gap_markdown",
     "gap_rows",
     "max_error_for_retention",
     "qec_markdown",
     "qec_rows",
+    "qec_sensitivity",
     "retention",
     "rotation_t_count",
     "scaling_markdown",
     "scaling_rows",
+    "sensitivity_derivative",
+    "sensitivity_markdown",
     "shor_counts",
     "surface_code_estimate",
+    "willow_markdown",
+    "willow_scenario",
 ]
 
 EvidenceClass = Literal["hardware_measured", "published", "simulated", "estimated"]
@@ -578,6 +590,236 @@ def qec_rows(
         for name, qubits, steps in workloads
         for p in physical_errors
     ]
+
+
+# --- 4b. Sensibilidad del modelo y escenario Willow (#140, P3) ------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class ThresholdReference:
+    """Parámetros publicados de un umbral, para usarlos como una combinación más de la rejilla de
+    :func:`qec_sensitivity`. Los umbrales por clase son solo una tabla de referencia: ninguna
+    función de distancia los acepta, porque combinarlos exige una simulación con decodificador
+    (#42)."""
+
+    source: str
+    prefactor: float
+    threshold: float
+    scope: str
+    per: str
+    class_thresholds: Mapping[str, float]
+    """Umbral por paso de cada clase, con las demás clases a cero (no combinables)."""
+
+
+FOWLER_2012: Final = ThresholdReference(
+    source="Fowler et al., PRA 86, 032324 (2012), ec. 11 y ec. 13",
+    prefactor=0.03,
+    threshold=0.0057,
+    scope="solo error lógico X",
+    per="ciclo",
+    class_thresholds={"datos (reposo)": 0.043, "medida": 0.12, "CNOT": 0.0125},
+)
+"""Fowler et al. 2012: p_L ≈ 0,03·(p/0,57 %)^((d+1)/2) por ciclo, solo errores lógicos X; y los
+umbrales por paso de cada clase con las demás a cero (4,3 % datos, ≈ 12 % medida, 1,25 % CNOT)."""
+
+
+@dataclass(frozen=True, slots=True)
+class SensitivityRow:
+    physical_error: float
+    prefactor: float
+    threshold: float
+    budget: float
+    unit: LogicalErrorUnit
+    estimate: SurfaceCodeEstimate
+    distance_continuous: float | None
+    """Raíz continua de la frontera del presupuesto (antes de redondear a la impar)."""
+    derivative: float | None
+    """∂d/∂ln A = ∂d/∂ln(1/B) sobre la raíz continua: 2/|ln r| por paso y 2/(|ln r| - 2/d) por
+    ciclo, con r = p/p_th."""
+
+
+def _continuous_distance(
+    volume: float, model: SurfaceCodeModel, physical_error: float
+) -> float | None:
+    """Raíz continua d* de ln(L·S·A) + [ln d] + (d+1)/2·ln r = ln B (unión), por bisección en la
+    rama decreciente; ``None`` sin solución."""
+    log_r = math.log(physical_error / model.threshold)
+    if log_r >= 0:
+        return None
+    base = math.log(volume * model.prefactor) - math.log(model.failure_budget)
+    per_cycle = model.logical_error_unit == "cycle"
+
+    def g(d: float) -> float:
+        return base + (math.log(d) if per_cycle else 0.0) + (d + 1) / 2 * log_r
+
+    low = max(2 / -log_r, 1.0) if per_cycle else 1.0  # g decrece a partir de aquí
+    high = float(model.max_distance)
+    if g(low) <= 0:
+        return low
+    if g(high) > 0:
+        return None
+    for _ in range(200):
+        mid = (low + high) / 2
+        low, high = (mid, high) if g(mid) > 0 else (low, mid)
+    return (low + high) / 2
+
+
+def sensitivity_derivative(
+    physical_error: float, threshold: float, distance: float, unit: LogicalErrorUnit
+) -> float:
+    """∂d/∂ln A = ∂d/∂ln(1/B) de la frontera continua del presupuesto (cota de la unión):
+    2/|ln r| por paso y 2/(|ln r| - 2/d) por ciclo, con r = p/p_th (#140, D6)."""
+    log_r = abs(math.log(physical_error / threshold))
+    if unit == "step":
+        return 2 / log_r
+    if log_r <= 2 / distance:
+        raise ValueError("fuera de la rama decreciente: |ln r| ≤ 2/d")
+    return 2 / (log_r - 2 / distance)
+
+
+def qec_sensitivity(  # noqa: PLR0913 - carga y las cinco rejillas, keyword-only
+    logical_qubits: int,
+    steps: float,
+    *,
+    physical_errors: Sequence[float],
+    prefactors: Sequence[float],
+    thresholds: Sequence[float],
+    budgets: Sequence[float],
+    units: Sequence[LogicalErrorUnit] = ("cycle",),
+) -> list[SensitivityRow]:
+    """Distancia del modelo de superficie para cada combinación de p, A, p_th, B y unidad. Cada
+    fila es :func:`surface_code_estimate` con un :class:`SurfaceCodeModel` construido para esa
+    combinación (cota de la unión): no hay otra fórmula. La unidad es una columna explícita."""
+    rows: list[SensitivityRow] = []
+    for unit in units:
+        for p in physical_errors:
+            for threshold in thresholds:
+                for prefactor in prefactors:
+                    for budget in budgets:
+                        model = SurfaceCodeModel(
+                            threshold=threshold,
+                            prefactor=prefactor,
+                            failure_budget=budget,
+                            logical_error_unit=unit,
+                        )
+                        estimate = surface_code_estimate(logical_qubits, steps, p, model)
+                        root = _continuous_distance(logical_qubits * steps, model, p)
+                        derivative = (
+                            None
+                            if root is None
+                            else sensitivity_derivative(p, threshold, root, unit)
+                        )
+                        rows.append(
+                            SensitivityRow(
+                                p, prefactor, threshold, budget, unit, estimate, root, derivative
+                            )
+                        )
+    return rows
+
+
+@dataclass(frozen=True, slots=True)
+class WillowRow:
+    lam: float
+    eps7: float
+    distance: int | None
+    logical_error_per_cycle: float | None
+    physical_qubits: float | None
+    runtime_seconds: float | None
+
+
+WILLOW_EPS7: Final = 1.43e-3
+"""ε₇: error lógico por ciclo del código de distancia 7 de Willow con decodificador neuronal
+offline (Google Quantum AI, *Nature* 638, 920, 2025; ``published``)."""
+
+WILLOW_LAMBDA: Final = 2.14
+"""Λ = ε_d/ε_(d+2) = 2,14 ± 0,02 en Willow (misma fuente; ``published``)."""
+
+WILLOW_CYCLE_SECONDS: Final = 1.1e-6
+"""Ciclo de corrección de Willow, 1,1 µs (misma fuente; ``published``)."""
+
+
+def willow_scenario(  # noqa: PLR0913 - carga y parámetros publicados, keyword-only
+    logical_qubits: int,
+    steps: float,
+    *,
+    lam: float = WILLOW_LAMBDA,
+    eps7: float = WILLOW_EPS7,
+    cycle_seconds: float = WILLOW_CYCLE_SECONDS,
+    budget: float = 0.1,
+    routing_overhead: float = 1.5,
+    max_distance: int = 4001,
+) -> WillowRow:
+    """Escenario ilustrativo con los datos de Willow, independiente de p y p_th: menor d impar con
+    L·S·d·ε_d ≤ B (d ciclos por paso, cota de la unión, como el modelo) y
+    ε_d = ε₇·Λ^(-(d-7)/2) por ciclo. Físicos con el encaje del modelo (2·(d+1)²·enrutado).
+
+    Cinco supuestos, ninguno demostrado: Λ constante desde d = 7 hasta d (Willow ve un suelo
+    aparente y ráfagas); la misma tasa en L qubits lógicos simultáneos; memoria igual a cómputo;
+    el decodificador offline vale en tiempo real; hardware de Google, no de IBM. No es una
+    conversión a p/p_th y no se combina con datos de IBM."""
+    if logical_qubits < 1 or steps <= 0 or lam <= 1 or not 0 < eps7 < 1 or not 0 < budget < 1:
+        raise ValueError("se necesitan L ≥ 1, pasos > 0, Λ > 1, 0 < ε₇ < 1 y 0 < B < 1")
+    volume = logical_qubits * steps
+    for d in range(7, max_distance + 1, 2):
+        eps = eps7 * lam ** (-(d - 7) / 2)
+        if volume * d * eps <= budget:
+            return WillowRow(
+                lam,
+                eps7,
+                d,
+                eps,
+                routing_overhead * logical_qubits * 2 * (d + 1) ** 2,
+                steps * d * cycle_seconds,
+            )
+    return WillowRow(lam, eps7, None, None, None, None)
+
+
+def sensitivity_markdown(rows: Sequence[SensitivityRow]) -> str:
+    """Tabla Markdown de :func:`qec_sensitivity`."""
+    lines = [
+        "| p supuesto (uniforme) | A | p_th | B | p_L por | d | d continua "
+        "| ∂d/∂ln A = ∂d/∂ln(1/B) | Qubits físicos | Tiempo |",
+        "|---:|---:|---:|---:|---|---:|---:|---:|---:|---|",
+    ]
+    for row in rows:
+        e = row.estimate
+        solved = e.distance is not None and e.physical_qubits is not None
+        cells = (
+            _percent(row.physical_error),
+            f"{row.prefactor:g}".replace(".", ","),
+            _percent(row.threshold),
+            f"{row.budget:g}".replace(".", ","),
+            "ciclo" if row.unit == "cycle" else "paso",
+            str(e.distance) if solved else "—",
+            "—"
+            if row.distance_continuous is None
+            else f"{row.distance_continuous:.2f}".replace(".", ","),
+            "—" if row.derivative is None else f"{row.derivative:.3f}".replace(".", ","),
+            _sci(e.physical_qubits) if solved and e.physical_qubits is not None else "sin solución",
+            _duration(e.runtime_seconds) if solved and e.runtime_seconds is not None else "—",
+        )
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def willow_markdown(rows: Sequence[WillowRow]) -> str:
+    """Tabla Markdown de :func:`willow_scenario`."""
+    lines = [
+        "| Λ | ε₇ por ciclo | d | ε_d por ciclo | Qubits físicos | Tiempo |",
+        "|---:|---:|---:|---:|---:|---|",
+    ]
+    for row in rows:
+        solved = row.distance is not None
+        cells = (
+            f"{row.lam:.2f}".replace(".", ","),
+            _sci(row.eps7),
+            str(row.distance) if solved else "—",
+            _sci(row.logical_error_per_cycle) if row.logical_error_per_cycle else "—",
+            _sci(row.physical_qubits) if row.physical_qubits else "sin solución",
+            _duration(row.runtime_seconds) if row.runtime_seconds else "—",
+        )
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
 
 
 # --- 5. Tabla de brecha --------------------------------------------------------------------

@@ -95,8 +95,65 @@ Tasas de error físico de la tabla, todas supuestas: 0,1 % es el supuesto de Bab
 Lectura:
 
 - **El modelo es conservador frente a la literatura.** Para la carga de Babbush et al. con p = 0,1 % da d = 25, 2,94·10⁶ qubits físicos y 29,2 min: el tiempo coincide en orden de magnitud con los ≈ 18 minutos publicados para esa variante, y los qubits físicos son unas 6 veces los < 5·10⁵ del artículo, que usa una disposición y unas técnicas que este modelo no incluye. Sirve para ordenar escenarios, no para sustituir sus cifras.
-- **Cerca del umbral, la distancia se dispara.** Con p = 0,5 %, la mitad del umbral supuesto, la misma carga pide d = 85 y 3,22·10⁷ qubits físicos. Cuánto se mueve d con el umbral, el prefactor o el presupuesto queda para la sensibilidad de [#140](https://github.com/clevervi/Umbral/issues/140), que esta página no incluye.
+- **Cerca del umbral, la distancia se dispara.** Con p = 0,5 %, la mitad del umbral supuesto, la misma carga pide d = 85 y 3,22·10⁷ qubits físicos. Cuánto se mueve d con el umbral, el prefactor o el presupuesto está en la [sensibilidad](#sensibilidad-a-a-p_th-y-b-estimated).
 - **La construcción de Beauregard de UMBRAL** costaría años incluso con p = 0,01 % (1,8 años). **La suma de puntos aritmética** ([#47](https://github.com/clevervi/Umbral/issues/47)) baja a unos 7,5 días con p = 0,1 %, con 1,10·10⁷ qubits físicos: seis veces menos Toffoli que Roetteler et al. y 1,5 veces más qubits lógicos, pero todavía unas 300 veces los Toffoli de Babbush et al. La distancia restante está en el algoritmo: ventanas, aritmética de Montgomery con menos ancillas y las técnicas de Litinski y de Babbush et al.
+
+### Sensibilidad a A, p_th y B (`estimated`)
+
+La carga de Babbush et al. (1450 qubits lógicos, 7·10⁷ pasos) con el mismo modelo, p_L por ciclo y cota de la unión, variando el prefactor A ∈ {0,03; 0,1; 0,3}, el presupuesto B ∈ {0,1; 0,01} y la tasa uniforme supuesta p, con p_th = 1 % ([#140](https://github.com/clevervi/Umbral/issues/140)). Cada fila sale de `qec_sensitivity`, que llama a `surface_code_estimate` con su propio `SurfaceCodeModel`. «d continua» es la raíz de la frontera L·S·d·A·(p/p_th)^((d+1)/2) = B antes de redondear a la siguiente impar, y la derivada, ∂d/∂ln A = ∂d/∂ln(1/B) = 2/(|ln r| − 2/d) con r = p/p_th, se evalúa sobre esa raíz: multiplicar A por e (o dividir B por e) sube d en ese número de unidades, antes de redondear. Ninguna fila usa una magnitud medida por UMBRAL.
+
+| p supuesto (uniforme) | A | p_th | B | p_L por | d | d continua | ∂d/∂ln A = ∂d/∂ln(1/B) | Qubits físicos | Tiempo |
+|---:|---:|---:|---:|---|---:|---:|---:|---:|---|
+| 0,50 % | 0,03 | 1,00 % | 0,1 | ciclo | 83 | 81,34 | 2,992 | 3,07·10⁷ | 1,6 h |
+| 0,50 % | 0,03 | 1,00 % | 0,01 | ciclo | 89 | 88,22 | 2,983 | 3,52·10⁷ | 1,7 h |
+| 0,50 % | 0,1 | 1,00 % | 0,1 | ciclo | 85 | 84,94 | 2,987 | 3,22·10⁷ | 1,7 h |
+| 0,50 % | 0,1 | 1,00 % | 0,01 | ciclo | 93 | 91,81 | 2,979 | 3,84·10⁷ | 1,8 h |
+| 0,50 % | 0,3 | 1,00 % | 0,1 | ciclo | 89 | 88,22 | 2,983 | 3,52·10⁷ | 1,7 h |
+| 0,50 % | 0,3 | 1,00 % | 0,01 | ciclo | 97 | 95,08 | 2,976 | 4,18·10⁷ | 1,9 h |
+| 0,20 % | 0,03 | 1,00 % | 0,1 | ciclo | 35 | 33,36 | 1,291 | 5,64·10⁶ | 40,8 min |
+| 0,20 % | 0,03 | 1,00 % | 0,01 | ciclo | 37 | 36,32 | 1,287 | 6,28·10⁶ | 43,2 min |
+| 0,20 % | 0,1 | 1,00 % | 0,1 | ciclo | 35 | 34,91 | 1,289 | 5,64·10⁶ | 40,8 min |
+| 0,20 % | 0,1 | 1,00 % | 0,01 | ciclo | 39 | 37,87 | 1,285 | 6,96·10⁶ | 45,5 min |
+| 0,20 % | 0,3 | 1,00 % | 0,1 | ciclo | 37 | 36,32 | 1,287 | 6,28·10⁶ | 43,2 min |
+| 0,20 % | 0,3 | 1,00 % | 0,01 | ciclo | 41 | 39,28 | 1,283 | 7,67·10⁶ | 47,8 min |
+| 0,10 % | 0,03 | 1,00 % | 0,1 | ciclo | 23 | 22,68 | 0,903 | 2,51·10⁶ | 26,8 min |
+| 0,10 % | 0,03 | 1,00 % | 0,01 | ciclo | 25 | 24,75 | 0,900 | 2,94·10⁶ | 29,2 min |
+| 0,10 % | 0,1 | 1,00 % | 0,1 | ciclo | 25 | 23,76 | 0,902 | 2,94·10⁶ | 29,2 min |
+| 0,10 % | 0,1 | 1,00 % | 0,01 | ciclo | 27 | 25,84 | 0,899 | 3,41·10⁶ | 31,5 min |
+| 0,10 % | 0,3 | 1,00 % | 0,1 | ciclo | 25 | 24,75 | 0,900 | 2,94·10⁶ | 29,2 min |
+| 0,10 % | 0,3 | 1,00 % | 0,01 | ciclo | 27 | 26,82 | 0,898 | 3,41·10⁶ | 31,5 min |
+| 0,01 % | 0,03 | 1,00 % | 0,1 | ciclo | 11 | 10,50 | 0,453 | 6,26·10⁵ | 12,8 min |
+| 0,01 % | 0,03 | 1,00 % | 0,01 | ciclo | 13 | 11,55 | 0,451 | 8,53·10⁵ | 15,2 min |
+| 0,01 % | 0,1 | 1,00 % | 0,1 | ciclo | 13 | 11,05 | 0,452 | 8,53·10⁵ | 15,2 min |
+| 0,01 % | 0,1 | 1,00 % | 0,01 | ciclo | 13 | 12,09 | 0,450 | 8,53·10⁵ | 15,2 min |
+| 0,01 % | 0,3 | 1,00 % | 0,1 | ciclo | 13 | 11,55 | 0,451 | 8,53·10⁵ | 15,2 min |
+| 0,01 % | 0,3 | 1,00 % | 0,01 | ciclo | 13 | 12,58 | 0,450 | 8,53·10⁵ | 15,2 min |
+
+Con los parámetros de Fowler et al. (*PRA* 86, 032324, 2012, ec. 11: A = 0,03, p_th = 0,57 % por ciclo, solo errores lógicos X; si los errores Z pesan igual, p_L se duplica y no está incluido) y B = 0,1:
+
+| p supuesto (uniforme) | A | p_th | B | p_L por | d | d continua | ∂d/∂ln A = ∂d/∂ln(1/B) | Qubits físicos | Tiempo |
+|---:|---:|---:|---:|---|---:|---:|---:|---:|---|
+| 0,50 % | 0,03 | 0,57 % | 0,1 | ciclo | 463 | 461,08 | 15,786 | 9,37·10⁸ | 9,0 h |
+| 0,20 % | 0,03 | 0,57 % | 0,1 | ciclo | 53 | 52,67 | 1,981 | 1,27·10⁷ | 1,0 h |
+| 0,10 % | 0,03 | 0,57 % | 0,1 | ciclo | 31 | 30,67 | 1,194 | 4,45·10⁶ | 36,2 min |
+| 0,01 % | 0,03 | 0,57 % | 0,1 | ciclo | 13 | 12,18 | 0,516 | 8,53·10⁵ | 15,2 min |
+
+Fowler et al. dan también umbrales por clase de error (ec. 13: 4,3 % para el reposo de los datos, ≈ 12 % para la medida y 1,25 % para la CNOT, por paso y con las demás clases a cero). No se pueden combinar en una sola p sin una simulación con decodificador ([#42](https://github.com/clevervi/Umbral/issues/42)), así que el código los guarda solo como referencia (`FOWLER_2012.class_thresholds`) y ninguna función de distancia los acepta.
+
+Lectura:
+
+- **Lejos del umbral, A y B mueven d poco.** Con p = 0,1 %, la derivada es 0,90: un factor 10 en A o en B (ln 10 ≈ 2,3) cambia d en unas 2 unidades, la siguiente impar.
+- **Cerca del umbral, mucho.** Con p = 0,5 % la derivada es 3,0, y con los parámetros de Fowler (p/p_th = 0,88) llega a 15,8: el umbral supuesto pesa más que cualquier otro parámetro.
+
+**Escenario Willow (`published` + `estimated`, ilustrativo y de otro hardware).** Sin p ni p_th: desde el error lógico medido por ciclo del código de distancia 7 de Willow, ε₇ = 1,43·10⁻³ (decodificador neuronal offline), y el factor de supresión Λ = ε_d/ε_(d+2) = 2,14 ± 0,02, con ciclo de 1,1 µs (Google Quantum AI, *Nature* 638, 920, 2025). Se extrapola ε_d = ε₇·Λ^(−(d−7)/2) y se busca la menor d impar con L·S·d·ε_d ≤ 0,1 (`willow_scenario`):
+
+| Λ | ε₇ por ciclo | d | ε_d por ciclo | Qubits físicos | Tiempo |
+|---:|---:|---:|---:|---:|---|
+| 2,12 | 1,43·10⁻³ | 75 | 1,15·10⁻¹⁴ | 2,51·10⁷ | 1,6 h |
+| 2,14 | 1,43·10⁻³ | 75 | 8,34·10⁻¹⁵ | 2,51·10⁷ | 1,6 h |
+| 2,16 | 1,43·10⁻³ | 73 | 1,31·10⁻¹⁴ | 2,38·10⁷ | 1,6 h |
+
+Cinco supuestos, ninguno demostrado: Λ constante de d = 7 a d = 75 (Willow ve un suelo aparente de unos 10⁻¹⁰ en códigos de repetición y ráfagas de errores de alrededor de una por hora); la misma tasa en 1450 qubits lógicos simultáneos; memoria igual a cómputo; el decodificador offline vale en tiempo real (con decodificador en tiempo real, Willow mide ε₅ = 0,35 % frente al 0,269 % offline); y es hardware de Google, no de IBM. No se combina con ninguna cifra de IBM ni de UMBRAL.
 
 ### Por qué no hay filas con las magnitudes medidas
 
