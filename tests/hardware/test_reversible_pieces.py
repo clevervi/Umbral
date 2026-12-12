@@ -1,5 +1,5 @@
 """Piezas de aritmética reversible en QPU (#135): validación determinista frente al azar y a las
-nulas, y candidato ``reversible_pieces`` de la lista cerrada."""
+nulas, y experimento ``reversible_pieces`` de la lista cerrada."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from umbral.hardware.experiments import (
     CANDIDATES,
     EXPERIMENTS,
     PREDICTABLE,
+    get_experiment,
     get_predictable,
     submission_limits,
 )
@@ -29,7 +30,7 @@ from umbral.hardware.validation import (
 )
 from umbral.research.reversible_pieces import EXPERIMENT_ID, fold_operation, piece_outcomes
 
-EXPERIMENT = CANDIDATES["reversible_pieces"]
+EXPERIMENT = EXPERIMENTS["reversible_pieces"]
 NAMES = (
     "mod_double_p3_x1",
     "mod_double_p3_x2",
@@ -143,27 +144,30 @@ def test_families_reject_bad_input() -> None:
 # --- El candidato ---------------------------------------------------------------------------
 
 
-def test_reversible_pieces_is_a_candidate_in_the_eight_qubit_stage() -> None:
-    assert "reversible_pieces" not in EXPERIMENTS
-    assert get_predictable("reversible_pieces") is EXPERIMENT is PREDICTABLE["reversible_pieces"]
+def test_reversible_pieces_is_approved_in_the_eight_qubit_stage() -> None:
+    """Entró como candidato (solo predict) y se aprobó con la predicción del run 48915674143."""
+    assert "reversible_pieces" not in CANDIDATES
+    assert get_experiment("reversible_pieces") is EXPERIMENT is PREDICTABLE["reversible_pieces"]
+    assert get_predictable("reversible_pieces") is EXPERIMENT
     assert EXPERIMENT.experiment_id == EXPERIMENT_ID
-    assert EXPERIMENT.candidate
-    assert not EXPERIMENT.approved
+    assert not EXPERIMENT.candidate
+    assert EXPERIMENT.approved
     assert EXPERIMENT.max_qubits == QUBIT_STAGES[1] == 8
     assert not EXPERIMENT.readout_mitigation
     assert tuple(c.name for c in EXPERIMENT.circuits()) == NAMES
     assert [c.num_qubits for c in EXPERIMENT.circuits()] == [8, 8, 5, 5, 5, 8]
 
 
-def test_a_candidate_is_never_submitted() -> None:
+def test_submission_rejects_readout_mitigation_and_a_candidate() -> None:
+    assert submission_limits(EXPERIMENT, 4096).max_qubits == 8
+    with pytest.raises(PlanNotAllowedError, match="no admite mitigación") as info:
+        submission_limits(EXPERIMENT, 4096, mitigation="m3")
+    assert info.value.exit_code == 4
+    candidate = dataclasses.replace(EXPERIMENT, candidate=True)
     for mitigation in ("none", "m3"):
         with pytest.raises(PlanNotAllowedError, match="reversible_pieces es candidato") as info:
-            submission_limits(EXPERIMENT, 4096, mitigation=mitigation)
+            submission_limits(candidate, 4096, mitigation=mitigation)
         assert info.value.exit_code == 4
-    approved = dataclasses.replace(EXPERIMENT, candidate=False)
-    assert submission_limits(approved, 4096).max_qubits == 8
-    with pytest.raises(PlanNotAllowedError, match="no admite mitigación"):
-        submission_limits(approved, 4096, mitigation="m3")
 
 
 def test_references_are_deterministic_and_match_the_oracle() -> None:
