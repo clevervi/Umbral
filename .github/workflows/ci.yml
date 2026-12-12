@@ -102,11 +102,20 @@ jobs:
       - name: Instalación reproducible
         run: uv sync --locked
 
+      # La cobertura de ramas se mide solo en 3.14, donde coverage usa sys.monitoring y apenas
+      # ralentiza; en 3.12 el trazador clásico hace los tests de simulación de bits 4-5 veces más
+      # lentos y el job pasaba de 15 min (#147). Los mismos tests corren en las dos versiones.
+      - name: pytest
+        if: matrix.python != '3.14'
+        run: uv run --locked pytest
+
       - name: pytest (con cobertura de ramas)
+        if: matrix.python == '3.14'
         run: uv run --locked coverage run -m pytest
 
       # Informe orientativo de todo el paquete y umbral exigido a los módulos que lo piden.
       - name: Cobertura de ramas
+        if: matrix.python == '3.14'
         run: |
           uv run --locked coverage report
           uv run --locked coverage report --include='*/umbral/research/arithmetic.py' --fail-under=95
