@@ -592,8 +592,9 @@ def fakes() -> SimpleNamespace:
 @pytest.fixture
 def candidate(monkeypatch: pytest.MonkeyPatch) -> HardwareExperiment:
     """Candidato de una etapa sin aprobar (GHZ de 9 qubits), añadido a las listas de
-    experimentos y a la CLI. El único candidato real, ``reversible_pieces`` (#135), está en una
-    etapa aprobada; las pruebas de «solo predict» de una etapa sin aprobar necesitan este."""
+    experimentos y a la CLI. Hoy no hay candidatos reales (``ghz8``, ``ghz_parity``, ``qft_qpe``,
+    ``ecdlp_toy`` y ``reversible_pieces`` se aprobaron con sus predicciones), y las pruebas de
+    «solo predict» necesitan uno."""
     ghz9 = HardwareExperiment(
         key="ghz9",
         experiment_id=GHZ_ID,

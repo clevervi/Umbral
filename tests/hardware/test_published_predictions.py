@@ -8,7 +8,7 @@ circuito recalculables desde sus cuentas esperadas, y que el informe
 :data:`~umbral.hardware.limits.MAX_QUBITS`, y cada experimento que la usa, tiene una predicción
 publicada que pasa: la del experimento completo si tiene analizador (#104) y, si no, la de todos
 sus circuitos. Lo mismo para cada experimento nuevo que entró como candidato en una etapa ya
-aprobada (#104, #89, #91). Con Qiskit Aer instalado (job de hardware del CI), la distribución
+aprobada (#104, #89, #91, #135). Con Qiskit Aer instalado (job de hardware del CI), la distribución
 predicha se reproduce desde la calibración y el QASM transpilado guardados.
 """
 
@@ -30,10 +30,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PREDICTIONS_DIR = ROOT / "docs" / "research" / "noise-predictions"
 REPORT = ROOT / "docs" / "research" / "noise-predictions.md"
 RECORDS = sorted(PREDICTIONS_DIR.glob("noise-prediction-*.json"))
-APPROVED_CANDIDATES = ("ghz_parity", "qft_qpe", "ecdlp_toy")
+APPROVED_CANDIDATES = ("ghz_parity", "qft_qpe", "ecdlp_toy", "reversible_pieces")
 """Experimentos que entraron como candidatos en una etapa ya aprobada y se aprobaron con su
-predicción (METHODOLOGY §2): ``qft_qpe`` (#89) está en la etapa de 5 qubits; ``ghz_parity`` (#104)
-y ``ecdlp_toy`` (#91), en la de 8."""
+predicción (METHODOLOGY §2): ``qft_qpe`` (#89) está en la etapa de 5 qubits; ``ghz_parity`` (#104),
+``ecdlp_toy`` (#91) y ``reversible_pieces`` (#135), en la de 8."""
 
 
 def _load(path: Path) -> dict[str, Any]:
