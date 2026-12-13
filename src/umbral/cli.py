@@ -40,7 +40,7 @@ from umbral.core.config import (
     load_experiments_dir,
     validate_parameters,
 )
-from umbral.core.contracts import JSONValue, Method, Params, Precision
+from umbral.core.contracts import EngineAdapter, JSONValue, Method, Params, Precision
 from umbral.core.environment import capture_environment
 from umbral.core.lifecycle import LifecycleRun, RunRequest, run_experiment
 from umbral.core.registry import ExperimentRegistry
@@ -48,6 +48,12 @@ from umbral.core.registry import default_registry as default_experiment_registry
 from umbral.core.validation import ResultValidationError, dumps_result, loads_result
 from umbral.engines.base import EngineRegistry, EngineUnavailableError
 from umbral.engines.base import default_registry as default_engine_registry
+from umbral.engines.ir import Circuit
+from umbral.engines.selection import (
+    NoFeasibleEngineError,
+    SelectionConstraints,
+    select_backend,
+)
 
 __all__ = [
     "EXIT_ERROR",
@@ -419,18 +425,53 @@ def _run_exit_code(run: LifecycleRun) -> int:
     return EXIT_ERROR
 
 
+def _resolve_auto_engine(
+    args: argparse.Namespace,
+    eng_registry: EngineRegistry,
+    circuit: Circuit,
+    execution: ExecutionConfig,
+    env: Mapping[str, JSONValue],
+) -> tuple[str, EngineAdapter, ExecutionConfig, str]:
+    constraints = SelectionConstraints(
+        shots=execution.shots,
+        method=args.method,
+        precision=args.precision,
+    )
+    selected = select_backend(circuit, registry=eng_registry, env=env, constraints=constraints)
+    updated = ExecutionConfig(
+        method=selected.options.method,
+        precision=selected.options.precision,
+        shots=selected.options.shots,
+        repetitions=execution.repetitions,
+        root_seed=execution.root_seed,
+        engines=(selected.engine_name,),
+        result_kind=execution.result_kind,
+        evidence_class=execution.evidence_class,
+    )
+    return selected.engine_name, selected.engine, updated, selected.selection_reason
+
+
 def _cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     exp_registry = default_experiment_registry()
     eng_registry = default_engine_registry()
+    env = capture_environment()
     try:
         exp_id, params, execution = _resolve_run_inputs(args, exp_registry)
         experiment = exp_registry.get(exp_id)
-        engine_name, reason = _choose_engine(eng_registry, args.engine, execution.engines)
-        engine = eng_registry.create(engine_name)
+        if args.engine == "auto":
+            program = experiment.build(validate_parameters(experiment, params))
+            if not isinstance(program, Circuit):
+                raise ValueError("la selección automática requiere un Circuit de la IR")
+            engine_name, engine, execution, reason = _resolve_auto_engine(
+                args, eng_registry, program, execution, env
+            )
+        else:
+            engine_name, reason = _choose_engine(eng_registry, args.engine, execution.engines)
+            engine = eng_registry.create(engine_name)
     except (KeyError, ValueError, ConfigError, IndexError, OSError) as exc:
         err.write(f"error: {exc}\n")
         return EXIT_USAGE
-    except EngineUnavailableError as exc:
+    except (EngineUnavailableError, NoFeasibleEngineError) as exc:
         err.write(f"error: {exc}\n")
         return EXIT_SKIPPED if args.skip_unavailable else EXIT_ERROR
 
@@ -441,7 +482,7 @@ def _cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
             engine=engine,
             execution=execution,
             engine_version=_engine_version(engine_name),
-            environment=capture_environment(),
+            environment=env,
             selection_reason=reason,
             skip_if_unavailable=args.skip_unavailable,
             skip_if_infeasible=args.skip_unavailable,
@@ -505,7 +546,11 @@ def add_subcommands(subcommands: Any) -> None:
         help="Directorio donde buscar TOML por defecto si se omite --params y --config.",
     )
     run_p.add_argument("--case", type=int, default=None, help="Índice [[case]] del TOML.")
-    run_p.add_argument("--engine", default=None, help="Motor a usar (p. ej. reference, aer, qsim).")
+    run_p.add_argument(
+        "--engine",
+        default=None,
+        help="Motor a usar (p. ej. auto, reference, aer, qsim, stim, tn).",
+    )
     run_p.add_argument("--method", choices=_METHODS, default=None, help="Método de simulación.")
     run_p.add_argument("--precision", choices=_PRECISIONS, default=None, help="Precisión numérica.")
     run_p.add_argument("--shots", type=int, default=None, help="Número de disparos (muestreo).")
