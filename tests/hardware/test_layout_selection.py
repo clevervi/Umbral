@@ -9,6 +9,7 @@ incompletas sin inventar error 0, contrato de ``layout_selection`` en ``hardware
 from __future__ import annotations
 
 import copy
+import itertools
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -130,7 +131,8 @@ def test_selection_prefers_better_calibration_over_shorter_queue(
     assert first.to_dict() == second.to_dict()
     assert first.backend.name == "ibm_long_queue"
     assert first.optimization_level == OPTIMIZATION_LEVEL == 3
-    assert first.chosen.score is not None and 0.0 < first.chosen.score < 1.0
+    assert first.chosen.score is not None
+    assert 0.0 < first.chosen.score < 1.0
     assert any(c.backend == "ibm_short_queue" for c in first.discarded)
     assert all(
         c.score is None or c.score <= first.chosen.score + 1e-12 for c in first.discarded
@@ -156,7 +158,8 @@ def test_selection_avoids_low_t2_qubit_like_run_1(
 
     outcome = select_backend_and_layout(provider, backends, [ghz_circuit(2)])
     assert outcome.chosen.layout is not None
-    assert 0 not in outcome.chosen.layout and 1 not in outcome.chosen.layout
+    assert 0 not in outcome.chosen.layout
+    assert 1 not in outcome.chosen.layout
     assert outcome.chosen.factors is not None
     assert outcome.chosen.factors.coherence > 0.999
 
@@ -180,13 +183,12 @@ def test_each_calibration_metric_flips_the_winner(
     ibm_env: dict[str, str],
     fake_sdk: Any,
     fakes: Any,
-    fake_props: Callable[[int], dict[str, Any]],
     metric: str,
     apply_noise: Callable[[dict[str, Any]], Any],
 ) -> None:
     """Empeorar T1, T2, lectura o error de 2 qubits en un backend hace ganar al otro."""
-    props_a = _uniform_props(fake_props, 2)
-    props_b = _uniform_props(fake_props, 2)
+    props_a = _uniform_props(fakes.fake_properties, 2)
+    props_b = _uniform_props(fakes.fake_properties, 2)
     apply_noise(props_a)
     fake_sdk.service_obj.backend_list = [
         fakes.FakeBackend("ibm_a", num_qubits=2, pending=0, properties_data=props_a),
@@ -198,8 +200,10 @@ def test_each_calibration_metric_flips_the_winner(
     )
     assert outcome.backend.name == "ibm_b", metric
     discarded_a = [d for d in outcome.discarded if d.backend == "ibm_a" and d.score is not None]
-    assert discarded_a and discarded_a[0].score is not None
-    assert outcome.chosen.score is not None and discarded_a[0].score < outcome.chosen.score
+    assert discarded_a
+    assert discarded_a[0].score is not None
+    assert outcome.chosen.score is not None
+    assert discarded_a[0].score < outcome.chosen.score
 
 
 def test_missing_calibration_is_discarded_never_treated_as_zero_error(
@@ -251,7 +255,7 @@ def test_candidate_layouts_are_disjoint_and_connected(
     union = [q for layout in layouts for q in layout]
     assert len(union) == len(set(union)) == 12
     for layout in layouts:
-        assert all(abs(a - b) == 1 for a, b in zip(layout, layout[1:], strict=False))
+        assert all(abs(a - b) == 1 for a, b in itertools.pairwise(layout))
 
 
 # --- Contrato JSON Schema, invariantes e informes -----------------------------------------------

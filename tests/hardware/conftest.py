@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import re
 from collections.abc import Callable
 from types import MappingProxyType, SimpleNamespace
@@ -270,7 +271,7 @@ def physical_qasm3(circuit: Any, layout: tuple[int, ...]) -> str:
         )
     lines = ['OPENQASM 3.0;', 'include "stdgates.inc";', f"bit[{circuit.num_clbits}] c;"]
     lines += [f"sx ${q};" for q in layout]
-    lines += [f"cz ${a}, ${b};" for a, b in zip(layout, layout[1:], strict=False)]
+    lines += [f"cz ${a}, ${b};" for a, b in itertools.pairwise(layout)]
     for inst in circuit.instructions:
         if isinstance(inst, Measure):
             lines.append(f"c[{inst.clbit}] = measure ${layout[inst.qubit]};")
@@ -630,6 +631,7 @@ def fakes() -> SimpleNamespace:
         FakeBackend=FakeBackend,
         FakeSdkBackend=FakeSdkBackend,
         FakeJob=FakeJob,
+        fake_properties=fake_properties,
         full_properties=full_properties,
     )
 

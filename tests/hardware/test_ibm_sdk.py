@@ -207,7 +207,8 @@ def test_calibration_selection_picks_best_sdk_fake_backend_and_layout() -> None:
     )
     assert first.to_dict() == second.to_dict()
     assert first.backend.name == "ibm_clean_busy"
-    assert first.chosen.score is not None and 0.0 < first.chosen.score <= 1.0
+    assert first.chosen.score is not None
+    assert 0.0 < first.chosen.score <= 1.0
     assert any(d.backend == "ibm_noisy_fast" for d in first.discarded)
     assert all(
         d.score is None or d.score <= first.chosen.score + 1e-12 for d in first.discarded
@@ -233,7 +234,8 @@ def test_calibration_selection_on_fake_marrakesh_shares_layout_across_batch() ->
 
     outcome = select_backend_and_layout(provider, (descriptor,), circuits)  # type: ignore[arg-type]
     assert outcome.optimization_level == 3
-    assert outcome.chosen.layout is not None and len(outcome.chosen.layout) == 5
+    assert outcome.chosen.layout is not None
+    assert len(outcome.chosen.layout) == 5
     assert len(outcome.discarded) >= 1
     assert all(
         d.score is None or d.score <= (outcome.chosen.score or 0.0) + 1e-12

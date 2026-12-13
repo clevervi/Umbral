@@ -38,7 +38,7 @@ from umbral.core.hardware import (
     ProviderError,
     QPUProvider,
 )
-from umbral.engines.ir import Circuit, GateOp
+from umbral.engines.ir import Circuit
 
 __all__ = [
     "MAX_CANDIDATES_PER_BACKEND",
@@ -314,7 +314,7 @@ def score_compiled_circuit(
     two_qubit = 1.0
     single_qubit = 1.0
     two_qubit_count = 0
-    timeline: dict[int, float] = {q: 0.0 for q in active}
+    timeline: dict[int, float] = dict.fromkeys(active, 0.0)
     for name, qubits in ops:
         error, length_s = _lookup_gate(gates, name, qubits)
         if len(qubits) >= 2:
@@ -399,10 +399,10 @@ def _logical_order(circuit: Circuit) -> tuple[list[int], dict[int, set[int]]]:
     """Orden BFS de qubits lógicos según sus interacciones de dos o más qubits."""
     n = circuit.num_qubits
     logical_adj: dict[int, set[int]] = {q: set() for q in range(n)}
-    for inst in circuit.instructions:
-        if isinstance(inst, GateOp) and len(inst.qubits) >= 2:
-            for i, a in enumerate(inst.qubits):
-                for b in inst.qubits[i + 1 :]:
+    for op in circuit.operations:
+        if len(op.qubits) >= 2:
+            for i, a in enumerate(op.qubits):
+                for b in op.qubits[i + 1 :]:
                     logical_adj[a].add(b)
                     logical_adj[b].add(a)
     max_deg = max((len(nbs) for nbs in logical_adj.values()), default=0)
