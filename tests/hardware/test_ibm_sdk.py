@@ -203,9 +203,9 @@ def test_calibration_selection_picks_best_sdk_fake_backend_and_layout() -> None:
 
     first = select_backend_and_layout(provider, descriptors, circuits)  # type: ignore[arg-type]
     second = select_backend_and_layout(
-        provider,
+        provider,  # type: ignore[arg-type]
         tuple(reversed(descriptors)),
-        circuits,  # type: ignore[arg-type]
+        circuits,
     )
     assert first.to_dict() == second.to_dict()
     assert first.backend.name == "ibm_clean_busy"

@@ -575,8 +575,8 @@ def test_candidate_layouts_handles_single_qubit_and_small_backends(
     # Backend justo del ancho del circuito: explora varias orientaciones distintas.
     small_cal = noise_calibration(_uniform_props(fake_props, 3), range(3), source="s")
     orientations = candidate_layouts(ghz_circuit(3), small_cal, limit=3)
-    assert len(orientations) == 2
-    assert set(orientations) == {(0, 1, 2), (2, 1, 0)}
+    assert len(orientations) == 3
+    assert set(orientations) == {(0, 1, 2), (1, 0, 2), (2, 1, 0)}
 
 
 def test_equal_scores_break_ties_deterministically_with_desempate(
