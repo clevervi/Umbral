@@ -637,6 +637,38 @@ def wait(
         session.sleep(min(poll_interval_s, remaining))
 
 
+def _read_quota_after(provider: QPUProvider, record: Mapping[str, Any], now: str) -> dict[str, Any]:
+    """Vuelve a leer la cuota del proveedor tras un job final (#103).
+
+    Nunca lanza: un fallo al consultar ``usage()`` queda registrado en ``error`` sin invalidar
+    el resultado ni la evidencia del job.
+    """
+    try:
+        snapshot = provider.read_quota()
+    except Exception as exc:
+        return {
+            "usage_remaining_seconds": None,
+            "usage_consumed_seconds": None,
+            "usage_limit_seconds": None,
+            "usage_limit_reached": None,
+            "checked_at": now,
+            "delta_seconds": None,
+            "error": str(exc) or type(exc).__name__,
+        }
+    before_entry = cast("Mapping[str, Any] | None", record.get("provider"))
+    before = None if before_entry is None else before_entry.get("usage_remaining_seconds")
+    delta = None if before is None else round(float(before) - snapshot.usage_remaining_seconds, 6)
+    return {
+        "usage_remaining_seconds": snapshot.usage_remaining_seconds,
+        "usage_consumed_seconds": snapshot.usage_consumed_seconds,
+        "usage_limit_seconds": snapshot.usage_limit_seconds,
+        "usage_limit_reached": snapshot.usage_limit_reached,
+        "checked_at": now,
+        "delta_seconds": delta,
+        "error": None,
+    }
+
+
 def finalize(session: Session, record: Record, path: Path, *, account: AccountCheck) -> Record:
     """Recoge resultado y metadatos de un job en estado final, valida cada circuito, analiza el
     lote y decide la evidencia del job.
@@ -674,6 +706,7 @@ def finalize(session: Session, record: Record, path: Path, *, account: AccountCh
     )
     if result.state in FINAL_JOB_STATES:
         record["timestamps"]["finished"] = now
+        record["quota_after"] = _read_quota_after(session.provider, record, now)
     if result.state == "done" and result.counts:
         measured = result.counts[: len(circuits)]
         validations = experiment.validate(measured)

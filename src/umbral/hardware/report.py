@@ -134,6 +134,48 @@ def _verdict(validation: Mapping[str, Any] | None) -> str:
     return f"`{verdict['status']}` — {verdict['detail']}"
 
 
+def _quota_after(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    return cast("Mapping[str, Any] | None", record.get("quota_after"))
+
+
+def _quota_summary_line(record: Mapping[str, Any]) -> str | None:
+    quota = _quota_after(record)
+    if not quota:
+        return None
+    provider = cast("Mapping[str, Any] | None", record["provider"])
+    if quota["error"] is not None:
+        before = f"antes {_fmt(provider['usage_remaining_seconds'])} s · " if provider else ""
+        return f"- Cuota de QPU: {before}después no disponible ({quota['error']})"
+    after = _fmt(quota["usage_remaining_seconds"])
+    if provider is None:
+        return f"- Cuota de QPU después del job: {after} s restantes"
+    before = _fmt(provider["usage_remaining_seconds"])
+    delta = _fmt(quota["delta_seconds"])
+    return (
+        f"- Cuota de QPU: antes {before} s · después {after} s "
+        f"(variación {delta} s; la contabilidad del proveedor puede ir con retraso)"
+    )
+
+
+def _quota_report_line(record: Mapping[str, Any]) -> str | None:
+    quota = _quota_after(record)
+    if not quota:
+        return None
+    if quota["error"] is not None:
+        return (
+            f"- Cuota de QPU tras el job (consulta a las {quota['checked_at']}): "
+            f"no disponible ({quota['error']})"
+        )
+    after = _fmt(quota["usage_remaining_seconds"])
+    limit = _fmt(quota["usage_limit_seconds"])
+    delta = _fmt(quota["delta_seconds"])
+    return (
+        f"- Cuota de QPU tras el job (leída a las {quota['checked_at']}): "
+        f"{after} s restantes de {limit} s · variación frente a antes del envío: {delta} s "
+        "(la contabilidad del proveedor puede tardar en reflejar el job)"
+    )
+
+
 def _cost_line(record: Mapping[str, Any]) -> str:
     """Tiempo de QPU estimado antes del envío frente al facturado por el proveedor."""
     cost = cast("Mapping[str, Any] | None", record.get("cost_estimate"))
@@ -164,6 +206,7 @@ def render_summary(record: Mapping[str, Any]) -> str:
         f"- Job remoto: `{job['id']}`" if job else "- Job remoto: — (no enviado)",
         f"- Circuitos en el job: {len(circuits)}",
         _cost_line(record),
+        *([line] if (line := _quota_summary_line(record)) else []),
         f"- run_id: `{record['run_id']}`",
     ]
     if record["status"] == "submitted" and job:
@@ -429,6 +472,7 @@ def render_report(record: Mapping[str, Any]) -> str:
         f"{_fmt(provider['usage_limit_seconds'])} s (no descuenta este job)"
         if provider
         else "- Cuota de QPU: —",
+        *([line] if (line := _quota_report_line(record)) else []),
         f"- Circuitos en el job: {len(circuits)} (un PUB cada uno) · shots por circuito: "
         f"{execution['shots']} · tiempo máximo de QPU del job: "
         f"{execution['max_execution_time_s']} s",

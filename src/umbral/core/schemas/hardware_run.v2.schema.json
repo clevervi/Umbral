@@ -171,6 +171,37 @@
         }
       ]
     },
+    "quota_after": {
+      "description": "Cuota leída del proveedor tras terminar el job (#103), para contrastarla con provider.usage_remaining_seconds (antes del envío), cost_estimate y job.qpu_seconds. Si la lectura falla, error guarda el motivo sin invalidar el resultado. Opcional: null o ausente antes de cerrar el job o en registros anteriores a #103.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "usage_remaining_seconds",
+            "usage_consumed_seconds",
+            "usage_limit_seconds",
+            "usage_limit_reached",
+            "checked_at",
+            "delta_seconds",
+            "error"
+          ],
+          "properties": {
+            "usage_remaining_seconds": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]},
+            "usage_consumed_seconds": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]},
+            "usage_limit_seconds": {"oneOf": [{"type": "null"}, {"type": "number", "minimum": 0}]},
+            "usage_limit_reached": {"type": ["boolean", "null"]},
+            "checked_at": {"$ref": "#/$defs/timestamp"},
+            "delta_seconds": {
+              "oneOf": [{"type": "null"}, {"type": "number"}],
+              "description": "provider.usage_remaining_seconds - usage_remaining_seconds; puede ser 0 si la contabilidad del proveedor aún no refleja el job o negativo si se renovó el ciclo."
+            },
+            "error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/nonEmptyString"}]}
+          }
+        }
+      ]
+    },
     "readout_mitigation": {
       "description": "Calibración de lectura M3 enviada en el mismo job (#101): un PUB por circuito de calibración, después de los del experimento. Opcional: null o ausente si no se pidió.",
       "oneOf": [
