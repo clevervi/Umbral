@@ -211,7 +211,7 @@ def test_cost_of_the_batch(shots: int, seconds: float) -> None:
 
 
 def test_every_circuit_stays_under_the_cz_limit_on_a_heron_backend() -> None:
-    """Con el adaptador real (OpenQASM 2, optimización 1, semilla 0) y el layout compartido del
+    """Con el adaptador real (OpenQASM 2, optimización 3, semilla 0) y el layout compartido del
     circuito más ancho, como compila el ciclo de vida, en el ``FakeMarrakesh`` del SDK."""
     fake_provider = pytest.importorskip("qiskit_ibm_runtime.fake_provider")
     sdk = importlib.import_module("umbral.hardware.ibm").QiskitIBMSdk()

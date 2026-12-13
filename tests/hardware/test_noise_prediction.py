@@ -222,14 +222,15 @@ def test_predict_ghz8_without_submitting(session: Session, fake_sdk: Any, tmp_pa
     assert record["evidence"] == {"class": "simulated"}
     assert record["execution"]["stage_approved"] is True
     assert record["execution"]["max_qubits"] == 8
-    assert record["backend"]["name"] == "ibm_free"
+    assert record["backend"]["name"] == "ibm_busy"
+    assert record["layout_selection"]["chosen"]["backend"] == "ibm_busy"
     assert record["provider"]["plan"] == "open"
     assert "CRN" not in json.dumps(record)
-    assert sorted(record["calibration"]["qubits"], key=int) == [str(q) for q in range(10, 18)]
+    assert sorted(record["calibration"]["qubits"], key=int) == [str(q) for q in range(119, 127)]
     assert {"qiskit-aer", "qiskit_qasm3_import"} <= set(record["software"]["sdk"])
     (circuit,) = record["circuits"]
-    assert circuit["layout"] == list(range(10, 18))
-    assert circuit["active_qubits"] == list(range(10, 18))
+    assert circuit["layout"] == list(range(126, 118, -1))
+    assert circuit["active_qubits"] == list(range(119, 127))
     predicted = circuit["predicted"]
     assert sum(predicted["expected_counts"].values()) == 4096
     assert math.isclose(sum(predicted["probabilities"].values()), 1.0, abs_tol=1e-9)
@@ -243,11 +244,11 @@ def test_predict_a_batch_shares_the_layout(session: Session, tmp_path: Path) -> 
         session, EXPERIMENTS["ghz_sizes"], shots=1024, out_dir=tmp_path, backend_name="ibm_free"
     )
     assert record["execution"]["stage_approved"] is True
-    assert record["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert record["execution"]["initial_layout"] == [126, 125, 124, 123, 122]
     assert [c["layout"] for c in record["circuits"]] == [
-        [10, 11],
-        [10, 11, 12],
-        list(range(10, 15)),
+        [126, 125],
+        [126, 125, 124],
+        [126, 125, 124, 123, 122],
     ]
     values = [c["predicted"]["validation"]["metrics"]["p_ideal"] for c in record["circuits"]]
     assert values == sorted(values, reverse=True)  # más qubits, más ruido
@@ -265,7 +266,7 @@ def test_predict_ghz_parity_gives_the_fidelity_verdict(
     assert record["execution"]["stage_approved"] is True
     assert len(record["circuits"]) == 28
     initial = record["execution"]["initial_layout"]
-    assert initial == list(range(10, 18))
+    assert initial == list(range(126, 118, -1))
     assert all(c["layout"] == initial[: c["num_qubits"]] for c in record["circuits"])
     analysis = record["analysis"]
     assert analysis["verdict"]["status"] == "pass"
@@ -294,7 +295,7 @@ def test_predict_single_circuit_without_shared_layout(session: Session, tmp_path
     record, _ = predict(
         session, EXPERIMENTS["bell"], shots=256, out_dir=tmp_path, backend_name="ibm_free"
     )
-    assert record["execution"]["initial_layout"] == [10, 11]
+    assert record["execution"]["initial_layout"] == [126, 125]
 
 
 def test_predict_rejects_extended_shots_before_any_network(
@@ -360,7 +361,8 @@ def test_report_marks_everything_as_simulated(session: Session, tmp_path: Path) 
     assert "No se envió ningún job ni se gastó cuota" in report
     assert "Veredicto predicho: **pass**" in report
     assert "resultados más, todos en el registro JSON" in report  # 256 resultados, 16 visibles
-    assert "| `cz` | [10, 11] |" in report
+    assert "| `cz` | [119, 120] |" in report
+    assert "## Selección de backend y layout" in report
     assert "tiende a ser optimista" in report
     assert "etapa aprobada de 8 qubits (se puede enviar)" in report
     summary = render_prediction_summary(record)
@@ -420,7 +422,8 @@ def test_predict_ecdlp_toy_with_the_real_transpiler(
     assert record["experiment_id"] == "ecdlp_toy.v1"
     assert [c["num_qubits"] for c in record["circuits"]] == [6] * 5
     initial = record["execution"]["initial_layout"]
-    assert layouts == [None, *[tuple(initial)] * 4]  # el del primero, impuesto a los demás
+    assert layouts[-4:] == [tuple(initial)] * 4  # el elegido se impone a los demás circuitos
+    assert record["layout_selection"]["chosen"]["layout"] == initial
     assert all(set(c["ops"]) <= {"cz", "sx", "x", "rz", "measure"} for c in record["circuits"])
     for circuit in record["circuits"]:
         assert circuit["predicted"]["validation"]["verdict"]["status"] == "pass"

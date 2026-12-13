@@ -423,7 +423,7 @@ def _check_request(args: argparse.Namespace, out: _Out) -> int:
         f"- Acción: `{args.action}`",
         f"- Experimento: `{experiment.key}` ({experiment.description}), {count} "
         f"{'circuito' if count == 1 else 'circuitos'} en un job, {args.shots} shots por circuito",
-        f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
+        f"- Backend: `{args.backend or 'el físico operativo con mejor calibración'}`",
         f"- Mitigación de lectura: M3, {calibration} circuitos de calibración en el mismo job"
         if calibration
         else "- Mitigación de lectura: ninguna (cuentas en bruto)",
@@ -470,7 +470,7 @@ def _check_predict(args: argparse.Namespace, experiment: HardwareExperiment, out
         f"{'circuito' if count == 1 else 'circuitos'}, {args.shots} shots por circuito para "
         "las cuentas esperadas",
         f"- Etapa: {stage}",
-        f"- Backend: `{args.backend or 'el físico operativo con menor cola'}`",
+        f"- Backend: `{args.backend or 'el físico operativo con mejor calibración'}`",
         f"- Límites: ≤ {PREDICT_MAX_QUBITS} qubits activos por circuito (matriz densidad); "
         "la barrera económica se comprueba igual que al enviar",
     ]
