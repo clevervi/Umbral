@@ -33,6 +33,7 @@ ENTRY_POINT_GROUP: Final = "umbral.experiments"
 BUILTIN_EXPERIMENTS: Final[tuple[tuple[str, str], ...]] = (
     ("discrete_log.v1", "umbral.research.dlp:DiscreteLogExperiment"),
     ("ecdlp_toy.v1", "umbral.research.ecdlp_toy:EcdlpToyExperiment"),
+    ("grover.v1", "umbral.research.grover:GroverExperiment"),
     ("shor_order.v1", "umbral.research.shor:ShorOrderExperiment"),
 )
 """Experimentos de investigación integrados en UMBRAL (import perezoso)."""
