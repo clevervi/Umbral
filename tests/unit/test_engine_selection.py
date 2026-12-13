@@ -96,14 +96,12 @@ class _FakeTN(BaseAdapter):
 
 
 class _LeakyEstimateAdapter(BaseAdapter):
-    """Declara feasible=True aunque su memoria supera el presupuesto: el selector debe rechazarlo."""
+    """Declara feasible=True aunque excede el presupuesto: el selector debe rechazarlo."""
 
     name = "leaky"
 
     def _capability(self, env: Environment) -> Capability:
-        return Capability(
-            methods=frozenset({"statevector"}), precisions=frozenset({"complex128"})
-        )
+        return Capability(methods=frozenset({"statevector"}), precisions=frozenset({"complex128"}))
 
     def estimate(self, circuit: CircuitProtocol, opts: EngineOptions) -> ResourceEstimate:
         return ResourceEstimate(memory_bytes=10**12, feasible=True)
