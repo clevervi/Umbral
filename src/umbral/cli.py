@@ -206,6 +206,20 @@ def _validate_result_file(path: Path, *, as_json: bool, out: TextIO, err: TextIO
     return EXIT_OK
 
 
+def _emit_toml_failure(
+    path: Path, errors: list[str], *, as_json: bool, out: TextIO, err: TextIO
+) -> int:
+    if as_json:
+        payload_errors: list[JSONValue] = list(errors)
+        _emit_json(
+            {"valid": False, "kind": "toml", "path": str(path), "errors": payload_errors}, out
+        )
+    else:
+        for item in errors:
+            err.write(f"error: {item}\n")
+    return EXIT_VALIDATION_FAILED
+
+
 def _validate_toml_file(
     path: Path, args: argparse.Namespace, registry: ExperimentRegistry, out: TextIO, err: TextIO
 ) -> int:
@@ -215,20 +229,11 @@ def _validate_toml_file(
         err.write(f"error al leer {path}: {exc}\n")
         return EXIT_USAGE
     except ConfigError as exc:
-        if args.json:
-            errs: list[JSONValue] = list(exc.errors)
-            _emit_json({"valid": False, "kind": "toml", "path": str(path), "errors": errs}, out)
-        else:
-            err.write(f"{exc}\n")
-        return EXIT_VALIDATION_FAILED
+        return _emit_toml_failure(path, list(exc.errors), as_json=args.json, out=out, err=err)
 
     if cfg.experiment_id not in registry:
         msg = f"experimento no registrado en el catálogo: {cfg.experiment_id}"
-        if args.json:
-            _emit_json({"valid": False, "kind": "toml", "path": str(path), "errors": [msg]}, out)
-        else:
-            err.write(f"error: {msg}\n")
-        return EXIT_VALIDATION_FAILED
+        return _emit_toml_failure(path, [msg], as_json=args.json, out=out, err=err)
 
     if cfg.params is not None or args.case is not None:
         experiment = registry.get(cfg.experiment_id)
@@ -237,13 +242,7 @@ def _validate_toml_file(
             validate_parameters(experiment, target_params)
         except (IndexError, ParameterValidationError) as exc:
             errs = list(exc.errors) if isinstance(exc, ParameterValidationError) else [str(exc)]
-            if args.json:
-                _emit_json(
-                    {"valid": False, "kind": "toml", "path": str(path), "errors": errs}, out
-                )
-            else:
-                err.write(f"{exc}\n")
-            return EXIT_VALIDATION_FAILED
+            return _emit_toml_failure(path, errs, as_json=args.json, out=out, err=err)
 
     if args.json:
         _emit_json(
