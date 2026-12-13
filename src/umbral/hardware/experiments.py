@@ -35,7 +35,7 @@ from types import MappingProxyType
 from typing import Final
 
 from umbral.core.contracts import EngineOptions, JSONValue
-from umbral.core.hardware import ExecutionLimits, PlanNotAllowedError
+from umbral.core.hardware import ExecutionLimits, JobOptions, PlanNotAllowedError
 from umbral.engines.ir import Circuit
 from umbral.engines.reference import REFERENCE_VERSION, ReferenceEngine
 from umbral.hardware.limits import (
@@ -160,6 +160,7 @@ class HardwareExperiment:
     mitigated_analyzer: MitigatedAnalyzer | None = None
     candidate: bool = False
     readout_mitigation: bool = True
+    job_options: JobOptions = JobOptions()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))

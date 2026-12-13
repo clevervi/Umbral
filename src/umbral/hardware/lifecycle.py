@@ -223,7 +223,7 @@ def new_record(
             "max_circuits": limits.max_circuits,
             "max_executions": limits.max_executions,
             "initial_layout": None,
-            "options": dict(session.execution_options),
+            "options": {**session.execution_options, **experiment.job_options.to_dict()},
         },
         "circuits": [_circuit_entry(circuit) for circuit in circuits],
         "job": None,
@@ -575,6 +575,20 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     widest = max(circuit.num_qubits for circuit in circuits)
     backends = provider.list_backends(min_qubits=widest)
     backend = select_backend(provider, backends, backend_name, widest)
+    rep_delay = experiment.job_options.rep_delay
+    if rep_delay is not None:
+        if backend.rep_delay_range is None:
+            raise BackendSelectionError(
+                provider.name,
+                f"{backend.name} no informa rep_delay_range: no se admite rep_delay={rep_delay} s",
+            )
+        low, high = backend.rep_delay_range
+        if not low <= rep_delay <= high:
+            raise BackendSelectionError(
+                provider.name,
+                f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s "
+                f"en {backend.name}",
+            )
     compiled, initial_layout = compile_batch(provider, circuits, backend)
     _apply_backend(record, backend)
     _apply_compiled(record, compiled, initial_layout)
@@ -585,7 +599,9 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     check_estimate(account, limits, estimate)
 
     tags = job_tags(record, experiment)
-    handle = provider.submit((*compiled, *calibration), limits, tags)
+    handle = provider.submit(
+        (*compiled, *calibration), limits, tags, options=experiment.job_options
+    )
     if on_submitted is not None:
         on_submitted(handle)
     record["status"] = "submitted"

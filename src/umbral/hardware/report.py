@@ -134,6 +134,28 @@ def _verdict(validation: Mapping[str, Any] | None) -> str:
     return f"`{verdict['status']}` — {verdict['detail']}"
 
 
+def _sampler_options_line(execution: Mapping[str, Any]) -> str | None:
+    options = cast("Mapping[str, Any]", execution["options"])
+    dd = bool(options.get("dynamical_decoupling"))
+    twirl_gates = bool(options.get("twirling_enable_gates"))
+    twirl_measure = bool(options.get("twirling_enable_measure"))
+    rep_delay = options.get("rep_delay")
+    if not (dd or twirl_gates or twirl_measure or rep_delay is not None):
+        return None
+    parts: list[str] = []
+    if dd:
+        seq = options.get("dd_sequence")
+        parts.append(f"desacoplamiento dinámico ({seq})" if seq else "desacoplamiento dinámico")
+    if twirl_gates or twirl_measure:
+        parts.append(
+            f"twirling (puertas {'sí' if twirl_gates else 'no'}, "
+            f"medida {'sí' if twirl_measure else 'no'})"
+        )
+    if rep_delay is not None:
+        parts.append(f"`rep_delay` {_fmt(rep_delay)} s")
+    return "- Opciones activas del Sampler: " + " · ".join(parts)
+
+
 def _cost_line(record: Mapping[str, Any]) -> str:
     """Tiempo de QPU estimado antes del envío frente al facturado por el proveedor."""
     cost = cast("Mapping[str, Any] | None", record.get("cost_estimate"))
@@ -433,6 +455,7 @@ def render_report(record: Mapping[str, Any]) -> str:
         f"{execution['shots']} · tiempo máximo de QPU del job: "
         f"{execution['max_execution_time_s']} s",
         f"- Layout inicial compartido: {execution['initial_layout'] or '—'}",
+        *([line] if (line := _sampler_options_line(execution)) else []),
         f"- Software: umbral {software['umbral']}, adaptador {software['adapter']}, "
         f"Python {software['python']}, SDK {dict(software['sdk'])}, commit "
         f"{software['commit'] or '—'}",
@@ -488,9 +511,28 @@ def render_report(record: Mapping[str, Any]) -> str:
             ]
         lines.append("")
     lines += _readout_section(record)
+    options = cast("Mapping[str, Any]", execution["options"])
+    has_dd_or_twirl = bool(
+        options.get("dynamical_decoupling")
+        or options.get("twirling")
+        or options.get("twirling_enable_gates")
+        or options.get("twirling_enable_measure")
+    )
+    raw_limitation = (
+        "Las cuentas y su validación son en bruto (sin mitigación de lectura M3)."
+        if has_dd_or_twirl
+        else _RAW_LIMITATION
+    )
+    mitigation_limitation = (
+        "Las cuentas y su validación son en bruto. Las cifras mitigadas con M3 van aparte: "
+        "suponen errores de lectura independientes por qubit, no corrigen errores de puertas y "
+        "pueden dar cuasiprobabilidades negativas."
+        if has_dd_or_twirl
+        else _MITIGATION_LIMITATION
+    )
     limitations = [
         _FIRST_LIMITATION,
-        _MITIGATION_LIMITATION if _readout(record) else _RAW_LIMITATION,
+        mitigation_limitation if _readout(record) else raw_limitation,
         _PARITY_LIMITATION if record["experiment_id"] == PARITY_ID else _POPULATIONS_LIMITATION,
         _SCALE_LIMITATION,
         *([_BATCH_LIMITATION] if len(circuits) > 1 else []),
