@@ -28,7 +28,7 @@ mitigar, como piden sus issues.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import partial
 from types import MappingProxyType
@@ -160,7 +160,7 @@ class HardwareExperiment:
     mitigated_analyzer: MitigatedAnalyzer | None = None
     candidate: bool = False
     readout_mitigation: bool = True
-    job_options: JobOptions = JobOptions()
+    job_options: JobOptions = field(default_factory=JobOptions)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))

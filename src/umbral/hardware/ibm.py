@@ -249,9 +249,12 @@ def _rep_delay_range(backend: Any) -> tuple[float, float] | None:
     if getattr(config, "dynamic_reprate_enabled", True) is False:
         return None
     raw: Any = getattr(config, "rep_delay_range", None)
-    if not isinstance(raw, list | tuple) or len(raw) != 2:
+    if not isinstance(raw, list | tuple):
         return None
-    low, high = _as_float(raw[0]), _as_float(raw[1])
+    items = cast("Sequence[Any]", raw)
+    if len(items) != 2:
+        return None
+    low, high = _as_float(items[0]), _as_float(items[1])
     if (
         low is None
         or high is None
