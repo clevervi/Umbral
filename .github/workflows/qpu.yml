@@ -42,7 +42,7 @@ on:
         options: [none, m3]
         default: none
       backend:
-        description: "Backend físico (opcional; vacío = el operativo con menor cola)"
+        description: "Backend físico (opcional; vacío = el operativo con mejor calibración)"
         type: string
         default: ""
       job_id:

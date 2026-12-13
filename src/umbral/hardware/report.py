@@ -30,7 +30,13 @@ from umbral.core.hardware_record import upgrade_hardware_run
 from umbral.research.ghz_parity import EXPERIMENT_ID as PARITY_ID
 from umbral.research.ghz_parity import parity
 
-__all__ = ["MAX_TABLE_ROWS", "render_report", "render_summary"]
+__all__ = [
+    "MAX_TABLE_ROWS",
+    "render_report",
+    "render_summary",
+    "selection_line",
+    "selection_section",
+]
 
 MAX_TABLE_ROWS: Final = 32
 """Filas de la tabla de cuentas de cada circuito: los resultados más frecuentes."""
@@ -176,6 +182,63 @@ def _quota_report_line(record: Mapping[str, Any]) -> str | None:
     )
 
 
+def _selection(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    return cast("Mapping[str, Any] | None", record.get("layout_selection"))
+
+
+def _cell(value: object) -> str:
+    return " ".join(str(value).splitlines()).replace("|", "/")
+
+
+def selection_line(record: Mapping[str, Any]) -> str | None:
+    """Línea resumen de ``layout_selection`` (#99), compartida con ``prediction_report``."""
+    selection = _selection(record)
+    if not selection:
+        return None
+    chosen = cast("Mapping[str, Any]", selection["chosen"])
+    discarded = cast("Sequence[Mapping[str, Any]]", selection["discarded"])
+    return (
+        f"- Selección de layout (`{selection['method']}`, optimización "
+        f"{selection['optimization_level']}): {chosen['layout']} en `{chosen['backend']}` "
+        f"(puntuación {_fmt(chosen['score'])}, {len(discarded)} descartados)"
+    )
+
+
+def selection_section(record: Mapping[str, Any]) -> list[str]:
+    """Sección Markdown de ``layout_selection`` (#99), compartida con ``prediction_report``."""
+    selection = _selection(record)
+    if not selection:
+        return []
+    chosen = cast("Mapping[str, Any]", selection["chosen"])
+    factors = cast("Mapping[str, Any]", chosen["factors"])
+    discarded = cast("Sequence[Mapping[str, Any]]", selection["discarded"])
+    lines = [
+        "## Selección de backend y layout",
+        "",
+        f"- Método `{selection['method']}`, nivel de optimización "
+        f"{selection['optimization_level']}, circuito de referencia "
+        f"`{selection['reference_circuit']}`",
+        f"- Elegido: `{chosen['backend']}`, layout inicial {chosen['layout']} "
+        f"(final {chosen['final_layout']}), puntuación {_fmt(chosen['score'])} "
+        f"(`2q` {_fmt(factors['two_qubit'])}, `1q` {_fmt(factors['single_qubit'])}, "
+        f"lectura {_fmt(factors['readout'])}, coherencia {_fmt(factors['coherence'])}; "
+        f"{chosen['two_qubit_gates']} puertas de 2 qubits, profundidad {chosen['depth']})",
+    ]
+    if discarded:
+        lines += [
+            "",
+            "| Backend | Layout | Puntuación | Puertas 2q | Profundidad | Motivo |",
+            "|---|---|---:|---:|---:|---|",
+            *[
+                f"| `{item['backend']}` | {item['layout'] or '—'} | {_fmt(item['score'])} | "
+                f"{_fmt(item['two_qubit_gates'])} | {_fmt(item['depth'])} | "
+                f"{_cell(item['reason'])} |"
+                for item in discarded
+            ],
+        ]
+    return [*lines, ""]
+
+
 def _cost_line(record: Mapping[str, Any]) -> str:
     """Tiempo de QPU estimado antes del envío frente al facturado por el proveedor."""
     cost = cast("Mapping[str, Any] | None", record.get("cost_estimate"))
@@ -205,6 +268,7 @@ def render_summary(record: Mapping[str, Any]) -> str:
         f"- Backend: `{backend['name']}`" if backend else "- Backend: —",
         f"- Job remoto: `{job['id']}`" if job else "- Job remoto: — (no enviado)",
         f"- Circuitos en el job: {len(circuits)}",
+        *([line] if (line := selection_line(record)) else []),
         _cost_line(record),
         *([line] if (line := _quota_summary_line(record)) else []),
         f"- run_id: `{record['run_id']}`",
@@ -481,7 +545,14 @@ def render_report(record: Mapping[str, Any]) -> str:
         f"Python {software['python']}, SDK {dict(software['sdk'])}, commit "
         f"{software['commit'] or '—'}",
     ]
-    lines += ["## Ejecución", "", *bullets, "", *_summary_table(record)]
+    lines += [
+        "## Ejecución",
+        "",
+        *bullets,
+        "",
+        *selection_section(record),
+        *_summary_table(record),
+    ]
     analysis = cast("Mapping[str, Any] | None", record["analysis"])
     if analysis:
         lines += _validation_section(analysis, "## Veredicto del experimento")

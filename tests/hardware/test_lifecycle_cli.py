@@ -211,9 +211,12 @@ def test_job_id_is_persisted_before_any_poll(
     assert seen == ["job-001"]
     assert on_disk["status"] == "submitted"
     assert on_disk["job"]["id"] == "job-001"
-    assert on_disk["backend"]["name"] == "ibm_small"  # el de menor cola
-    assert on_disk["circuits"][0]["layout"] == [10, 11]
-    assert on_disk["execution"]["initial_layout"] == [10, 11]
+    assert on_disk["backend"]["name"] == "ibm_busy"  # mejor calibración (no cola)
+    assert on_disk["circuits"][0]["layout"] == [126, 125]
+    assert on_disk["execution"]["initial_layout"] == [126, 125]
+    assert on_disk["layout_selection"]["chosen"]["backend"] == "ibm_busy"
+    assert on_disk["layout_selection"]["chosen"]["layout"] == [126, 125]
+    assert len(on_disk["layout_selection"]["discarded"]) >= 1
     assert on_disk["provider"]["plan"] == "open"
     assert "umbral-exp-bell" in on_disk["job"]["tags"]
     assert fake_sdk.service_obj.jobs["job-001"].status_calls == 0
@@ -253,7 +256,7 @@ def test_full_flow_is_hardware_measured(
     assert circuit["result"]["counts"] == {"00": 500, "11": 480, "01": 30, "10": 14}
     assert circuit["validation"]["verdict"]["status"] == "pass"
     assert record["analysis"] is None
-    assert record["calibration"]["qubits"]["10"]["t1_s"] > 0
+    assert record["calibration"]["qubits"]["126"]["t1_s"] > 0
     assert record["job"]["qpu_seconds"] == 2.0
     assert record["cost_estimate"]["seconds"] == 2.3584  # estimado antes; facturado: 2 s
     assert clock.sleeps == [10, 10]
@@ -268,16 +271,16 @@ def test_full_flow_records_the_complete_job_calibration(
     tmp_path: Path,
 ) -> None:
     """#140: el registro guarda la calibración del job con el contrato de las predicciones."""
-    fake_sdk.job_kwargs = {"properties": fakes.full_properties(20)}
+    fake_sdk.job_kwargs = {"properties": fakes.full_properties(127)}
     session = _session(factory, ibm_env)
     _, path = submit(session, get_experiment("bell"), shots=1024, out_dir=tmp_path)
     record = collect(session, path, timeout_s=600, poll_interval_s=10)
     calibration = record["calibration"]
     assert calibration["format"] == "noise_calibration.v1"
     assert calibration["backend"] == record["backend"]["name"]
-    assert set(calibration["qubits"]) == {"10", "11"}
-    assert calibration["qubits"]["10"]["prob_meas0_prep1"] == 0.03
-    assert calibration["two_qubit_gate_errors"]["cz_10_11"] == 4e-3
+    assert set(calibration["qubits"]) == {"125", "126"}
+    assert calibration["qubits"]["125"]["prob_meas0_prep1"] == 0.03
+    assert calibration["two_qubit_gate_errors"]["cz_125_126"] == 4e-3
     assert load_record(path) == record
 
 
@@ -332,9 +335,10 @@ def test_backend_choice(
 ) -> None:
     session = _session(factory, ibm_env)
     record, _ = submit(
-        session, get_experiment("bell"), shots=256, out_dir=tmp_path, backend_name="ibm_busy"
+        session, get_experiment("bell"), shots=256, out_dir=tmp_path, backend_name="ibm_small"
     )
-    assert record["backend"]["name"] == "ibm_busy"
+    assert record["backend"]["name"] == "ibm_small"
+    assert record["layout_selection"]["chosen"]["backend"] == "ibm_small"
     with pytest.raises(BackendSelectionError, match="ibm_free"):
         submit(session, get_experiment("bell"), shots=256, out_dir=tmp_path, backend_name="x")
 
@@ -363,10 +367,10 @@ def test_recover_with_only_the_job_id(
     )
     assert record["run_id"] == submitted["run_id"]
     assert record["execution"]["shots"] == 512
-    assert record["execution"]["initial_layout"] == [10, 11]
-    assert record["circuits"][0]["layout"] == [10, 11]  # opción prefix: sin enrutado
+    assert record["execution"]["initial_layout"] == [126, 125]
+    assert record["circuits"][0]["layout"] == [126, 125]  # opción prefix: sin enrutado
     assert record["circuits"][0]["transpiled_qasm3"] is None
-    assert record["calibration"]["qubits"].keys() == {"10", "11"}  # qubits de las etiquetas
+    assert record["calibration"]["qubits"].keys() == {"125", "126"}  # qubits de las etiquetas
     assert record["status"] == "done"
     assert record["evidence"]["class"] == "hardware_measured"
     assert load_record(new_path) == record
@@ -414,25 +418,27 @@ def test_batch_is_one_job_with_a_shared_layout(
         out_dir=tmp_path,
         backend_name="ibm_free",
     )
-    # El más ancho se compila primero y su layout inicial se impone a los demás.
-    assert fake_sdk.transpile_calls == [
-        {"circuit": "ghz5", "initial_layout": None},
-        {"circuit": "ghz3", "initial_layout": (10, 11, 12)},
-        {"circuit": "bell", "initial_layout": (10, 11)},
+    # El más ancho evalúa candidatos por calibración; el ganador se impone a los demás.
+    chosen = (126, 125, 124, 123, 122)
+    assert fake_sdk.transpile_calls[-2:] == [
+        {"circuit": "bell", "initial_layout": chosen[:2]},
+        {"circuit": "ghz3", "initial_layout": chosen[:3]},
     ]
     (sampler,) = fake_sdk.samplers
     assert [pub.name for pub in sampler.runs[0]["pubs"]] == ["bell", "ghz3", "ghz5"]
     assert sampler.runs[0]["shots"] == 1024
     assert sampler.options.max_execution_time == 30  # tope del job completo
-    assert record["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert record["execution"]["initial_layout"] == list(chosen)
+    assert record["layout_selection"]["chosen"]["layout"] == list(chosen)
     assert [c["layout"] for c in record["circuits"]] == [
-        [10, 11],
-        [10, 11, 12],
-        [10, 11, 12, 13, 14],
+        list(chosen[:2]),
+        list(chosen[:3]),
+        list(chosen),
     ]
     tags = parse_tags(record["job"]["tags"])
     assert tags["exp"] == "ghz_sizes"
-    assert tags["init"] == tags["qubits"] == "10.11.12.13.14"
+    assert tags["init"] == "126.125.124.123.122"
+    assert tags["qubits"] == "122.123.124.125.126"
     assert tags["opt"] == "prefix"  # sin m3
     assert len(record["job"]["tags"]) == 8
     assert record["readout_mitigation"] is None
@@ -478,7 +484,7 @@ def test_batch_with_n_pubs_gives_n_validated_results(
     ]
     statuses = [c["validation"]["verdict"]["status"] for c in record["circuits"]]
     assert statuses == ["pass", "pass", "pass"]
-    assert record["calibration"]["qubits"].keys() == {"10", "11", "12", "13", "14"}
+    assert record["calibration"]["qubits"].keys() == {"122", "123", "124", "125", "126"}
     assert load_record(path) == record
 
 
@@ -509,11 +515,11 @@ def test_batch_recover_rebuilds_every_circuit(
     )
     assert record["run_id"] == submitted["run_id"]
     assert [c["name"] for c in record["circuits"]] == ["bell", "ghz3", "ghz5"]
-    assert record["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    assert record["execution"]["initial_layout"] == [126, 125, 124, 123, 122]
     assert [c["layout"] for c in record["circuits"]] == [
-        [10, 11],
-        [10, 11, 12],
-        [10, 11, 12, 13, 14],
+        [126, 125],
+        [126, 125, 124],
+        [126, 125, 124, 123, 122],
     ]
     assert all(c["validation"] is not None for c in record["circuits"])
     assert record["evidence"]["class"] == "hardware_measured"
@@ -521,16 +527,16 @@ def test_batch_recover_rebuilds_every_circuit(
 
 # --- Mitigación de lectura M3 en el mismo job (#101) -------------------------------------------
 
-# Error de lectura conocido por qubit físico (el doble transpila al qubit 10 + k).
+# Error de lectura conocido por qubit físico (la selección por calibración elige 126, 125, …).
 _READOUT = {
-    10: AssignmentMatrix(31 / 32, 15 / 16),
-    11: AssignmentMatrix(15 / 16, 7 / 8),
-    12: AssignmentMatrix(1.0, 3 / 4),
-    13: AssignmentMatrix(63 / 64, 31 / 32),
-    14: AssignmentMatrix(15 / 16, 15 / 16),
-    15: AssignmentMatrix(31 / 32, 7 / 8),
-    16: AssignmentMatrix(63 / 64, 15 / 16),
-    17: AssignmentMatrix(15 / 16, 31 / 32),
+    126: AssignmentMatrix(31 / 32, 15 / 16),
+    125: AssignmentMatrix(15 / 16, 7 / 8),
+    124: AssignmentMatrix(1.0, 3 / 4),
+    123: AssignmentMatrix(63 / 64, 31 / 32),
+    122: AssignmentMatrix(15 / 16, 15 / 16),
+    121: AssignmentMatrix(31 / 32, 7 / 8),
+    120: AssignmentMatrix(63 / 64, 15 / 16),
+    119: AssignmentMatrix(15 / 16, 31 / 32),
 }
 _M3: dict[str, Any] = {"backend_name": "ibm_free", "mitigation": "m3"}
 
@@ -546,8 +552,13 @@ def _noisy_counts(
             "".join(bits): 0.0 for bits in itertools.product("01", repeat=circuit.num_clbits)
         }
         measured |= reference_probabilities(circuit)
-        for k in range(circuit.num_clbits):  # error de lectura del bit k, qubit a qubit
-            m = readout[10 + k].matrix()
+        # m3_cal_* mide los qubits físicos ordenados de menor a mayor; el experimento, 126 - k.
+        if circuit.name.startswith("m3_cal_"):
+            qubits = [126 - circuit.num_clbits + 1 + k for k in range(circuit.num_clbits)]
+        else:
+            qubits = [126 - k for k in range(circuit.num_clbits)]
+        for k, phys in enumerate(qubits):  # error de lectura del bit k, qubit a qubit
+            m = readout[phys].matrix()
             measured = {
                 key: sum(
                     m[int(key[k]), b] * measured[key[:k] + str(b) + key[k + 1 :]] for b in (0, 1)
@@ -579,9 +590,9 @@ def test_m3_calibration_travels_in_the_same_job(
     names = [pub.name for pub in sampler.runs[0]["pubs"]]
     assert names == ["bell", "ghz3", "ghz5", *(f"m3_cal_{i}" for i in range(8))]
     calibration_calls = [c for c in fake_sdk.transpile_calls if c["circuit"].startswith("m3_")]
-    assert {tuple(c["initial_layout"]) for c in calibration_calls} == {(10, 11, 12, 13, 14)}
+    assert {tuple(c["initial_layout"]) for c in calibration_calls} == {(122, 123, 124, 125, 126)}
     readout = record["readout_mitigation"]
-    assert readout["qubits"] == [10, 11, 12, 13, 14]
+    assert readout["qubits"] == [122, 123, 124, 125, 126]
     assert [c["prepared"] for c in readout["circuits"]] == list(balanced_preparations(5))
     assert record["cost_estimate"] == estimate_job(11, 1024).to_dict()
     tags = parse_tags(record["job"]["tags"])
@@ -624,7 +635,7 @@ def test_m3_recover_rebuilds_the_calibration(
     record, _ = recover(
         _session(factory, ibm_env), "job-001", out_dir=tmp_path / "rec", timeout_s=600
     )
-    assert record["readout_mitigation"]["qubits"] == [10, 11, 12, 13, 14]
+    assert record["readout_mitigation"]["qubits"] == [122, 123, 124, 125, 126]
     assert record["cost_estimate"] == submitted["cost_estimate"]
     assert all(c["mitigated"] is not None for c in record["circuits"])
 
@@ -649,7 +660,7 @@ def test_m3_without_final_layouts_keeps_raw_counts_only(
 def test_m3_faulty_readout_is_noted_not_mitigated(
     factory: Callable[[Any], Session], ibm_env: dict[str, str], fake_sdk: Any, tmp_path: Path
 ) -> None:
-    fake_sdk.counts_fn = _noisy_counts({**_READOUT, 11: AssignmentMatrix(3 / 8, 1 / 2)})
+    fake_sdk.counts_fn = _noisy_counts({**_READOUT, 125: AssignmentMatrix(3 / 8, 1 / 2)})
     session, _, path = _m3_submit(factory, ibm_env, tmp_path)
     record = collect(session, path, timeout_s=600, poll_interval_s=10)
     assert all(c["mitigated"] is None for c in record["circuits"])
@@ -811,7 +822,7 @@ def test_ghz_parity_with_m3_gives_raw_verdict_and_mitigated_fidelity(
     (sampler,) = fake_sdk.samplers
     assert len(sampler.runs[0]["pubs"]) == 28 + 16  # 16 de calibración para 8 qubits
     assert submitted["cost_estimate"] == estimate_job(44, 1024).to_dict()
-    assert submitted["execution"]["initial_layout"] == list(range(10, 18))
+    assert submitted["execution"]["initial_layout"] == list(range(126, 118, -1))
     assert parse_tags(submitted["job"]["tags"])["exp"] == "ghz_parity"
     record = collect(session, path, timeout_s=600, poll_interval_s=10)
     assert load_record(path) == record
@@ -876,7 +887,7 @@ def test_ghz_parity_without_m3_has_no_mitigated_analysis(
     tmp_path: Path,
     approved_parity: HardwareExperiment,
 ) -> None:
-    fake_sdk.counts_fn = _noisy_counts({q: AssignmentMatrix(1.0, 1.0) for q in range(10, 18)})
+    fake_sdk.counts_fn = _noisy_counts({q: AssignmentMatrix(1.0, 1.0) for q in range(119, 127)})
     session = _session(factory, ibm_env)
     _, path = submit(
         session, approved_parity, shots=2048, out_dir=tmp_path, backend_name="ibm_free"
@@ -992,7 +1003,7 @@ def test_collect_upgrades_a_v1_record(
             "circuit.name": "bell",
             "job.id": "job-001",
             "job.provider_status": "SUBMITTED",
-            "backend.name": "ibm_small",
+            "backend.name": "ibm_busy",
             "evidence.class": "unverified",
             "evidence.checks": None,
         },
@@ -1024,7 +1035,7 @@ def test_recover_when_backend_is_offline(
 ) -> None:
     session = _session(factory, ibm_env)
     submit(session, get_experiment("bell"), shots=256, out_dir=tmp_path)
-    fake_sdk.service_obj.backend_list = fake_sdk.service_obj.backend_list[:1]
+    fake_sdk.service_obj.backend_list = fake_sdk.service_obj.backend_list[1:]
     with pytest.raises(BackendSelectionError, match="reintenta"):
         recover(_session(factory, ibm_env), "job-001", out_dir=tmp_path, timeout_s=0)
 
@@ -1119,7 +1130,7 @@ def test_cli_submit_collect_report(
     runs = tmp_path / "runs"
     code, out = _cli(["--summary", *_submit_args(runs)], env, factory)
     assert code == 0
-    assert "job enviado: job-001 en ibm_small" in out
+    assert "job enviado: job-001 en ibm_busy" in out
     values = dict(line.split("=", 1) for line in outputs.read_text().splitlines())
     assert values["job_id"] == "job-001"
     record_file = Path(values["record"])
@@ -1311,7 +1322,8 @@ def test_qft_qpe_runs_end_to_end_with_raw_counts(
     assert len(sampler.runs[0]["pubs"]) == 24  # sin circuitos de calibración
     assert submitted["readout_mitigation"] is None
     assert submitted["cost_estimate"] == estimate_job(24, 2048).to_dict()
-    assert submitted["execution"]["initial_layout"] == [10, 11, 12, 13, 14]
+    initial = submitted["execution"]["initial_layout"]
+    assert set(initial) == {122, 123, 124, 125, 126}
     assert parse_tags(submitted["job"]["tags"])["exp"] == "qft_qpe"
     record = collect(session, path, timeout_s=600, poll_interval_s=10)
     assert load_record(path) == record
@@ -1320,10 +1332,10 @@ def test_qft_qpe_runs_end_to_end_with_raw_counts(
     assert record["params"] == dict(experiment.params)
     qpe = next(c for c in record["circuits"] if c["name"] == "qpe_t4_phi1_3")
     assert (qpe["num_qubits"], qpe["num_clbits"]) == (5, 4)
-    assert qpe["layout"] == [10, 11, 12, 13, 14]
+    assert qpe["layout"] == initial
     assert set(qpe["validation"]["metrics"]) >= {"p_correct", "p_correct_ideal", "retention"}
     qft = next(c for c in record["circuits"] if c["name"] == "qft_n2_x3")
-    assert qft["layout"] == [10, 11]
+    assert qft["layout"] == initial[:2]
     # Con hasta un 25 % de error de lectura en el qubit 12, todo sigue por encima de 0.5.
     assert {c["validation"]["verdict"]["status"] for c in record["circuits"]} == {"pass"}
     analysis = record["analysis"]
@@ -1395,7 +1407,9 @@ def test_ecdlp_toy_runs_end_to_end(
     assert len(sampler.runs[0]["pubs"]) == 10
     assert submitted["readout_mitigation"] is None
     assert submitted["cost_estimate"] == estimate_job(10, 4096).to_dict()
-    assert submitted["execution"]["initial_layout"] == list(range(10, 17))
+    initial = submitted["execution"]["initial_layout"]
+    assert len(initial) == 7
+    assert set(initial) == set(range(120, 127))
     assert parse_tags(submitted["job"]["tags"])["exp"] == "ecdlp_toy"
     record = collect(session, path, timeout_s=600, poll_interval_s=10)
     assert record["status"] == "done"
@@ -1404,7 +1418,7 @@ def test_ecdlp_toy_runs_end_to_end(
     assert [c["num_qubits"] for c in record["circuits"]] == [4, 6, 6, 6, 6, 6, 7, 7, 7, 7]
     r5 = record["circuits"][6]
     assert r5["name"] == "ecdlp_p5_a3_b2_P1_1_Q1_1_t2_labels"
-    assert r5["layout"] == list(range(10, 17))
+    assert r5["layout"] == initial
     metrics = r5["validation"]["metrics"]
     assert set(metrics) >= {"p_success", "uniform_baseline", "visibility"}
     # Solo error de lectura (hasta un 25 % en el qubit 12): todo sigue sobre el azar.

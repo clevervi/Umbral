@@ -91,12 +91,12 @@ UMBRAL medirá costes (no seguridad) en [#62](https://github.com/clevervi/Umbral
 
 ## 4. Bitcoin y amenaza cuántica
 
-Clasificación: **publicado** y **estimado por terceros**. Nota completa en [#63](https://github.com/clevervi/Umbral/issues/63).
+Clasificación: **publicado** (`published`), complementado con el contexto propio de UMBRAL en la fuente de verdad dedicada: [amenaza cuántica a Bitcoin](bitcoin-quantum-threat.md) ([#63](https://github.com/clevervi/Umbral/issues/63)).
 
-- **Firmas:** ECDSA y Schnorr (BIP-340) sobre secp256k1 (SEC 2). Ambas se rompen si se resuelve el ECDLP de 256 bits; Shor lo haría en un ordenador cuántico tolerante a fallos suficientemente grande.
-- **Exposición de la clave pública:** salidas P2PK, direcciones reutilizadas y salidas Taproot (BIP-341, la clave de *key-path* va en la salida) exponen la clave pública antes del gasto ("exposición larga"). P2PKH/P2WPKH sin reutilizar solo la exponen al gastar ("exposición corta", ventana de la mempool).
-- **Migración:** BIP-360 (borrador, capa de consenso, soft fork). Nombre cambiado P2QRH → P2TSH (sept. 2025) → P2MR (feb. 2026) según fuentes secundarias; elimina el gasto por *key-path* vulnerable y no elige aún un esquema de firma post-cuántico. **Estado a verificar en <https://github.com/bitcoin/bips>**. Hay debate público sobre la urgencia y el enfoque (<https://delvingbitcoin.org/t/major-bip-360-update/2170>).
-- Las cifras de bitcoins "expuestos" circulan en material de los proponentes; UMBRAL no las reproducirá sin datos y método verificables, y **no analizará direcciones concretas de terceros**.
+- **Firmas:** ECDSA y Schnorr (BIP-340) sobre `secp256k1`. Ambas descansan en el ECDLP de 256 bits, soluble con Shor en un CRQC tolerante a fallos; el PoW SHA-256 es mucho más resistente frente a Grover.
+- **Exposición de la clave pública:** `P2PK`, `P2MS`, direcciones reutilizadas y salidas Taproot `P2TR` (BIP-341, cuya clave *tweaked* va en el `scriptPubKey`) sufren exposición larga. `P2PKH`, `P2SH`, `P2WPKH` y `P2WSH` sin reutilizar solo exponen la clave al gastar (exposición corta en la mempool).
+- **Migración (verificada en `bitcoin/bips` el 2026-12-13):** BIP-360 (`Pay-to-Merkle-Root`, `P2MR`, SegWit v2 `bc1z`) está en estado `Draft` (v0.13.0, commit `59520473c1`); elimina el gasto por *key-path* para mitigar la exposición larga en árboles de scripts con Tapscript, sin elegir aún firmas post-cuánticas ni resolver por sí solo la exposición corta.
+- Conforme a [UMBRAL-0008](../decisions/UMBRAL-0008-alcance-cientifico-y-etica.md), UMBRAL no analiza direcciones ni fondos reales de terceros ni reproduce estimaciones de volumen de monedas expuestas sin método verificable.
 
 ## 5. Límites éticos
 

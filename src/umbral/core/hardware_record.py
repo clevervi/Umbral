@@ -182,6 +182,7 @@ def _invariants_v2(data: Mapping[str, Any]) -> list[str]:
     errors += _cost_invariants(data)
     errors += _quota_after_invariants(data)
     errors += _readout_invariants(data, any(with_result))
+    errors += _selection_invariants(data)
     return errors + _common_invariants(data)
 
 
@@ -271,6 +272,46 @@ def _quota_after_invariants(data: Mapping[str, Any]) -> list[str]:
             errors.append("quota_after/delta_seconds no corresponde a la diferencia de cuota")
     elif delta is not None:
         errors.append("quota_after/delta_seconds exige provider")
+    return errors
+
+
+def _selection_invariants(data: Mapping[str, Any]) -> list[str]:
+    """Invariantes del bloque opcional ``layout_selection`` (#99)."""
+    selection = cast("Mapping[str, Any] | None", data.get("layout_selection"))
+    if selection is None:
+        return []
+    errors: list[str] = []
+    chosen = cast("Mapping[str, Any]", selection["chosen"])
+    backend = cast("Mapping[str, Any] | None", data.get("backend"))
+    if backend is None or str(chosen["backend"]) != str(backend["name"]):
+        errors.append("layout_selection/chosen/backend no coincide con backend/name")
+    circuits = cast("Sequence[Mapping[str, Any]]", data["circuits"])
+    if str(selection["reference_circuit"]) not in {str(c["name"]) for c in circuits}:
+        errors.append("layout_selection/reference_circuit no está en circuits")
+    widest = max(int(c["num_qubits"]) for c in circuits)
+    chosen_layout = cast("list[int]", chosen["layout"])
+    if len(chosen_layout) != widest or len(cast("list[int]", chosen["final_layout"])) != widest:
+        errors.append("layout_selection/chosen/layout debe cubrir el circuito más ancho")
+    initial = cast("list[int] | None", data["execution"].get("initial_layout"))
+    if initial is not None and chosen_layout != initial:
+        errors.append("layout_selection/chosen/layout no coincide con execution/initial_layout")
+    chosen_score = float(chosen["score"])
+    chosen_factors = cast("Mapping[str, float]", chosen["factors"])
+    expected_score = math.prod(float(v) for v in chosen_factors.values())
+    if not math.isclose(chosen_score, expected_score, abs_tol=1e-9):
+        errors.append("layout_selection/chosen/score no coincide con el producto de factors")
+    for index, item in enumerate(cast("Sequence[Mapping[str, Any]]", selection["discarded"])):
+        score = item["score"]
+        factors = cast("Mapping[str, float] | None", item["factors"])
+        if (score is None) != (factors is None):
+            errors.append(f"layout_selection/discarded/{index}: score y factors deben ir juntos")
+            continue
+        if score is not None and factors is not None:
+            if round(float(score), 12) > round(chosen_score, 12):
+                errors.append(f"layout_selection/discarded/{index}/score supera a chosen/score")
+            expected = math.prod(float(v) for v in factors.values())
+            if not math.isclose(float(score), expected, abs_tol=1e-9):
+                errors.append(f"layout_selection/discarded/{index}/score no coincide con factors")
     return errors
 
 
