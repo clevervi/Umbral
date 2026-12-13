@@ -63,7 +63,7 @@ def test_all_actions_pinned_by_full_sha_and_checkout_no_persist_credentials() ->
         assert sha_pattern.search(line), f"Action no fijada por SHA de 40 hex: {line}"
 
     checkout_count = sum("actions/checkout@" in line for line in uses_lines)
-    persist_false_count = TEXT.count("persist-credentials: false")
+    persist_false_count = CODE.count("persist-credentials: false")
     assert checkout_count >= 3
     assert persist_false_count == checkout_count
 
