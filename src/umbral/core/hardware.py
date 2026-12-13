@@ -232,8 +232,7 @@ class JobOptions:
                 raise ValueError("dd_sequence exige dynamical_decoupling=True")
             if self.dd_sequence not in ALLOWED_DD_SEQUENCES:
                 raise ValueError(
-                    f"dd_sequence {self.dd_sequence!r} no admitida; "
-                    f"valores: {ALLOWED_DD_SEQUENCES}"
+                    f"dd_sequence {self.dd_sequence!r} no admitida; valores: {ALLOWED_DD_SEQUENCES}"
                 )
         if self.rep_delay is not None and (
             isinstance(self.rep_delay, bool)
