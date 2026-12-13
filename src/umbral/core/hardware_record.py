@@ -180,6 +180,7 @@ def _invariants_v2(data: Mapping[str, Any]) -> list[str]:
     if data["analysis"] is not None and not all(with_result):
         errors.append("analysis exige el resultado de todos los circuitos")
     errors += _cost_invariants(data)
+    errors += _quota_after_invariants(data)
     errors += _readout_invariants(data, any(with_result))
     errors += _selection_invariants(data)
     return errors + _common_invariants(data)
@@ -246,6 +247,31 @@ def _calibration_invariants(
             errors.append("readout_mitigation/assignment exige las cuentas de calibración")
         elif [int(a["qubit"]) for a in assignment] != qubits:
             errors.append("readout_mitigation/assignment: una matriz por qubit, en su orden")
+    return errors
+
+
+def _quota_after_invariants(data: Mapping[str, Any]) -> list[str]:
+    quota = cast("Mapping[str, Any] | None", data.get("quota_after"))
+    if quota is None:
+        return []
+    errors: list[str] = []
+    remaining = quota["usage_remaining_seconds"]
+    delta = quota["delta_seconds"]
+    error = quota["error"]
+    if error is not None:
+        if remaining is not None or delta is not None:
+            errors.append("quota_after: con error, usage_remaining_seconds y delta deben ser null")
+        return errors
+    if remaining is None:
+        errors.append("quota_after: sin error exige usage_remaining_seconds")
+        return errors
+    provider = cast("Mapping[str, Any] | None", data.get("provider"))
+    if provider is not None:
+        expected = float(provider["usage_remaining_seconds"]) - float(remaining)
+        if delta is None or not math.isclose(float(delta), expected, abs_tol=1e-6):
+            errors.append("quota_after/delta_seconds no corresponde a la diferencia de cuota")
+    elif delta is not None:
+        errors.append("quota_after/delta_seconds exige provider")
     return errors
 
 

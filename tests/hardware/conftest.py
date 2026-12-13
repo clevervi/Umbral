@@ -529,6 +529,8 @@ class FakeService:
         self.jobs: dict[str, FakeJob] = {}
         self.backends_calls: list[dict[str, Any]] = []
         self.account_error: Exception | None = None
+        self.usage_error: Exception | None = None
+        self.usage_fn: Callable[[], dict[str, Any]] | None = None
 
     def active_instance(self) -> str:
         return self.active
@@ -539,6 +541,10 @@ class FakeService:
         return self.instance_list
 
     def usage(self) -> dict[str, Any]:
+        if self.usage_error is not None:
+            raise self.usage_error
+        if self.usage_fn is not None:
+            return self.usage_fn()
         return self.usage_data
 
     def backends(self, **filters: Any) -> list[FakeBackend]:

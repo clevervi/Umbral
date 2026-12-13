@@ -21,6 +21,7 @@ Invariantes:
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
@@ -50,6 +51,7 @@ __all__ = [
     "ProviderStatus",
     "QPUProvider",
     "QuotaError",
+    "QuotaSnapshot",
     "RunStatus",
     "assess_evidence",
 ]
@@ -151,6 +153,28 @@ class AccountCheck:
             raise ValueError("AccountCheck necesita instance_fingerprint")
         if self.usage_remaining_seconds < 0:
             raise ValueError("usage_remaining_seconds no puede ser negativo")
+
+
+@dataclass(frozen=True, slots=True)
+class QuotaSnapshot:
+    """Lectura puntual de la cuota del proveedor (p. ej. tras completar un job, #103)."""
+
+    usage_remaining_seconds: float
+    usage_limit_seconds: float | None = None
+    usage_consumed_seconds: float | None = None
+    usage_limit_reached: bool | None = None
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.usage_remaining_seconds) or self.usage_remaining_seconds < 0:
+            raise ValueError("usage_remaining_seconds debe ser finito y >= 0")
+        if self.usage_limit_seconds is not None and (
+            not math.isfinite(self.usage_limit_seconds) or self.usage_limit_seconds < 0
+        ):
+            raise ValueError("usage_limit_seconds debe ser finito y >= 0")
+        if self.usage_consumed_seconds is not None and (
+            not math.isfinite(self.usage_consumed_seconds) or self.usage_consumed_seconds < 0
+        ):
+            raise ValueError("usage_consumed_seconds debe ser finito y >= 0")
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,6 +422,8 @@ class QPUProvider(Protocol):
     def fetch(self, job_id: str, qubits: Sequence[int] = ()) -> ProviderResult: ...
 
     def cancel(self, job_id: str) -> None: ...
+
+    def read_quota(self) -> QuotaSnapshot: ...
 
     def noise_calibration(
         self, backend: BackendDescriptor, qubits: Sequence[int]
