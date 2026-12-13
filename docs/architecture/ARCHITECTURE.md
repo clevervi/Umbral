@@ -117,6 +117,14 @@ Invariantes que todo adaptador y experimento debe respetar:
 
 Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en lugar de `TypedDict`; `Result` separa métricas por repetición (`metrics`) y `summary`, y `repetitions` se deriva de ellas. La IR concreta está en `umbral.engines.ir` ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)); el árbol de semillas ([#25](https://github.com/clevervi/Umbral/issues/25)) y el entorno ([#26](https://github.com/clevervi/Umbral/issues/26)) se refinan sin cambiar estas firmas.
 
+### Catálogo de experimentos, configuración y ciclo de vida del Core
+
+[`umbral.core.registry`](../../src/umbral/core/registry.py), [`umbral.core.config`](../../src/umbral/core/config.py) y [`umbral.core.lifecycle`](../../src/umbral/core/lifecycle.py) ([#27](https://github.com/clevervi/Umbral/issues/27)) gestionan el registro declarativo, la configuración en TOML (`tomllib` de la stdlib) y la máquina de estados del Core sin importar motores:
+
+- `ExperimentRegistry` registra experimentos por instancia, factoría, ruta perezosa `"modulo:Clase"` o *entry points* del grupo `umbral.experiments` (`default_registry()` declara `shor_order.v1`, `discrete_log.v1` y `ecdlp_toy.v1` sin importarlos hasta `get()`).
+- `loads_experiment_config`, `load_experiment_config` y `load_experiments_dir` leen ficheros `experiments/*.toml` (tanto catálogos `[[case]]` como ejecuciones con `[params]` y `[execution]`); `validate_parameters` valida los parámetros contra `Experiment.parameters_schema()` (JSON Schema 2020-12).
+- `LifecycleRun` y `run_experiment` aplican las transiciones `declared → validated → running → completed | failed | skipped`: un experimento o conjunto de parámetros inválido falla en la fase `validated` sin construir ni ejecutar en el motor, un fallo del motor deja estado `failed` con `FailureCause` serializable en JSON y toda ejecución completada valida su `Result` contra `result.v1`.
+
 ### Adaptadores y registro de motores
 
 [`umbral.engines.base`](../../src/umbral/engines/base.py) ([#30](https://github.com/clevervi/Umbral/issues/30)) implementa `EngineAdapter` con el flujo común: `BaseAdapter.run` comprueba disponibilidad, método, precisión y memoria (`estimate`, con un presupuesto del 80 % de la memoria disponible o un límite explícito) **antes** de llamar a `_execute`. Los fallos son subclases de `EngineError` (`EngineUnavailableError`, `UnsupportedCircuitError`, `CapacityExceededError`) con el nombre del motor en el mensaje. `EngineRegistry` guarda cada adaptador como `"modulo:Clase"` más los módulos que requiere, y comprueba la disponibilidad con `importlib.util.find_spec` sin importar nada: un extra que falta se reporta como no disponible.
