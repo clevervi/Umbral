@@ -124,7 +124,7 @@ def to_stim_circuit(
             sc.append(STIM_GATES[ins.gate], list(ins.qubits))
         elif isinstance(ins, Reset):
             sc.append("R", [ins.qubit])
-        elif isinstance(ins, Measure) and include_measurements:
+        elif include_measurements:
             sc.append("M", [ins.qubit])
             clbit_to_record[ins.clbit] = record_index
             record_index += 1
