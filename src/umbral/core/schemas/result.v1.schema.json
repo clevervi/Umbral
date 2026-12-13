@@ -36,7 +36,11 @@
         "repetitions": {"type": "array", "items": {"$ref": "#/$defs/seed"}}
       }
     },
-    "environment": {"type": "object"},
+    "environment": {
+      "type": "object",
+      "if": {"properties": {"format": {"const": "environment.v1"}}, "required": ["format"]},
+      "then": {"$ref": "#/$defs/environmentV1"}
+    },
     "engine": {
       "oneOf": [
         {"type": "null"},
@@ -74,6 +78,138 @@
     "seed": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
     "method": {"enum": ["statevector", "density-matrix", "mps", "stabilizer", "tn-contract"]},
     "precision": {"enum": ["complex64", "complex128"]},
-    "metrics": {"type": "object", "additionalProperties": {"type": "number"}}
+    "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
+    "nullableString": {"type": ["string", "null"]},
+    "nullableInt": {"type": ["integer", "null"], "minimum": 0},
+    "environmentV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "captured_at",
+        "git",
+        "python",
+        "os",
+        "cpu",
+        "memory",
+        "memory_available_bytes",
+        "packages",
+        "ci"
+      ],
+      "properties": {
+        "format": {"const": "environment.v1"},
+        "captured_at": {"$ref": "#/$defs/nonEmptyString"},
+        "git": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sha", "branch", "dirty"],
+          "properties": {
+            "sha": {"$ref": "#/$defs/nullableString"},
+            "branch": {"$ref": "#/$defs/nullableString"},
+            "dirty": {"type": ["boolean", "null"]}
+          }
+        },
+        "python": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["version", "implementation"],
+          "properties": {
+            "version": {"$ref": "#/$defs/nonEmptyString"},
+            "implementation": {"$ref": "#/$defs/nonEmptyString"}
+          }
+        },
+        "os": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["system", "release", "machine", "pretty_name", "version_id"],
+          "properties": {
+            "system": {"type": "string"},
+            "release": {"type": "string"},
+            "machine": {"type": "string"},
+            "pretty_name": {"$ref": "#/$defs/nullableString"},
+            "version_id": {"$ref": "#/$defs/nullableString"}
+          }
+        },
+        "cpu": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "logical_cpus",
+            "model",
+            "avx",
+            "avx2",
+            "avx512",
+            "avx512_flags",
+            "fma",
+            "neon",
+            "sve",
+            "sve2",
+            "os_cpu_count",
+            "affinity_cpus"
+          ],
+          "properties": {
+            "logical_cpus": {"$ref": "#/$defs/nullableInt"},
+            "model": {"$ref": "#/$defs/nullableString"},
+            "avx": {"type": "boolean"},
+            "avx2": {"type": "boolean"},
+            "avx512": {"type": "boolean"},
+            "avx512_flags": {"type": "array", "items": {"type": "string"}},
+            "fma": {"type": "boolean"},
+            "neon": {"type": "boolean"},
+            "sve": {"type": "boolean"},
+            "sve2": {"type": "boolean"},
+            "os_cpu_count": {"$ref": "#/$defs/nullableInt"},
+            "affinity_cpus": {"$ref": "#/$defs/nullableInt"}
+          }
+        },
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total_bytes", "available_bytes", "swap_total_bytes"],
+          "properties": {
+            "total_bytes": {"$ref": "#/$defs/nullableInt"},
+            "available_bytes": {"$ref": "#/$defs/nullableInt"},
+            "swap_total_bytes": {"$ref": "#/$defs/nullableInt"}
+          }
+        },
+        "memory_available_bytes": {"$ref": "#/$defs/nullableInt"},
+        "packages": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/nullableString"}
+        },
+        "ci": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "GITHUB_ACTIONS",
+            "GITHUB_REPOSITORY",
+            "GITHUB_REF",
+            "GITHUB_SHA",
+            "GITHUB_RUN_ID",
+            "GITHUB_RUN_ATTEMPT",
+            "GITHUB_WORKFLOW",
+            "RUNNER_OS",
+            "RUNNER_ARCH",
+            "RUNNER_ENVIRONMENT",
+            "ImageOS",
+            "ImageVersion"
+          ],
+          "properties": {
+            "GITHUB_ACTIONS": {"$ref": "#/$defs/nullableString"},
+            "GITHUB_REPOSITORY": {"$ref": "#/$defs/nullableString"},
+            "GITHUB_REF": {"$ref": "#/$defs/nullableString"},
+            "GITHUB_SHA": {"$ref": "#/$defs/nullableString"},
+            "GITHUB_RUN_ID": {"$ref": "#/$defs/nullableString"},
+            "GITHUB_RUN_ATTEMPT": {"$ref": "#/$defs/nullableString"},
+            "GITHUB_WORKFLOW": {"$ref": "#/$defs/nullableString"},
+            "RUNNER_OS": {"$ref": "#/$defs/nullableString"},
+            "RUNNER_ARCH": {"$ref": "#/$defs/nullableString"},
+            "RUNNER_ENVIRONMENT": {"$ref": "#/$defs/nullableString"},
+            "ImageOS": {"$ref": "#/$defs/nullableString"},
+            "ImageVersion": {"$ref": "#/$defs/nullableString"}
+          }
+        }
+      }
+    }
   }
 }
