@@ -1,0 +1,88 @@
+# Casos del experimento grover.v1: búsqueda de Grover con oráculos sintéticos (#40,
+# umbral.research.grover). Verifica P(éxito) = sin²((2k+1)θ) con θ = arcsin(√(M / 2ⁿ))
+# para uno o varios estados marcados, iteraciones óptimas y barrido de iteraciones.
+#
+# Los casos con "reference" corren en el CI de cada PR; los de mayor tamaño (n = 12, 14)
+# corren en conformance.yml con Aer y qsim. Solo índices sintéticos (UMBRAL-0008).
+
+[experiment]
+id = "grover.v1"
+module = "umbral.research.grover"
+confidence = 0.99
+
+# n = 2, M = 1, k_opt = 1: P(éxito) = sin²(3·π/6) = 1 exacto.
+[[case]]
+name = "n2_single_exact"
+num_qubits = 2
+marked = [3]
+iterations = 1
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Barrido de iteraciones en n = 3, M = 1 (k = 0, 1, 2, 3) para observar la oscilación.
+[[case]]
+name = "n3_sweep_k0"
+num_qubits = 3
+marked = [5]
+iterations = 0
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+[[case]]
+name = "n3_sweep_k1"
+num_qubits = 3
+marked = [5]
+iterations = 1
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+[[case]]
+name = "n3_sweep_k2_opt"
+num_qubits = 3
+marked = [5]
+iterations = 2
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+[[case]]
+name = "n3_sweep_k3_overshoot"
+num_qubits = 3
+marked = [5]
+iterations = 3
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Múltiples elementos marcados: n = 4, M = 2 y n = 5, M = 3 (iteraciones óptimas).
+[[case]]
+name = "n4_multi_m2"
+num_qubits = 4
+marked = [2, 11]
+iterations = 2
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+[[case]]
+name = "n5_multi_m3"
+num_qubits = 5
+marked = [1, 14, 27]
+iterations = 2
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Un solo elemento marcado en n = 6 (N = 64, k_opt = 6).
+[[case]]
+name = "n6_single_opt"
+num_qubits = 6
+marked = [42]
+iterations = 6
+shots = 4096
+engines = ["reference", "aer", "qsim"]
+
+# Casos de mayor escala para Aer y qsim (conformance.yml).
+[[case]]
+name = "n10_multi_m4"
+num_qubits = 10
+marked = [13, 257, 600, 999]
+iterations = 12
+shots = 4096
+engines = ["aer", "qsim"]
