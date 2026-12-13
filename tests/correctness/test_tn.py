@@ -66,7 +66,14 @@ def test_each_gate_matches_reference(name: str, method: Method, precision: Preci
 @pytest.mark.parametrize("optimizer", CONTRACT_OPTIMIZERS)
 def test_single_amplitude_matches_reference_across_optimizers(optimizer: str) -> None:
     circuit = (
-        CircuitBuilder(4).h(0).cx(0, 1).gate("ry", 2, params=[0.7]).cz(1, 2).cx(2, 3).h(3).build()
+        CircuitBuilder(4)
+        .h(0)
+        .cx(0, 1)
+        .gate("ry", 2, params=[0.7])
+        .gate("cz", 1, 2)
+        .cx(2, 3)
+        .h(3)
+        .build()
     )
     ref = statevector(circuit)
     engine = TensorNetworkEngine(optimizer=optimizer)
