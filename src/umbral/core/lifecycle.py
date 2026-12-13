@@ -58,9 +58,7 @@ __all__ = [
     "utc_now",
 ]
 
-type LifecycleState = Literal[
-    "declared", "validated", "running", "completed", "failed", "skipped"
-]
+type LifecycleState = Literal["declared", "validated", "running", "completed", "failed", "skipped"]
 
 TERMINAL_STATES: Final[frozenset[LifecycleState]] = frozenset({"completed", "failed", "skipped"})
 
@@ -217,9 +215,7 @@ class LifecycleRun:
         """Ejecuta una transición comprobando :data:`ALLOWED_TRANSITIONS` y sus invariantes."""
         allowed = ALLOWED_TRANSITIONS[self._state]
         if to_state not in allowed:
-            raise InvalidTransitionError(
-                f"transición no permitida: {self._state} -> {to_state}"
-            )
+            raise InvalidTransitionError(f"transición no permitida: {self._state} -> {to_state}")
         if to_state == "completed":
             if result is None or failure is not None:
                 raise ValueError("completed exige result y no admite failure")
@@ -269,10 +265,14 @@ def _is_circuit(program: object) -> bool:
     return isinstance(num_qubits, int) and not isinstance(num_qubits, bool) and num_qubits >= 1
 
 
+def _require_experiment(candidate: object) -> Experiment:
+    if not isinstance(candidate, Experiment):
+        raise TypeError(f"el objeto no cumple el protocolo Experiment: {type(candidate).__name__}")
+    return candidate
+
+
 def _validate_and_build(request: RunRequest) -> tuple[Params, Circuit]:
-    exp: object = request.experiment
-    if not isinstance(exp, Experiment):
-        raise TypeError(f"el objeto no cumple el protocolo Experiment: {type(exp).__name__}")
+    exp = _require_experiment(request.experiment)
     validated_params = validate_parameters(exp, request.params)
     program = exp.build(validated_params)
     if not _is_circuit(program):
@@ -314,7 +314,7 @@ def _execute_repetitions(
     exec_cfg = request.execution
     opts = exec_cfg.engine_options()
     seeds = seed_tree(
-        exec_cfg.root_seed, request.experiment.id, validated_params, exec_cfg.repetitions
+        exec_cfg.root_seed, request.experiment.id, dict(validated_params), exec_cfg.repetitions
     )
     per_rep: list[Metrics] = []
     verdicts: list[Verdict] = []
@@ -348,9 +348,7 @@ def _execute_repetitions(
     )
 
 
-def _precheck_engine(
-    run: LifecycleRun, request: RunRequest, circuit: Circuit
-) -> bool:
+def _precheck_engine(run: LifecycleRun, request: RunRequest, circuit: Circuit) -> bool:
     """Comprueba disponibilidad y factibilidad antes de pasar a ``running``.
 
     Devuelve ``True`` si la ejecución puede empezar o ``False`` si la ejecución ya quedó en

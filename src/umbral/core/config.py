@@ -216,9 +216,7 @@ def _parse_execution(
     )
 
 
-def _parse_cases(
-    raw_cases: Any, defaults: ExecutionConfig
-) -> tuple[ExperimentCaseConfig, ...]:
+def _parse_cases(raw_cases: Any, defaults: ExecutionConfig) -> tuple[ExperimentCaseConfig, ...]:
     if not isinstance(raw_cases, list) or not raw_cases:
         raise ConfigError(["[[case]] debe ser una lista no vacía de tablas"])
     parsed: list[ExperimentCaseConfig] = []
@@ -230,9 +228,7 @@ def _parse_cases(
         case_name = table.get("name")
         if case_name is not None and not isinstance(case_name, str):
             raise ConfigError([f"case[{idx}].name debe ser una cadena"])
-        case_params = {
-            k: v for k, v in table.items() if k not in _EXECUTION_KEYS and k != "name"
-        }
+        case_params = {k: v for k, v in table.items() if k not in _EXECUTION_KEYS and k != "name"}
         parsed.append(
             ExperimentCaseConfig(
                 params=case_params,

@@ -98,9 +98,7 @@ class _StubEngine:
         return self._available
 
     def capabilities(self, env: Environment) -> Capability:
-        return Capability(
-            methods=frozenset({"statevector"}), precisions=frozenset({"complex128"})
-        )
+        return Capability(methods=frozenset({"statevector"}), precisions=frozenset({"complex128"}))
 
     def estimate(self, circuit: Circuit, opts: EngineOptions) -> ResourceEstimate:
         if not self._feasible:
@@ -235,9 +233,7 @@ def test_unavailable_and_infeasible_engine_skip_or_fail() -> None:
     exp = _StubExperiment()
     unavailable = _StubEngine(is_available=False)
     skipped = run_experiment(
-        RunRequest(
-            experiment=exp, params={"n": 1}, engine=unavailable, skip_if_unavailable=True
-        ),
+        RunRequest(experiment=exp, params={"n": 1}, engine=unavailable, skip_if_unavailable=True),
         clock=_clock,
     )
     assert skipped.state == "skipped"
@@ -246,9 +242,7 @@ def test_unavailable_and_infeasible_engine_skip_or_fail() -> None:
     assert unavailable.run_calls == []
 
     failed = run_experiment(
-        RunRequest(
-            experiment=exp, params={"n": 1}, engine=unavailable, skip_if_unavailable=False
-        ),
+        RunRequest(experiment=exp, params={"n": 1}, engine=unavailable, skip_if_unavailable=False),
         clock=_clock,
     )
     assert failed.state == "failed"
@@ -260,9 +254,7 @@ def test_unavailable_and_infeasible_engine_skip_or_fail() -> None:
 
     infeasible = _StubEngine(feasible=False)
     skipped_cap = run_experiment(
-        RunRequest(
-            experiment=exp, params={"n": 1}, engine=infeasible, skip_if_infeasible=True
-        ),
+        RunRequest(experiment=exp, params={"n": 1}, engine=infeasible, skip_if_infeasible=True),
         clock=_clock,
     )
     assert skipped_cap.state == "skipped"
