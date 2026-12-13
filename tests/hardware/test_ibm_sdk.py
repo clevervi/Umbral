@@ -203,16 +203,16 @@ def test_calibration_selection_picks_best_sdk_fake_backend_and_layout() -> None:
 
     first = select_backend_and_layout(provider, descriptors, circuits)  # type: ignore[arg-type]
     second = select_backend_and_layout(
-        provider, tuple(reversed(descriptors)), circuits  # type: ignore[arg-type]
+        provider,
+        tuple(reversed(descriptors)),
+        circuits,  # type: ignore[arg-type]
     )
     assert first.to_dict() == second.to_dict()
     assert first.backend.name == "ibm_clean_busy"
     assert first.chosen.score is not None
     assert 0.0 < first.chosen.score <= 1.0
     assert any(d.backend == "ibm_noisy_fast" for d in first.discarded)
-    assert all(
-        d.score is None or d.score <= first.chosen.score + 1e-12 for d in first.discarded
-    )
+    assert all(d.score is None or d.score <= first.chosen.score + 1e-12 for d in first.discarded)
 
     # Al intercambiar las calibraciones cambia el ganador de forma determinista.
     swapped = _SdkLocalProvider(

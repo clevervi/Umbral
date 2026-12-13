@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import copy
 import itertools
+import math
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from umbral.core.hardware import ProviderError
+from umbral.core.hardware import CompiledCircuit, ProviderError
 from umbral.core.hardware_record import (
     HardwareRunValidationError,
     load_hardware_run_schema,
@@ -27,6 +28,7 @@ from umbral.core.prediction_record import (
     load_noise_prediction_schema,
     validate_noise_prediction_dict,
 )
+from umbral.engines.ir import CircuitBuilder
 from umbral.hardware.calibration import noise_calibration
 from umbral.hardware.experiments import EXPERIMENTS, get_experiment
 from umbral.hardware.ibm import ADAPTER_VERSION, OPTIMIZATION_LEVEL, IBMQuantumProvider
@@ -36,6 +38,7 @@ from umbral.hardware.report import render_report, render_summary
 from umbral.hardware.selection import (
     SELECTION_METHOD,
     candidate_layouts,
+    score_compiled_circuit,
     select_backend_and_layout,
 )
 from umbral.research.entanglement import ghz_circuit
@@ -55,9 +58,7 @@ def _set_gate_error(
     for gate in props["gates"]:
         if gate["gate"] == gate_name and gate["qubits"] == qubits:
             if value is None:
-                gate["parameters"] = [
-                    p for p in gate["parameters"] if p["name"] != "gate_error"
-                ]
+                gate["parameters"] = [p for p in gate["parameters"] if p["name"] != "gate_error"]
             else:
                 for param in gate["parameters"]:
                     if param["name"] == "gate_error":
@@ -134,9 +135,7 @@ def test_selection_prefers_better_calibration_over_shorter_queue(
     assert first.chosen.score is not None
     assert 0.0 < first.chosen.score < 1.0
     assert any(c.backend == "ibm_short_queue" for c in first.discarded)
-    assert all(
-        c.score is None or c.score <= first.chosen.score + 1e-12 for c in first.discarded
-    )
+    assert all(c.score is None or c.score <= first.chosen.score + 1e-12 for c in first.discarded)
     assert fake_sdk.samplers == []  # cero coste de QPU
 
 
@@ -262,7 +261,10 @@ def test_candidate_layouts_are_disjoint_and_connected(
 
 
 def _sample_selection(
-    backend: str = "ibm_fake_heron", layout: list[int] | None = None
+    backend: str = "ibm_fake_heron",
+    layout: list[int] | None = None,
+    *,
+    reference: str = "ghz2",
 ) -> dict[str, Any]:
     chosen_layout = [5, 6] if layout is None else layout
     factors = {"two_qubit": 0.996, "single_qubit": 0.9997, "readout": 0.9604, "coherence": 0.999}
@@ -272,7 +274,7 @@ def _sample_selection(
     return {
         "method": SELECTION_METHOD,
         "optimization_level": 3,
-        "reference_circuit": "ghz2",
+        "reference_circuit": reference,
         "chosen": {
             "backend": backend,
             "layout": chosen_layout,
@@ -439,7 +441,7 @@ def _prediction_record() -> dict[str, Any]:
 
 def test_layout_selection_validates_and_rejects_in_noise_prediction() -> None:
     record = _prediction_record()
-    record["layout_selection"] = _sample_selection(backend="ibm_x", layout=[3, 4])
+    record["layout_selection"] = _sample_selection(backend="ibm_x", layout=[3, 4], reference="bell")
     validate_noise_prediction_dict(record)
 
     bad = copy.deepcopy(record)
@@ -449,17 +451,19 @@ def test_layout_selection_validates_and_rejects_in_noise_prediction() -> None:
 
 
 def test_reports_render_layout_selection_when_present(make_record: RecordFactory) -> None:
-    run = make_record(layout_selection=_sample_selection())
+    selection = _sample_selection()
+    selection["discarded"][1]["reason"] = "error | detalle\nlínea 2"
+    run = make_record(layout_selection=selection)
     run_report = render_report(run)
     run_summary = render_summary(run)
     assert "## Selección de backend y layout" in run_report
     assert "| `ibm_other` | [0, 1] |" in run_report
-    assert "| `ibm_offline_props` | — | — | — | — | no publica calibración |" in run_report
+    assert "| `ibm_offline_props` | — | — | — | — | error / detalle línea 2 |" in run_report
     assert "Selección de layout (`fidelity_product.v1`, optimización 3)" in run_summary
     assert "Selección de backend y layout" not in render_report(make_record())
 
     pred = _prediction_record()
-    pred["layout_selection"] = _sample_selection(backend="ibm_x", layout=[3, 4])
+    pred["layout_selection"] = _sample_selection(backend="ibm_x", layout=[3, 4], reference="bell")
     pred_report = render_prediction_report(pred)
     pred_summary = render_prediction_summary(pred)
     assert "## Selección de backend y layout" in pred_report
@@ -500,3 +504,96 @@ def test_submit_records_chosen_and_discarded_candidates(
         selection["chosen"]["layout"],
     ]
     assert any(d["backend"] == "ibm_fast_noisy" for d in selection["discarded"])
+
+
+# --- Fórmula analítica, casos límite y desempates -----------------------------------------------
+
+
+def test_score_compiled_circuit_exact_formula_and_edge_cases() -> None:
+    qasm = (
+        'OPENQASM 3.0;\ninclude "stdgates.inc";\nbit[2] c;\n'
+        "rz(-(pi/2)) $0;\nsx $0;\ncz $1, $0;\nc[0] = measure $0;\nc[1] = measure $1;\n"
+    )
+    compiled = CompiledCircuit(
+        backend="ibm_x",
+        num_qubits=2,
+        num_clbits=2,
+        original_qasm3=qasm,
+        transpiled_qasm3=qasm,
+        layout=(0, 1),
+        depth=3,
+        ops={"cz": 1, "measure": 2, "rz": 1, "sx": 1},
+        initial_layout=(0, 1),
+    )
+    # T2 > 2*T1 en el qubit 0 -> se acota a 2*T1; cz solo publicada como [0, 1] (simétrica);
+    # rz con error=None se trata como puerta virtual; lectura del qubit 1 solo asimétrica.
+    calibration: dict[str, Any] = {
+        "qubits": {
+            "0": {"t1_s": 50e-6, "t2_s": 500e-6, "readout_error": 0.01},
+            "1": {
+                "t1_s": 100e-6,
+                "t2_s": 80e-6,
+                "prob_meas1_prep0": 0.01,
+                "prob_meas0_prep1": 0.03,
+            },
+        },
+        "gates": [
+            {"gate": "rz", "qubits": [0], "error": None, "length_s": 0.0},
+            {"gate": "sx", "qubits": [0], "error": 0.001, "length_s": 40e-9},
+            {"gate": "cz", "qubits": [0, 1], "error": 0.005, "length_s": 60e-9},
+        ],
+    }
+    factors, two_q = score_compiled_circuit(compiled, calibration)
+    duration = 100e-9
+    coh_0 = 0.5 + (1 / 6) * math.exp(-duration / 50e-6) + (1 / 3) * math.exp(-duration / 100e-6)
+    coh_1 = 0.5 + (1 / 6) * math.exp(-duration / 100e-6) + (1 / 3) * math.exp(-duration / 80e-6)
+    assert two_q == 1
+    assert factors.two_qubit == pytest.approx(0.995)
+    assert factors.single_qubit == pytest.approx(0.999)
+    assert factors.readout == pytest.approx(0.99 * 0.98)
+    assert factors.coherence == pytest.approx(coh_0 * coh_1)
+    assert factors.score == pytest.approx(0.995 * 0.999 * 0.99 * 0.98 * coh_0 * coh_1)
+
+    bad = copy.deepcopy(calibration)
+    bad["qubits"]["0"]["t1_s"] = float("nan")
+    with pytest.raises(ValueError, match="T1 o T2"):
+        score_compiled_circuit(compiled, bad)
+
+
+def test_candidate_layouts_handles_single_qubit_and_small_backends(
+    fake_props: Callable[[int], dict[str, Any]],
+) -> None:
+    # 1 qubit: debe ignorar aristas de dos qubits y preferir el de mejor lectura/coherencia.
+    props = _uniform_props(fake_props, 3, readout=0.03)
+    _set_qubit_param(props, 1, "readout_error", 0.005)
+    _set_gate_error(props, "cz", [0, 1], 0.99)
+    _set_gate_error(props, "cz", [1, 0], 0.99)
+    cal = noise_calibration(props, range(3), source="s")
+    one_q = CircuitBuilder(1, 1, name="q1").h(0).measure(0, 0).build()
+    assert candidate_layouts(one_q, cal, limit=3)[0] == (1,)
+
+    # Backend justo del ancho del circuito: explora varias orientaciones distintas.
+    small_cal = noise_calibration(_uniform_props(fake_props, 3), range(3), source="s")
+    orientations = candidate_layouts(ghz_circuit(3), small_cal, limit=3)
+    assert len(orientations) == 2
+    assert set(orientations) == {(0, 1, 2), (2, 1, 0)}
+
+
+def test_equal_scores_break_ties_deterministically_with_desempate(
+    ibm_env: dict[str, str],
+    fake_sdk: Any,
+    fakes: Any,
+    fake_props: Callable[[int], dict[str, Any]],
+) -> None:
+    same = _uniform_props(fake_props, 2)
+    fake_sdk.service_obj.backend_list = [
+        fakes.FakeBackend("ibm_zeta", num_qubits=2, pending=0, properties_data=same),
+        fakes.FakeBackend("ibm_alfa", num_qubits=2, pending=99, properties_data=same),
+    ]
+    provider = _provider(ibm_env, fake_sdk)
+    outcome = select_backend_and_layout(
+        provider, provider.list_backends(min_qubits=2), [ghz_circuit(2)]
+    )
+    assert outcome.backend.name == "ibm_alfa"
+    assert outcome.chosen.layout == (0, 1)
+    assert any(d.backend == "ibm_zeta" and d.reason == "desempate" for d in outcome.discarded)

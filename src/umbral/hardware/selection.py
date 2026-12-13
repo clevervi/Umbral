@@ -58,14 +58,14 @@ MAX_CANDIDATES_PER_BACKEND: Final = 5
 _SEED_COHERENCE_TIME_S: Final = 1e-6
 _FALLBACK_1Q_LENGTH_S: Final = 36e-9
 _FALLBACK_2Q_LENGTH_S: Final = 68e-9
-_SYMMETRIC_2Q_GATES: Final = frozenset({"cz"})
+_SYMMETRIC_2Q_GATES: Final = frozenset({"cz", "rzz"})
 _PREFERRED_2Q_ORDER: Final = ("cz", "ecr", "cx")
 _IGNORED_OPS: Final = frozenset({"barrier", "delay", "reset"})
 
 _MEASURE_ASSIGN = re.compile(r"^\s*[A-Za-z_][A-Za-z0-9_]*\[\d+\]\s*=\s*measure\s+\$(\d+)\s*;\s*$")
 _MEASURE_ARROW = re.compile(r"^\s*measure\s+\$(\d+)\s*->\s*[A-Za-z_][A-Za-z0-9_]*\[\d+\]\s*;\s*$")
 _GATE_LINE = re.compile(
-    r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\([^)]*\))?\s+(\$\d+(?:\s*,\s*\$\d+)*)\s*;\s*$"
+    r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(.*\))?\s+(\$\d+(?:\s*,\s*\$\d+)*)\s*;\s*$"
 )
 _QUBIT_REF = re.compile(r"\$(\d+)")
 
@@ -193,18 +193,21 @@ def parse_physical_qasm3(
     return tuple(ops), tuple(measured)
 
 
+def _finite_float(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
 def _readout_error(entry: Mapping[str, Any]) -> float | None:
-    symmetric = entry.get("readout_error")
-    if isinstance(symmetric, int | float) and not isinstance(symmetric, bool):
-        return float(symmetric)
-    p10, p01 = entry.get("prob_meas1_prep0"), entry.get("prob_meas0_prep1")
-    if (
-        isinstance(p10, int | float)
-        and not isinstance(p10, bool)
-        and isinstance(p01, int | float)
-        and not isinstance(p01, bool)
-    ):
-        return 0.5 * (float(p10) + float(p01))
+    symmetric = _finite_float(entry.get("readout_error"))
+    if symmetric is not None:
+        return symmetric
+    p10 = _finite_float(entry.get("prob_meas1_prep0"))
+    p01 = _finite_float(entry.get("prob_meas0_prep1"))
+    if p10 is not None and p01 is not None:
+        return 0.5 * (p10 + p01)
     return None
 
 
@@ -213,8 +216,10 @@ def _coherence_fidelity(duration_s: float, t1_s: float, t2_s: float) -> float:
     if duration_s <= 0.0:
         return 1.0
     t2_eff = min(t2_s, 2.0 * t1_s)
-    return 0.5 + (1.0 / 6.0) * math.exp(-duration_s / t1_s) + (1.0 / 3.0) * math.exp(
-        -duration_s / t2_eff
+    return (
+        0.5
+        + (1.0 / 6.0) * math.exp(-duration_s / t1_s)
+        + (1.0 / 3.0) * math.exp(-duration_s / t2_eff)
     )
 
 
@@ -243,21 +248,23 @@ def _lookup_gate(
         if name == "rz" and len(qubits) == 1:
             return 0.0, 0.0
         raise ValueError(f"falta la calibración de {name} en {list(qubits)}")
-    error = entry.get("error")
-    if (
-        not isinstance(error, int | float)
-        or isinstance(error, bool)
-        or not 0.0 <= float(error) <= 1.0
-    ):
+    raw_error = entry.get("error")
+    error = _finite_float(raw_error)
+    if error is None:
+        if raw_error is None and name == "rz" and len(qubits) == 1:
+            error = 0.0
+        else:
+            raise ValueError(f"falta el error de {name} en {list(qubits)}")
+    if not 0.0 <= error <= 1.0:
         raise ValueError(f"falta el error de {name} en {list(qubits)}")
-    length = entry.get("length_s")
-    if isinstance(length, int | float) and not isinstance(length, bool) and float(length) >= 0.0:
-        duration_s = float(length)
+    length = _finite_float(entry.get("length_s"))
+    if length is not None and length >= 0.0:
+        duration_s = length
     elif name == "rz":
         duration_s = 0.0
     else:
         duration_s = _FALLBACK_2Q_LENGTH_S if len(qubits) >= 2 else _FALLBACK_1Q_LENGTH_S
-    return float(error), duration_s
+    return error, duration_s
 
 
 def _qubit_coherence_params(
@@ -269,17 +276,10 @@ def _qubit_coherence_params(
         if not isinstance(raw_entry, Mapping):
             raise ValueError(f"falta la calibración del qubit {q}")
         entry = cast("Mapping[str, Any]", raw_entry)
-        t1, t2 = entry.get("t1_s"), entry.get("t2_s")
-        if (
-            not isinstance(t1, int | float)
-            or isinstance(t1, bool)
-            or not isinstance(t2, int | float)
-            or isinstance(t2, bool)
-            or float(t1) <= 0.0
-            or float(t2) <= 0.0
-        ):
+        t1, t2 = _finite_float(entry.get("t1_s")), _finite_float(entry.get("t2_s"))
+        if t1 is None or t2 is None or t1 <= 0.0 or t2 <= 0.0:
             raise ValueError(f"falta T1 o T2 positivos del qubit {q}")
-        params[q] = (float(t1), float(t2))
+        params[q] = (t1, t2)
     return params
 
 
@@ -348,23 +348,12 @@ def _calibrated_graph(
         if not isinstance(raw, Mapping):
             continue
         entry = cast("Mapping[str, Any]", raw)
-        t1, t2 = entry.get("t1_s"), entry.get("t2_s")
+        t1, t2 = _finite_float(entry.get("t1_s")), _finite_float(entry.get("t2_s"))
         ro = _readout_error(entry)
-        if (
-            not isinstance(t1, int | float)
-            or isinstance(t1, bool)
-            or not isinstance(t2, int | float)
-            or isinstance(t2, bool)
-            or ro is None
-            or float(t1) <= 0.0
-            or float(t2) <= 0.0
-            or not 0.0 <= ro < 1.0
-        ):
+        if t1 is None or t2 is None or ro is None or t1 <= 0.0 or t2 <= 0.0 or not 0.0 <= ro < 1.0:
             continue
         q = int(key)
-        qubit_quality[q] = (1.0 - ro) * _coherence_fidelity(
-            _SEED_COHERENCE_TIME_S, float(t1), float(t2)
-        )
+        qubit_quality[q] = (1.0 - ro) * _coherence_fidelity(_SEED_COHERENCE_TIME_S, t1, t2)
 
     edge_by_gate: dict[tuple[int, int], dict[str, list[float]]] = {}
     for raw in cast("list[Any]", calibration.get("gates") or []):
@@ -372,19 +361,14 @@ def _calibrated_graph(
             continue
         gate = cast("Mapping[str, Any]", raw)
         qubits = cast("list[int]", gate.get("qubits") or [])
-        err = gate.get("error")
-        if (
-            len(qubits) != 2
-            or not isinstance(err, int | float)
-            or isinstance(err, bool)
-            or not 0.0 <= float(err) < 1.0
-        ):
+        err = _finite_float(gate.get("error"))
+        if len(qubits) != 2 or err is None or not 0.0 <= err < 1.0:
             continue
         u, v = int(qubits[0]), int(qubits[1])
         if u not in qubit_quality or v not in qubit_quality or u == v:
             continue
         edge = (u, v) if u < v else (v, u)
-        edge_by_gate.setdefault(edge, {}).setdefault(str(gate["gate"]), []).append(float(err))
+        edge_by_gate.setdefault(edge, {}).setdefault(str(gate["gate"]), []).append(err)
 
     adj: dict[int, dict[int, float]] = {q: {} for q in qubit_quality}
     for (u, v), by_name in edge_by_gate.items():
@@ -455,6 +439,27 @@ def _grow_layout(
     return tuple(mapping[i] for i in range(len(order)))
 
 
+def _pick_diverse(grown: Sequence[tuple[int, ...]], limit: int) -> tuple[tuple[int, ...], ...]:
+    """Prioriza regiones disjuntas, luego conjuntos distintos y por último orientaciones."""
+    chosen: list[tuple[int, ...]] = []
+    occupied: set[int] = set()
+    used_sets: set[frozenset[int]] = set()
+    for layout in grown:
+        if len(chosen) < limit and occupied.isdisjoint(layout):
+            chosen.append(layout)
+            occupied.update(layout)
+            used_sets.add(frozenset(layout))
+    for layout in grown:
+        qset = frozenset(layout)
+        if len(chosen) < limit and qset not in used_sets:
+            chosen.append(layout)
+            used_sets.add(qset)
+    for layout in grown:
+        if len(chosen) < limit and layout not in chosen:
+            chosen.append(layout)
+    return tuple(chosen)
+
+
 def candidate_layouts(
     circuit: Circuit,
     calibration: Mapping[str, Any],
@@ -464,7 +469,7 @@ def candidate_layouts(
     """Hasta ``limit`` layouts físicos conectados ordenados por calidad local de calibración.
 
     Prioriza regiones disjuntas del procesador para explorar distintas zonas del chip y completa
-    hasta ``limit`` con subconjuntos distintos de qubits si hacen falta. Determinista dada la
+    hasta ``limit`` con subconjuntos u orientaciones distintas si hacen falta. Determinista dada la
     calibración.
     """
     if limit < 1:
@@ -480,7 +485,7 @@ def candidate_layouts(
     target_deg = min(needed_deg, max_phys_deg)
 
     def _seed_score(q: int) -> tuple[int, float, int]:
-        edge_best = max(adj[q].values(), default=1.0 if width == 1 else 0.0)
+        edge_best = 1.0 if needed_deg == 0 else max(adj[q].values(), default=0.0)
         return (1 if len(adj[q]) >= target_deg else 0, qubit_quality[q] * edge_best, -q)
 
     seeds = sorted(
@@ -489,31 +494,14 @@ def candidate_layouts(
         reverse=True,
     )
     grown: list[tuple[int, ...]] = []
-    seen_sets: set[frozenset[int]] = set()
+    seen_layouts: set[tuple[int, ...]] = set()
     for seed in seeds:
         layout = _grow_layout(seed, order, logical_adj, qubit_quality, adj)
-        if layout is None:
+        if layout is None or layout in seen_layouts:
             continue
-        qset = frozenset(layout)
-        if qset in seen_sets:
-            continue
-        seen_sets.add(qset)
+        seen_layouts.add(layout)
         grown.append(layout)
-
-    chosen: list[tuple[int, ...]] = []
-    occupied: set[int] = set()
-    for layout in grown:
-        if len(chosen) >= limit:
-            break
-        if occupied.isdisjoint(layout):
-            chosen.append(layout)
-            occupied.update(layout)
-    for layout in grown:
-        if len(chosen) >= limit:
-            break
-        if layout not in chosen:
-            chosen.append(layout)
-    return tuple(chosen)
+    return _pick_diverse(grown, limit)
 
 
 def subset_calibration(

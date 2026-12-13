@@ -30,7 +30,13 @@ from umbral.core.hardware_record import upgrade_hardware_run
 from umbral.research.ghz_parity import EXPERIMENT_ID as PARITY_ID
 from umbral.research.ghz_parity import parity
 
-__all__ = ["MAX_TABLE_ROWS", "render_report", "render_summary"]
+__all__ = [
+    "MAX_TABLE_ROWS",
+    "render_report",
+    "render_summary",
+    "selection_line",
+    "selection_section",
+]
 
 MAX_TABLE_ROWS: Final = 32
 """Filas de la tabla de cuentas de cada circuito: los resultados más frecuentes."""
@@ -138,7 +144,12 @@ def _selection(record: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return cast("Mapping[str, Any] | None", record.get("layout_selection"))
 
 
-def _selection_line(record: Mapping[str, Any]) -> str | None:
+def _cell(value: object) -> str:
+    return " ".join(str(value).splitlines()).replace("|", "/")
+
+
+def selection_line(record: Mapping[str, Any]) -> str | None:
+    """Línea resumen de ``layout_selection`` (#99), compartida con ``prediction_report``."""
     selection = _selection(record)
     if not selection:
         return None
@@ -151,7 +162,8 @@ def _selection_line(record: Mapping[str, Any]) -> str | None:
     )
 
 
-def _selection_section(record: Mapping[str, Any]) -> list[str]:
+def selection_section(record: Mapping[str, Any]) -> list[str]:
+    """Sección Markdown de ``layout_selection`` (#99), compartida con ``prediction_report``."""
     selection = _selection(record)
     if not selection:
         return []
@@ -177,7 +189,8 @@ def _selection_section(record: Mapping[str, Any]) -> list[str]:
             "|---|---|---:|---:|---:|---|",
             *[
                 f"| `{item['backend']}` | {item['layout'] or '—'} | {_fmt(item['score'])} | "
-                f"{_fmt(item['two_qubit_gates'])} | {_fmt(item['depth'])} | {item['reason']} |"
+                f"{_fmt(item['two_qubit_gates'])} | {_fmt(item['depth'])} | "
+                f"{_cell(item['reason'])} |"
                 for item in discarded
             ],
         ]
@@ -213,7 +226,7 @@ def render_summary(record: Mapping[str, Any]) -> str:
         f"- Backend: `{backend['name']}`" if backend else "- Backend: —",
         f"- Job remoto: `{job['id']}`" if job else "- Job remoto: — (no enviado)",
         f"- Circuitos en el job: {len(circuits)}",
-        *([line] if (line := _selection_line(record)) else []),
+        *([line] if (line := selection_line(record)) else []),
         _cost_line(record),
         f"- run_id: `{record['run_id']}`",
     ]
@@ -493,7 +506,7 @@ def render_report(record: Mapping[str, Any]) -> str:
         "",
         *bullets,
         "",
-        *_selection_section(record),
+        *selection_section(record),
         *_summary_table(record),
     ]
     analysis = cast("Mapping[str, Any] | None", record["analysis"])

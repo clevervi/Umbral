@@ -260,9 +260,11 @@ def _selection_invariants(data: Mapping[str, Any]) -> list[str]:
     if backend is None or str(chosen["backend"]) != str(backend["name"]):
         errors.append("layout_selection/chosen/backend no coincide con backend/name")
     circuits = cast("Sequence[Mapping[str, Any]]", data["circuits"])
+    if str(selection["reference_circuit"]) not in {str(c["name"]) for c in circuits}:
+        errors.append("layout_selection/reference_circuit no está en circuits")
     widest = max(int(c["num_qubits"]) for c in circuits)
     chosen_layout = cast("list[int]", chosen["layout"])
-    if len(chosen_layout) != widest:
+    if len(chosen_layout) != widest or len(cast("list[int]", chosen["final_layout"])) != widest:
         errors.append("layout_selection/chosen/layout debe cubrir el circuito más ancho")
     initial = cast("list[int] | None", data["execution"].get("initial_layout"))
     if initial is not None and chosen_layout != initial:
@@ -279,10 +281,8 @@ def _selection_invariants(data: Mapping[str, Any]) -> list[str]:
             errors.append(f"layout_selection/discarded/{index}: score y factors deben ir juntos")
             continue
         if score is not None and factors is not None:
-            if float(score) > chosen_score + 1e-12:
-                errors.append(
-                    f"layout_selection/discarded/{index}/score supera a chosen/score"
-                )
+            if round(float(score), 12) > round(chosen_score, 12):
+                errors.append(f"layout_selection/discarded/{index}/score supera a chosen/score")
             expected = math.prod(float(v) for v in factors.values())
             if not math.isclose(float(score), expected, abs_tol=1e-9):
                 errors.append(f"layout_selection/discarded/{index}/score no coincide con factors")

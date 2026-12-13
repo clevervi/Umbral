@@ -269,9 +269,9 @@ def physical_qasm3(circuit: Any, layout: tuple[int, ...]) -> str:
         return re.sub(
             r"\bq\[(\d+)\]", lambda m: f"${layout[int(m.group(1))]}", "\n".join(lines) + "\n"
         )
-    lines = ['OPENQASM 3.0;', 'include "stdgates.inc";', f"bit[{circuit.num_clbits}] c;"]
+    lines = ["OPENQASM 3.0;", 'include "stdgates.inc";', f"bit[{circuit.num_clbits}] c;"]
     lines += [f"sx ${q};" for q in layout]
-    lines += [f"cz ${a}, ${b};" for a, b in itertools.pairwise(layout)]
+    lines += [f"cz ${a}, ${b};" for a, b in itertools.pairwise(sorted(layout))]
     for inst in circuit.instructions:
         if isinstance(inst, Measure):
             lines.append(f"c[{inst.clbit}] = measure ${layout[inst.qubit]};")

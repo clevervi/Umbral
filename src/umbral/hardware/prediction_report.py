@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from umbral.hardware.report import selection_line, selection_section
+
 __all__ = ["render_prediction_report", "render_prediction_summary"]
 
 _WARNING = (
@@ -52,51 +54,6 @@ def _verdict(validation: Mapping[str, Any]) -> str:
     return f"`{verdict['status']}` — {verdict['detail']}"
 
 
-def _selection_line(record: Mapping[str, Any]) -> str | None:
-    selection = record.get("layout_selection")
-    if not selection:
-        return None
-    chosen = selection["chosen"]
-    return (
-        f"- Selección de layout (`{selection['method']}`, optimización "
-        f"{selection['optimization_level']}): {chosen['layout']} en `{chosen['backend']}` "
-        f"(puntuación {_fmt(chosen['score'])}, {len(selection['discarded'])} descartados)"
-    )
-
-
-def _selection_section(record: Mapping[str, Any]) -> list[str]:
-    selection = record.get("layout_selection")
-    if not selection:
-        return []
-    chosen = selection["chosen"]
-    factors = chosen["factors"]
-    discarded = selection["discarded"]
-    lines = [
-        "## Selección de backend y layout",
-        "",
-        f"- Método `{selection['method']}`, nivel de optimización "
-        f"{selection['optimization_level']}, circuito de referencia "
-        f"`{selection['reference_circuit']}`",
-        f"- Elegido: `{chosen['backend']}`, layout inicial {chosen['layout']} "
-        f"(final {chosen['final_layout']}), puntuación {_fmt(chosen['score'])} "
-        f"(`2q` {_fmt(factors['two_qubit'])}, `1q` {_fmt(factors['single_qubit'])}, "
-        f"lectura {_fmt(factors['readout'])}, coherencia {_fmt(factors['coherence'])}; "
-        f"{chosen['two_qubit_gates']} puertas de 2 qubits, profundidad {chosen['depth']})",
-    ]
-    if discarded:
-        lines += [
-            "",
-            "| Backend | Layout | Puntuación | Puertas 2q | Profundidad | Motivo |",
-            "|---|---|---:|---:|---:|---|",
-            *[
-                f"| `{item['backend']}` | {item['layout'] or '—'} | {_fmt(item['score'])} | "
-                f"{_fmt(item['two_qubit_gates'])} | {_fmt(item['depth'])} | {item['reason']} |"
-                for item in discarded
-            ],
-        ]
-    return [*lines, ""]
-
-
 def render_prediction_summary(record: Mapping[str, Any]) -> str:
     """Resumen corto para ``GITHUB_STEP_SUMMARY`` o la consola."""
     backend = record["backend"]
@@ -106,7 +63,7 @@ def render_prediction_summary(record: Mapping[str, Any]) -> str:
         "",
         f"- {_WARNING}",
         f"- Backend: `{backend['name']}` · calibración {calibration['last_update'] or '—'}",
-        *([line] if (line := _selection_line(record)) else []),
+        *([line] if (line := selection_line(record)) else []),
         f"- Etapa: {_stage(record)}",
         f"- Shots por circuito: {record['execution']['shots']} · no se envió ningún job",
         f"- run_id: `{record['run_id']}`",
@@ -241,7 +198,7 @@ def render_prediction_report(record: Mapping[str, Any]) -> str:
         f"- Software: umbral {software['umbral']}, adaptador {software['adapter']}, Python "
         f"{software['python']}, SDK {dict(software['sdk'])}, commit {software['commit'] or '—'}",
         "",
-        *_selection_section(record),
+        *selection_section(record),
         "## Resumen por circuito",
         "",
         "| # | Circuito | Qubits | Profundidad | Layout físico | Veredicto predicho |",
