@@ -101,7 +101,9 @@ class _LeakyEstimateAdapter(BaseAdapter):
     name = "leaky"
 
     def _capability(self, env: Environment) -> Capability:
-        return Capability(methods=frozenset({"statevector"}), precisions=frozenset({"complex128"}))
+        return Capability(
+            methods=frozenset({"statevector"}), precisions=frozenset({"complex128"})
+        )
 
     def estimate(self, circuit: CircuitProtocol, opts: EngineOptions) -> ResourceEstimate:
         return ResourceEstimate(memory_bytes=10**12, feasible=True)
