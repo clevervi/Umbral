@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Final, cast
 
 from umbral.core.contracts import (
+    Capability,
     EngineAdapter,
     EngineOptions,
     Environment,
@@ -311,6 +312,18 @@ def _prefilter_rule(
     return None
 
 
+def _capability_mismatch(
+    rule: SelectionRule, cap: Capability, features: CircuitFeatures
+) -> str | None:
+    if rule.method not in cap.methods:
+        return "método no soportado"
+    if rule.precision not in cap.precisions:
+        return "precisión no soportada"
+    if cap.clifford_only and not features.is_clifford:
+        return "solo circuitos Clifford"
+    return None
+
+
 def _evaluate_rule(
     rule: SelectionRule,
     circuit: Circuit,
@@ -326,13 +339,9 @@ def _evaluate_rule(
 
     budget = _memory_budget(env, constraints)
     adapter = registry.create(rule.engine, memory_limit_bytes=budget)
-    cap = adapter.capabilities(env)
-    if rule.method not in cap.methods:
-        return _reject(rule, "método no soportado")
-    if rule.precision not in cap.precisions:
-        return _reject(rule, "precisión no soportada")
-    if cap.clifford_only and not features.is_clifford:
-        return _reject(rule, "solo circuitos Clifford")
+    cap_err = _capability_mismatch(rule, adapter.capabilities(env), features)
+    if cap_err is not None:
+        return _reject(rule, cap_err)
 
     opts = EngineOptions(method=rule.method, precision=rule.precision, shots=constraints.shots)
     estimate = adapter.estimate(circuit, opts)
