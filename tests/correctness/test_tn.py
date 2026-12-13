@@ -56,9 +56,7 @@ def test_each_gate_matches_reference(name: str, method: Method, precision: Preci
     assert out.probabilities is not None
     ref_probs = np.abs(statevector(circuit)) ** 2
     expected = {
-        format(i, f"0{circuit.num_qubits}b"): float(p)
-        for i, p in enumerate(ref_probs)
-        if p > 1e-15
+        format(i, f"0{circuit.num_qubits}b"): float(p) for i, p in enumerate(ref_probs) if p > 1e-15
     }
     keys = set(expected) | set(out.probabilities)
     err = max(abs(out.probabilities.get(k, 0.0) - expected.get(k, 0.0)) for k in keys)
@@ -67,7 +65,9 @@ def test_each_gate_matches_reference(name: str, method: Method, precision: Preci
 
 @pytest.mark.parametrize("optimizer", CONTRACT_OPTIMIZERS)
 def test_single_amplitude_matches_reference_across_optimizers(optimizer: str) -> None:
-    circuit = CircuitBuilder(4).h(0).cx(0, 1).ry(0.7, 2).cz(1, 2).cx(2, 3).h(3).build()
+    circuit = (
+        CircuitBuilder(4).h(0).cx(0, 1).gate("ry", 2, params=[0.7]).cz(1, 2).cx(2, 3).h(3).build()
+    )
     ref = statevector(circuit)
     engine = TensorNetworkEngine(optimizer=optimizer)
     for idx in (0, 5, 10, 15):
