@@ -1,0 +1,114 @@
+# Auditoría de seguridad automatizada (#22): dependency review, CodeQL, pip-audit y zizmor.
+# UMBRAL-0005: sin credenciales personales (solo GITHUB_TOKEN), sin pull_request_target,
+# permisos mínimos declarados por job, Actions fijadas por SHA y persist-credentials: false.
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Revisión semanal (lunes 06:17 UTC) para detectar CVEs nuevas y auditar workflows.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.13"
+
+jobs:
+  dependency-review:
+    name: Revisión de dependencias (PR)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Solo lectura del repositorio para comparar el grafo de dependencias base vs cabeza del PR.
+      contents: read
+    steps:
+      - name: Dependency Review
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: moderate
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # contents: read para clonar el código; actions: read requerido por el analizador de
+      # workflows; security-events: write para subir resultados SARIF a Code Scanning.
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["python", "actions"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Inicializar CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Analizar con CodeQL
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  pip-audit:
+    name: Auditoría de dependencias (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # Solo lectura del repositorio para exportar uv.lock y consultar vulnerabilidades conocidas.
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Exportar uv.lock y auditar con pip-audit
+        run: |
+          uv export --frozen --no-hashes --no-annotate --no-emit-project --all-groups \
+            --output-file requirements-audit.txt
+          uvx pip-audit==2.10.1 --requirement requirements-audit.txt --no-deps --disable-pip --strict --desc
+
+  workflow-audit:
+    name: Auditoría de workflows (zizmor y actionlint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Solo lectura del repositorio para auditar estáticamente los workflows en .github/.
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: actionlint
+        run: uvx --from actionlint-py==1.7.12.25 actionlint -color
+
+      - name: zizmor
+        run: uvx zizmor==1.33.1 --offline --min-severity=low .github

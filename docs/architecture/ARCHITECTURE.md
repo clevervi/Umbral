@@ -263,7 +263,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | Workflow | Disparadores | Permisos (workflow → job) | Límites | Issue |
 |---|---|---|---|---|
 | `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14; cobertura de ramas en 3.14), `hardware-sdk` (extra `ibm` con backends falsos del SDK, sin red ni secretos) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
-| `security.yml` | `pull_request`, semanal, manual | `{}` → `contents: read`; CodeQL `security-events: write` | 30 min | [#22](https://github.com/clevervi/Umbral/issues/22) |
+| `security.yml` | `pull_request`, `push` a `main`, semanal (lunes 06:17 UTC), manual | `{}` → `contents: read`; CodeQL añade `actions: read` y `security-events: write` | ≤ 30 min por job; concurrency cancela PRs obsoletos | jobs `dependency-review` (PR, falla en severidad `moderate`+), `codeql` (`python` y `actions`), `pip-audit` sobre `uv.lock` exportado y `workflow-audit` (`actionlint` + `zizmor`) ([#22](https://github.com/clevervi/Umbral/issues/22)) |
 | `probe.yml` | manual, PR que cambia la sonda (sin cron) | `contents: read` | 10 min | [#11](https://github.com/clevervi/Umbral/issues/11) |
 | `install-matrix.yml` | manual | `contents: read` | 30 min | [#12](https://github.com/clevervi/Umbral/issues/12) |
 | `research.yml` | manual (inputs validados) | `contents: read` | 60 min, artefactos ≤ 30 días | [#54](https://github.com/clevervi/Umbral/issues/54) |
