@@ -585,8 +585,7 @@ def _check_backend_rep_delay(
     if not low <= rep_delay <= high:
         raise BackendSelectionError(
             provider_name,
-            f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s "
-            f"en {backend.name}",
+            f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s en {backend.name}",
         )
 
 
