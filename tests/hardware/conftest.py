@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import re
 from collections.abc import Callable
 from types import MappingProxyType, SimpleNamespace
@@ -10,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from umbral.engines.ir import Measure
 from umbral.engines.qasm import to_qasm3
 from umbral.hardware import cli, experiments
 from umbral.hardware.experiments import BatchCircuit, HardwareExperiment
@@ -252,10 +254,28 @@ def fake_properties(num_qubits: int) -> dict[str, Any]:
     }
 
 
+_FAKE_NATIVE_GATES = frozenset({"h", "sx", "x", "rz", "cx", "cz"})
+
+
 def physical_qasm3(circuit: Any, layout: tuple[int, ...]) -> str:
-    """QASM 3 del circuito con qubits físicos ``$n``, como el que transpila IBM."""
-    lines = [line for line in to_qasm3(circuit).splitlines() if not line.startswith("qubit[")]
-    return re.sub(r"\bq\[(\d+)\]", lambda m: f"${layout[int(m.group(1))]}", "\n".join(lines) + "\n")
+    """QASM 3 del circuito con qubits físicos ``$n``, como el que transpila IBM.
+
+    Si el circuito IR contiene puertas no nativas para :func:`fake_properties` (p. ej. ``cp``,
+    ``swap`` o ``mcx`` en pruebas sin Qiskit), sintetiza un QASM 3 físico con puertas ``sx`` y
+    ``cz`` sobre los vecinos de ``layout`` y las medidas originales del circuito.
+    """
+    if all(op.gate in _FAKE_NATIVE_GATES for op in circuit.operations):
+        lines = [line for line in to_qasm3(circuit).splitlines() if not line.startswith("qubit[")]
+        return re.sub(
+            r"\bq\[(\d+)\]", lambda m: f"${layout[int(m.group(1))]}", "\n".join(lines) + "\n"
+        )
+    lines = ["OPENQASM 3.0;", 'include "stdgates.inc";', f"bit[{circuit.num_clbits}] c;"]
+    lines += [f"sx ${q};" for q in layout]
+    lines += [f"cz ${a}, ${b};" for a, b in itertools.pairwise(sorted(layout))]
+    for inst in circuit.instructions:
+        if isinstance(inst, Measure):
+            lines.append(f"c[{inst.clbit}] = measure ${layout[inst.qubit]};")
+    return "\n".join(lines) + "\n"
 
 
 class FakeBackend:
@@ -276,11 +296,13 @@ class FakeBackend:
         broken_config: bool = False,
         processor: Any = None,
         props: str = "ok",
+        properties_data: dict[str, Any] | None = None,
         rep_delay_range: tuple[float, float] | None = (0.0, 0.0005),
         dynamic_reprate_enabled: bool = True,
     ) -> None:
         self.name = name
         self.props = props
+        self.properties_data = properties_data
         self.properties_calls: list[bool] = []
         self.num_qubits = num_qubits
         self.backend_version = "1.2.3"
@@ -313,7 +335,11 @@ class FakeBackend:
             raise RuntimeError("sin propiedades")
         if self.props == "none":
             return None
-        data = fake_properties(self.num_qubits)
+        data = (
+            fake_properties(self.num_qubits)
+            if self.properties_data is None
+            else self.properties_data
+        )
         return SimpleNamespace(to_dict=lambda: data)
 
 
@@ -513,6 +539,8 @@ class FakeService:
         self.jobs: dict[str, FakeJob] = {}
         self.backends_calls: list[dict[str, Any]] = []
         self.account_error: Exception | None = None
+        self.usage_error: Exception | None = None
+        self.usage_fn: Callable[[], dict[str, Any]] | None = None
 
     def active_instance(self) -> str:
         return self.active
@@ -523,6 +551,10 @@ class FakeService:
         return self.instance_list
 
     def usage(self) -> dict[str, Any]:
+        if self.usage_error is not None:
+            raise self.usage_error
+        if self.usage_fn is not None:
+            return self.usage_fn()
         return self.usage_data
 
     def backends(self, **filters: Any) -> list[FakeBackend]:
@@ -615,6 +647,7 @@ def fakes() -> SimpleNamespace:
         FakeBackend=FakeBackend,
         FakeSdkBackend=FakeSdkBackend,
         FakeJob=FakeJob,
+        fake_properties=fake_properties,
         full_properties=full_properties,
     )
 

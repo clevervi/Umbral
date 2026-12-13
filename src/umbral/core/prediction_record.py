@@ -25,6 +25,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from umbral.core.contracts import PROBABILITY_TOLERANCE
+from umbral.core.hardware_record import _selection_invariants  # pyright: ignore[reportPrivateUsage]
 
 __all__ = [
     "NOISE_PREDICTION_SCHEMA_VERSION",
@@ -123,6 +124,7 @@ def _invariants(data: Mapping[str, Any]) -> list[str]:
         errors.append(
             f"calibration/qubits: faltan los qubits activos {sorted(active - calibrated)}"
         )
+    errors += _selection_invariants(data)
     return errors
 
 

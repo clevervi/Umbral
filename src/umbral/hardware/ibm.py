@@ -55,6 +55,7 @@ from umbral.core.hardware import (
     ProviderResult,
     ProviderStatus,
     QuotaError,
+    QuotaSnapshot,
 )
 from umbral.engines.ir import Circuit
 from umbral.engines.qasm import to_qasm2, to_qasm3
@@ -75,6 +76,7 @@ __all__ = [
     "CHANNEL",
     "NOT_CAPTURED",
     "NOT_CONFIGURED_MESSAGE",
+    "OPTIMIZATION_LEVEL",
     "PROVIDER_NAME",
     "IBMQuantumProvider",
     "IBMSdk",
@@ -86,7 +88,7 @@ __all__ = [
 PROVIDER_NAME: Final = "ibm_quantum"
 ADAPTER_VERSION: Final = "ibm.v2"
 CHANNEL: Final = "ibm_quantum_platform"
-OPTIMIZATION_LEVEL: Final = 1
+OPTIMIZATION_LEVEL: Final = 3
 
 NOT_CONFIGURED_MESSAGE: Final = (
     "not_configured: el adaptador IBM está implementado, pero la ejecución física está "
@@ -750,7 +752,10 @@ class IBMQuantumProvider:
                 self.name, f"{backend.name} no salió de list_backends() en esta sesión"
             )
         try:
-            props: Any = native.properties(refresh=True)
+            try:
+                props: Any = native.properties(refresh=True)
+            except TypeError:
+                props = native.properties()
             data: Any = None if props is None else props.to_dict()
         except Exception as exc:
             raise self._wrap(ProviderError, "no se pudo leer la calibración", exc) from None
@@ -762,6 +767,30 @@ class IBMQuantumProvider:
             )
         except ValueError as exc:
             raise ProviderError(self.name, str(exc)) from None
+
+    def read_quota(self) -> QuotaSnapshot:
+        """Lee la cuota actual del proveedor (``service.usage()``) sin gastar cuota (#103)."""
+        service, _ = self._verified()
+        try:
+            usage = dict(cast("Mapping[str, Any]", service.usage()))
+        except Exception as exc:
+            raise self._wrap(ProviderError, "no se pudo leer la cuota", exc) from None
+        remaining = _as_float(usage.get("usage_remaining_seconds"))
+        if remaining is None or not math.isfinite(remaining):
+            raise QuotaError(self.name, "el proveedor no informa la cuota restante")
+        limit = _as_float(usage.get("usage_limit_seconds"))
+        consumed = _as_float(usage.get("usage_consumed_seconds"))
+        reached = usage.get("usage_limit_reached")
+        return QuotaSnapshot(
+            usage_remaining_seconds=max(remaining, 0.0),
+            usage_limit_seconds=(
+                None if limit is None or not math.isfinite(limit) else max(limit, 0.0)
+            ),
+            usage_consumed_seconds=(
+                None if consumed is None or not math.isfinite(consumed) else max(consumed, 0.0)
+            ),
+            usage_limit_reached=reached if isinstance(reached, bool) else None,
+        )
 
     def cancel(self, job_id: str) -> None:
         job = self._job(job_id)

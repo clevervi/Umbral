@@ -75,6 +75,7 @@ from umbral.hardware.experiments import (
     reference_probabilities,
     submission_limits,
 )
+from umbral.hardware.ibm import OPTIMIZATION_LEVEL
 from umbral.hardware.readout import (
     CALIBRATION_METHOD,
     IMPLEMENTATION,
@@ -87,6 +88,7 @@ from umbral.hardware.readout import (
     mitigate,
     mitigated_metrics,
 )
+from umbral.hardware.selection import select_backend_and_layout
 
 __all__ = [
     "DEFAULT_POLL_INTERVAL_S",
@@ -348,14 +350,31 @@ def _apply_compiled(
 
 
 def compile_batch(
-    provider: QPUProvider, circuits: Sequence[Circuit], backend: BackendDescriptor
+    provider: QPUProvider,
+    circuits: Sequence[Circuit],
+    backend: BackendDescriptor,
+    initial_layout: Sequence[int] | None = None,
+    *,
+    precompiled: Mapping[int, CompiledCircuit] | None = None,
 ) -> tuple[tuple[CompiledCircuit, ...], tuple[int, ...]]:
     """Compila el lote con un layout inicial compartido. Devuelve los circuitos compilados en
     el orden del lote y el layout inicial del más ancho (vacío si el proveedor no lo informa y
     el lote tiene un solo circuito)."""
+    cached = precompiled or {}
+    if initial_layout is not None:
+        shared = tuple(initial_layout)
+        compiled = {
+            i: cached[i]
+            if i in cached
+            else provider.compile(circuits[i], backend, shared[: circuits[i].num_qubits])
+            for i in range(len(circuits))
+        }
+        return tuple(compiled[i] for i in range(len(circuits))), shared
     order = sorted(range(len(circuits)), key=lambda i: -circuits[i].num_qubits)
     first = order[0]
-    compiled = {first: provider.compile(circuits[first], backend)}
+    compiled = {
+        first: cached[first] if first in cached else provider.compile(circuits[first], backend)
+    }
     shared = compiled[first].initial_layout
     if len(circuits) > 1 and not shared:
         raise ProviderError(
@@ -363,7 +382,11 @@ def compile_batch(
         )
     for index in order[1:]:
         width = circuits[index].num_qubits
-        compiled[index] = provider.compile(circuits[index], backend, shared[:width])
+        compiled[index] = (
+            cached[index]
+            if index in cached
+            else provider.compile(circuits[index], backend, shared[:width])
+        )
     return tuple(compiled[i] for i in range(len(circuits))), shared
 
 
@@ -550,6 +573,52 @@ def select_backend(
 # --- Transiciones -----------------------------------------------------------------------------
 
 
+def _check_backend_rep_delay(
+    provider_name: str, backend: BackendDescriptor, rep_delay: float
+) -> None:
+    if backend.rep_delay_range is None:
+        raise BackendSelectionError(
+            provider_name,
+            f"{backend.name} no informa rep_delay_range: no se admite rep_delay={rep_delay} s",
+        )
+    low, high = backend.rep_delay_range
+    if not low <= rep_delay <= high:
+        raise BackendSelectionError(
+            provider_name,
+            f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s "
+            f"en {backend.name}",
+        )
+
+
+def _filter_rep_delay(
+    provider: QPUProvider,
+    backends: Sequence[BackendDescriptor],
+    backend_name: str | None,
+    widest: int,
+    rep_delay: float | None,
+) -> tuple[BackendDescriptor, ...]:
+    """Valida ``rep_delay`` contra ``rep_delay_range`` antes de transpilar o crear el Sampler."""
+    if rep_delay is None or not backends:
+        return tuple(backends)
+    if backend_name is not None:
+        target = select_backend(provider, backends, backend_name, widest)
+        _check_backend_rep_delay(provider.name, target, rep_delay)
+        return (target,)
+    compatible = tuple(
+        backend
+        for backend in backends
+        if backend.rep_delay_range is not None
+        and backend.rep_delay_range[0] <= rep_delay <= backend.rep_delay_range[1]
+    )
+    if compatible:
+        return compatible
+    if len(backends) == 1:
+        _check_backend_rep_delay(provider.name, backends[0], rep_delay)
+    raise BackendSelectionError(
+        provider.name, f"ningún backend físico operativo admite rep_delay={rep_delay} s"
+    )
+
+
 def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     session: Session,
     experiment: HardwareExperiment,
@@ -574,24 +643,33 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     circuits = experiment.circuits()
     widest = max(circuit.num_qubits for circuit in circuits)
     backends = provider.list_backends(min_qubits=widest)
-    backend = select_backend(provider, backends, backend_name, widest)
-    rep_delay = experiment.job_options.rep_delay
-    if rep_delay is not None:
-        if backend.rep_delay_range is None:
-            raise BackendSelectionError(
-                provider.name,
-                f"{backend.name} no informa rep_delay_range: no se admite rep_delay={rep_delay} s",
-            )
-        low, high = backend.rep_delay_range
-        if not low <= rep_delay <= high:
-            raise BackendSelectionError(
-                provider.name,
-                f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s "
-                f"en {backend.name}",
-            )
-    compiled, initial_layout = compile_batch(provider, circuits, backend)
+    candidates = _filter_rep_delay(
+        provider, backends, backend_name, widest, experiment.job_options.rep_delay
+    )
+    opt_level = session.execution_options.get("optimization_level", OPTIMIZATION_LEVEL)
+    level = (
+        int(opt_level)
+        if isinstance(opt_level, int) and not isinstance(opt_level, bool)
+        else OPTIMIZATION_LEVEL
+    )
+    selection = select_backend_and_layout(
+        provider,
+        candidates,
+        circuits,
+        backend_name=backend_name,
+        optimization_level=level,
+    )
+    backend = selection.backend
+    compiled, initial_layout = compile_batch(
+        provider,
+        circuits,
+        backend,
+        selection.initial_layout or None,
+        precompiled={selection.reference_index: selection.reference_compiled},
+    )
     _apply_backend(record, backend)
     _apply_compiled(record, compiled, initial_layout)
+    record["layout_selection"] = selection.to_dict()
     calibration = _compile_calibration(provider, record, backend)
     estimate = estimate_job(_pub_count(record), limits.shots)
     record["cost_estimate"] = estimate.to_dict()
@@ -653,6 +731,38 @@ def wait(
         session.sleep(min(poll_interval_s, remaining))
 
 
+def _read_quota_after(provider: QPUProvider, record: Mapping[str, Any], now: str) -> dict[str, Any]:
+    """Vuelve a leer la cuota del proveedor tras un job final (#103).
+
+    Nunca lanza: un fallo al consultar ``usage()`` queda registrado en ``error`` sin invalidar
+    el resultado ni la evidencia del job.
+    """
+    try:
+        snapshot = provider.read_quota()
+    except Exception as exc:
+        return {
+            "usage_remaining_seconds": None,
+            "usage_consumed_seconds": None,
+            "usage_limit_seconds": None,
+            "usage_limit_reached": None,
+            "checked_at": now,
+            "delta_seconds": None,
+            "error": str(exc) or type(exc).__name__,
+        }
+    before_entry = cast("Mapping[str, Any] | None", record.get("provider"))
+    before = None if before_entry is None else before_entry.get("usage_remaining_seconds")
+    delta = None if before is None else round(float(before) - snapshot.usage_remaining_seconds, 6)
+    return {
+        "usage_remaining_seconds": snapshot.usage_remaining_seconds,
+        "usage_consumed_seconds": snapshot.usage_consumed_seconds,
+        "usage_limit_seconds": snapshot.usage_limit_seconds,
+        "usage_limit_reached": snapshot.usage_limit_reached,
+        "checked_at": now,
+        "delta_seconds": delta,
+        "error": None,
+    }
+
+
 def finalize(session: Session, record: Record, path: Path, *, account: AccountCheck) -> Record:
     """Recoge resultado y metadatos de un job en estado final, valida cada circuito, analiza el
     lote y decide la evidencia del job.
@@ -690,6 +800,7 @@ def finalize(session: Session, record: Record, path: Path, *, account: AccountCh
     )
     if result.state in FINAL_JOB_STATES:
         record["timestamps"]["finished"] = now
+        record["quota_after"] = _read_quota_after(session.provider, record, now)
     if result.state == "done" and result.counts:
         measured = result.counts[: len(circuits)]
         validations = experiment.validate(measured)

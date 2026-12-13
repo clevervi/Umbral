@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from umbral.hardware.report import selection_line, selection_section
+
 __all__ = ["render_prediction_report", "render_prediction_summary"]
 
 _WARNING = (
@@ -61,6 +63,7 @@ def render_prediction_summary(record: Mapping[str, Any]) -> str:
         "",
         f"- {_WARNING}",
         f"- Backend: `{backend['name']}` · calibración {calibration['last_update'] or '—'}",
+        *([line] if (line := selection_line(record)) else []),
         f"- Etapa: {_stage(record)}",
         f"- Shots por circuito: {record['execution']['shots']} · no se envió ningún job",
         f"- run_id: `{record['run_id']}`",
@@ -195,6 +198,7 @@ def render_prediction_report(record: Mapping[str, Any]) -> str:
         f"- Software: umbral {software['umbral']}, adaptador {software['adapter']}, Python "
         f"{software['python']}, SDK {dict(software['sdk'])}, commit {software['commit'] or '—'}",
         "",
+        *selection_section(record),
         "## Resumen por circuito",
         "",
         "| # | Circuito | Qubits | Profundidad | Layout físico | Veredicto predicho |",
