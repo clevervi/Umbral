@@ -1,7 +1,7 @@
 """Property tests de Grover sobre n ≤ 10 y elementos marcados aleatorios (#40).
 
 Verifica el criterio de aceptación de #40:
-``|P_sim − P_teo| < 1e-9`` en ``statevector`` ``complex128`` para ``n ≤ 10``, uno o varios
+``|P_sim - P_teo| < 1e-9`` en ``statevector`` ``complex128`` para ``n ≤ 10``, uno o varios
 elementos marcados aleatorios y distintos números de iteraciones ``k``.
 """
 

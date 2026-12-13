@@ -113,7 +113,7 @@ def test_load_cases_reads_repository_toml_and_rejects_bad_toml() -> None:
     assert len(cases) >= 7
     assert cases[0].instance.num_qubits == 2
     assert cases[0].instance.marked == (3,)
-    with pytest.raises(ValueError, match="id = 'grover.v1'"):
+    with pytest.raises(ValueError, match=r"id = 'grover\.v1'"):
         load_cases('[experiment]\nid = "otra.v1"\n')
     with pytest.raises(ValueError, match="claves desconocidas"):
         load_cases(

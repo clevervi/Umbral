@@ -10,7 +10,7 @@ Oráculo de fase sintético (UMBRAL-0008: nunca busca claves reales): para cada 
 ``m`` se invierten los bits que valen 0 con ``X``, se aplica una fase controlada ``MCZ`` sobre
 los ``n`` qubits (``Z`` si ``n = 1``) y se deshacen las ``X``. Como los estados marcados son
 distintos de la base computacional, los reflectores de fase conmutan y su producto es exactamente
-``I - 2 ∑_{m ∈ S} |m⟩⟨m|``. El difusor es ``H⊗ⁿ X⊗ⁿ MCZ X⊗ⁿ H⊗ⁿ`` (salvo fase global −1).
+``I - 2 ∑_{m ∈ S} |m⟩⟨m|``. El difusor es ``H⊗ⁿ X⊗ⁿ MCZ X⊗ⁿ H⊗ⁿ`` (salvo fase global -1).
 
 Convención big-endian: el qubit 0 es el bit más significativo del índice ``m ∈ [0, 2ⁿ)``.
 """
@@ -53,7 +53,7 @@ MAX_QUBITS: Final = 20
 MAX_ITERATIONS: Final = 512
 """Cota de seguridad para evitar circuitos de profundidad desproporcionada."""
 PROBABILITY_TOLERANCE: Final = 1e-9
-"""Criterio de aceptación de #40: |P_sim − P_teo| < 1e-9 en statevector complex128."""
+"""Criterio de aceptación de #40: |P_sim - P_teo| < 1e-9 en statevector complex128."""
 
 
 def _int(name: str, value: object) -> int:
@@ -75,7 +75,7 @@ def grover_angle(num_qubits: int, num_marked: int) -> float:
 
 
 def optimal_iterations(num_qubits: int, num_marked: int = 1) -> int:
-    """Iteraciones óptimas ``max(0, round(π / (4θ) − 1/2))`` (Boyer et al., 1998)."""
+    """Iteraciones óptimas ``max(0, round(π / (4θ) - 1/2))`` (Boyer et al., 1998)."""
     theta = grover_angle(num_qubits, num_marked)
     return max(0, round(math.pi / (4.0 * theta) - 0.5))
 

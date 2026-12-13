@@ -2,7 +2,7 @@
 
 Ejecuta los casos de ``experiments/grover.toml`` en cada motor de ``case.engines`` disponible:
 en CI corre ``reference``; en ``conformance.yml`` entran también ``aer`` y ``qsim``. Comprueba
-``|P_sim − P_teo| < 1e-9`` en ``complex128`` y la región binomial al 99 % con ``shots``.
+``|P_sim - P_teo| < 1e-9`` en ``complex128`` y la región binomial al 99 % con ``shots``.
 """
 
 from __future__ import annotations
