@@ -47,7 +47,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 
 from umbral.core.contracts import PROBABILITY_TOLERANCE
-from umbral.core.hardware import EVIDENCE_CHECKS
+from umbral.core.hardware import ALLOWED_DD_SEQUENCES, EVIDENCE_CHECKS
 
 __all__ = [
     "HARDWARE_RUN_SCHEMA_VERSION",
@@ -180,6 +180,7 @@ def _invariants_v2(data: Mapping[str, Any]) -> list[str]:
     if data["analysis"] is not None and not all(with_result):
         errors.append("analysis exige el resultado de todos los circuitos")
     errors += _cost_invariants(data)
+    errors += _options_invariants(data)
     errors += _quota_after_invariants(data)
     errors += _readout_invariants(data, any(with_result))
     errors += _selection_invariants(data)
@@ -247,6 +248,26 @@ def _calibration_invariants(
             errors.append("readout_mitigation/assignment exige las cuentas de calibración")
         elif [int(a["qubit"]) for a in assignment] != qubits:
             errors.append("readout_mitigation/assignment: una matriz por qubit, en su orden")
+    return errors
+
+
+def _options_invariants(data: Mapping[str, Any]) -> list[str]:
+    options = cast("Mapping[str, Any]", data["execution"]["options"])
+    errors: list[str] = []
+    rep_delay = options.get("rep_delay")
+    if rep_delay is not None and (
+        isinstance(rep_delay, bool)
+        or not isinstance(rep_delay, int | float)
+        or not math.isfinite(float(rep_delay))
+        or float(rep_delay) < 0.0
+    ):
+        errors.append("execution/options/rep_delay debe ser finito y >= 0")
+    dd_sequence = options.get("dd_sequence")
+    if dd_sequence is not None:
+        if options.get("dynamical_decoupling") is not True:
+            errors.append("execution/options/dd_sequence exige dynamical_decoupling=True")
+        if dd_sequence not in ALLOWED_DD_SEQUENCES:
+            errors.append(f"execution/options/dd_sequence no admitida: {dd_sequence!r}")
     return errors
 
 

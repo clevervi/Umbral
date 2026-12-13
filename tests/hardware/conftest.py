@@ -297,6 +297,8 @@ class FakeBackend:
         processor: Any = None,
         props: str = "ok",
         properties_data: dict[str, Any] | None = None,
+        rep_delay_range: tuple[float, float] | None = (0.0, 0.0005),
+        dynamic_reprate_enabled: bool = True,
     ) -> None:
         self.name = name
         self.props = props
@@ -309,11 +311,18 @@ class FakeBackend:
         self._pending = pending
         self._broken = broken_config
         self._processor = {"family": "Eagle", "revision": "3"} if processor is None else processor
+        self._rep_delay_range = rep_delay_range
+        self._dynamic_reprate = dynamic_reprate_enabled
 
     def configuration(self) -> Any:
         if self._broken:
             raise RuntimeError("sin configuración")
-        return SimpleNamespace(simulator=self._simulator, processor_type=self._processor)
+        return SimpleNamespace(
+            simulator=self._simulator,
+            processor_type=self._processor,
+            rep_delay_range=self._rep_delay_range,
+            dynamic_reprate_enabled=self._dynamic_reprate,
+        )
 
     def status(self) -> Any:
         if self._pending is None:
@@ -468,7 +477,8 @@ class FakeSampler:
             max_execution_time=None,
             environment=SimpleNamespace(job_tags=None),
             twirling=SimpleNamespace(enable_gates=None, enable_measure=None),
-            dynamical_decoupling=SimpleNamespace(enable=None),
+            dynamical_decoupling=SimpleNamespace(enable=None, sequence_type=None),
+            execution=SimpleNamespace(rep_delay=None),
         )
         self.runs: list[dict[str, Any]] = []
 

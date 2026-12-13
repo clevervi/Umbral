@@ -30,6 +30,7 @@ from typing import Final, Literal, Protocol, runtime_checkable
 from umbral.core.contracts import Circuit, JSONValue
 
 __all__ = [
+    "ALLOWED_DD_SEQUENCES",
     "EVIDENCE_CHECKS",
     "FINAL_JOB_STATES",
     "AccountCheck",
@@ -42,6 +43,7 @@ __all__ = [
     "HardwareError",
     "HardwareEvidenceClass",
     "JobHandle",
+    "JobOptions",
     "JobSnapshot",
     "JobState",
     "NotConfiguredError",
@@ -66,6 +68,9 @@ type RunStatus = Literal["prepared", "submitted", "queued", "running", "done", "
 """Estado de un registro ``hardware_run``: ``prepared`` y ``submitted`` son locales."""
 
 type HardwareEvidenceClass = Literal["hardware_measured", "unverified"]
+
+ALLOWED_DD_SEQUENCES: Final[tuple[str, ...]] = ("XX", "XpXm", "XY4")
+"""Secuencias de desacoplamiento dinámico admitidas por el Sampler (#100)."""
 
 FINAL_JOB_STATES: Final[frozenset[JobState]] = frozenset({"done", "error", "cancelled"})
 
@@ -188,6 +193,7 @@ class BackendDescriptor:
     processor_type: str | None = None
     pending_jobs: int | None = None
     simulator: bool = False
+    rep_delay_range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -196,6 +202,12 @@ class BackendDescriptor:
             raise ValueError(f"{self.name} es un simulador, no un procesador físico")
         if self.num_qubits < 1:
             raise ValueError("BackendDescriptor.num_qubits debe ser >= 1")
+        if self.rep_delay_range is not None:
+            low, high = self.rep_delay_range
+            if not math.isfinite(low) or not math.isfinite(high) or low < 0.0 or high < low:
+                raise ValueError(
+                    "BackendDescriptor.rep_delay_range debe ser (min, max) con 0 <= min <= max"
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -221,6 +233,49 @@ class ExecutionLimits:
             raise ValueError("ExecutionLimits.max_circuits debe ser >= 1")
         if self.max_executions is not None and self.max_executions < 1:
             raise ValueError("ExecutionLimits.max_executions debe ser >= 1")
+
+
+@dataclass(frozen=True, slots=True)
+class JobOptions:
+    """Opciones de ejecución por job para el Sampler (#100).
+
+    Por defecto desactiva el desacoplamiento dinámico y el twirling y deja ``rep_delay`` al valor
+    del proveedor (comportamiento anterior a #100). No incluye ZNE, PEA ni PEC (son del Estimator).
+    """
+
+    dynamical_decoupling: bool = False
+    dd_sequence: str | None = None
+    twirling_gates: bool = False
+    twirling_measure: bool = False
+    rep_delay: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.dd_sequence is not None:
+            if not self.dynamical_decoupling:
+                raise ValueError("dd_sequence exige dynamical_decoupling=True")
+            if self.dd_sequence not in ALLOWED_DD_SEQUENCES:
+                raise ValueError(
+                    f"dd_sequence {self.dd_sequence!r} no admitida; valores: {ALLOWED_DD_SEQUENCES}"
+                )
+        if self.rep_delay is not None and (
+            isinstance(self.rep_delay, bool)
+            or not math.isfinite(self.rep_delay)
+            or self.rep_delay < 0.0
+        ):
+            raise ValueError("rep_delay debe ser finito y >= 0 (en segundos)")
+
+    def to_dict(self) -> dict[str, JSONValue]:
+        """Representación JSON para ``execution.options`` del registro."""
+        data: dict[str, JSONValue] = {
+            "dynamical_decoupling": self.dynamical_decoupling,
+            "twirling": self.twirling_gates or self.twirling_measure,
+            "twirling_enable_gates": self.twirling_gates,
+            "twirling_enable_measure": self.twirling_measure,
+            "rep_delay": self.rep_delay,
+        }
+        if self.dd_sequence is not None:
+            data["dd_sequence"] = self.dd_sequence
+        return data
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,7 +469,11 @@ class QPUProvider(Protocol):
     ) -> CompiledCircuit: ...
 
     def submit(
-        self, compiled: Sequence[CompiledCircuit], limits: ExecutionLimits, tags: Sequence[str]
+        self,
+        compiled: Sequence[CompiledCircuit],
+        limits: ExecutionLimits,
+        tags: Sequence[str],
+        options: JobOptions | None = None,
     ) -> JobHandle: ...
 
     def poll(self, job_id: str) -> JobSnapshot: ...

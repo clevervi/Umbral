@@ -104,10 +104,15 @@ def test_sampler_accepts_the_options_submit_sets() -> None:
     options.max_execution_time = 30
     options.environment.job_tags = ["umbral-exp-bell"]
     options.twirling.enable_gates = False
-    options.twirling.enable_measure = False
-    options.dynamical_decoupling.enable = False
+    options.twirling.enable_measure = True
+    options.dynamical_decoupling.enable = True
+    options.dynamical_decoupling.sequence_type = "XpXm"
+    options.execution.rep_delay = 0.00025
     assert options.default_shots == 256
     assert options.max_execution_time == 30
+    assert options.twirling.enable_measure is True
+    assert options.dynamical_decoupling.sequence_type == "XpXm"
+    assert options.execution.rep_delay == 0.00025
 
 
 def test_ecdlp_toy_transpiles_through_openqasm2_with_three_controls() -> None:

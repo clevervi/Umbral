@@ -46,6 +46,7 @@ from umbral.core.hardware import (
     ExecutionLimits,
     HardwareError,
     JobHandle,
+    JobOptions,
     JobSnapshot,
     JobState,
     NotConfiguredError,
@@ -239,6 +240,33 @@ def _pending_jobs(backend: Any) -> int | None:
         return int(backend.status().pending_jobs)
     except Exception:  # dato informativo
         return None
+
+
+def _rep_delay_range(backend: Any) -> tuple[float, float] | None:
+    """Rango ``(min_s, max_s)`` de ``rep_delay`` publicado por el backend, o ``None``."""
+    try:
+        config: Any = backend.configuration()
+    except Exception:
+        return None
+    if getattr(config, "dynamic_reprate_enabled", True) is False:
+        return None
+    raw: Any = getattr(config, "rep_delay_range", None)
+    if not isinstance(raw, list | tuple):
+        return None
+    items = cast("Sequence[Any]", raw)
+    if len(items) != 2:
+        return None
+    low, high = _as_float(items[0]), _as_float(items[1])
+    if (
+        low is None
+        or high is None
+        or not math.isfinite(low)
+        or not math.isfinite(high)
+        or low < 0.0
+        or high < low
+    ):
+        return None
+    return (low, high)
 
 
 def _big_endian(counts: Mapping[str, int]) -> dict[str, int]:
@@ -512,6 +540,7 @@ class IBMQuantumProvider:
                 else str(backend.backend_version),
                 processor_type=_processor_type(backend),
                 pending_jobs=_pending_jobs(backend),
+                rep_delay_range=_rep_delay_range(backend),
             )
             self._backends[descriptor.name] = backend
             found.append(descriptor)
@@ -559,18 +588,39 @@ class IBMQuantumProvider:
             payload=transpiled.payload,
         )
 
-    def execution_options(self) -> dict[str, JSONValue]:
+    def execution_options(self, job_options: JobOptions | None = None) -> dict[str, JSONValue]:
         """Opciones que ``submit`` fija en el Sampler, para el registro."""
+        resolved = JobOptions() if job_options is None else job_options
         return {
             "primitive": "Sampler",
             "mode": "job",
             "optimization_level": OPTIMIZATION_LEVEL,
-            "twirling": False,
-            "dynamical_decoupling": False,
+            **resolved.to_dict(),
         }
 
+    def _check_rep_delay(self, backend_name: str, native: Any, rep_delay: float | None) -> None:
+        if rep_delay is None:
+            return
+        allowed = _rep_delay_range(native)
+        if allowed is None:
+            raise BackendSelectionError(
+                self.name,
+                f"{backend_name} no informa rep_delay_range: no se admite rep_delay={rep_delay} s",
+            )
+        low, high = allowed
+        if not low <= rep_delay <= high:
+            raise BackendSelectionError(
+                self.name,
+                f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s "
+                f"en {backend_name}",
+            )
+
     def submit(
-        self, compiled: Sequence[CompiledCircuit], limits: ExecutionLimits, tags: Sequence[str]
+        self,
+        compiled: Sequence[CompiledCircuit],
+        limits: ExecutionLimits,
+        tags: Sequence[str],
+        options: JobOptions | None = None,
     ) -> JobHandle:
         """Un solo job con un PUB por circuito, en el orden dado. Los límites son del job, y el
         tiempo estimado (:mod:`umbral.hardware.cost`) debe caber en el tope y en la cuota."""
@@ -602,17 +652,23 @@ class IBMQuantumProvider:
         native = self._backends.get(backend_name)
         if native is None:
             raise BackendSelectionError(self.name, f"{backend_name} no está seleccionado")
+        job_options = JobOptions() if options is None else options
+        self._check_rep_delay(backend_name, native, job_options.rep_delay)
         # Última barrera antes de crear el Sampler: coste estimado del job completo (#98).
         check_estimate(account, limits, estimate_job(len(batch), limits.shots))
         try:
             sampler: Any = self._sdk.sampler(native)
-            options: Any = sampler.options
-            options.default_shots = limits.shots
-            options.max_execution_time = limits.max_execution_time_s
-            options.environment.job_tags = list(tags)
-            options.twirling.enable_gates = False
-            options.twirling.enable_measure = False
-            options.dynamical_decoupling.enable = False
+            sampler_options: Any = sampler.options
+            sampler_options.default_shots = limits.shots
+            sampler_options.max_execution_time = limits.max_execution_time_s
+            sampler_options.environment.job_tags = list(tags)
+            sampler_options.twirling.enable_gates = job_options.twirling_gates
+            sampler_options.twirling.enable_measure = job_options.twirling_measure
+            sampler_options.dynamical_decoupling.enable = job_options.dynamical_decoupling
+            if job_options.dd_sequence is not None:
+                sampler_options.dynamical_decoupling.sequence_type = job_options.dd_sequence
+            if job_options.rep_delay is not None:
+                sampler_options.execution.rep_delay = job_options.rep_delay
             job: Any = sampler.run([c.payload for c in batch], shots=limits.shots)
             job_id = str(job.job_id())
         except Exception as exc:

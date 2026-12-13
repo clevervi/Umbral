@@ -225,7 +225,7 @@ def new_record(
             "max_circuits": limits.max_circuits,
             "max_executions": limits.max_executions,
             "initial_layout": None,
-            "options": dict(session.execution_options),
+            "options": {**session.execution_options, **experiment.job_options.to_dict()},
         },
         "circuits": [_circuit_entry(circuit) for circuit in circuits],
         "job": None,
@@ -573,6 +573,51 @@ def select_backend(
 # --- Transiciones -----------------------------------------------------------------------------
 
 
+def _check_backend_rep_delay(
+    provider_name: str, backend: BackendDescriptor, rep_delay: float
+) -> None:
+    if backend.rep_delay_range is None:
+        raise BackendSelectionError(
+            provider_name,
+            f"{backend.name} no informa rep_delay_range: no se admite rep_delay={rep_delay} s",
+        )
+    low, high = backend.rep_delay_range
+    if not low <= rep_delay <= high:
+        raise BackendSelectionError(
+            provider_name,
+            f"rep_delay={rep_delay} s fuera de rep_delay_range [{low}, {high}] s en {backend.name}",
+        )
+
+
+def _filter_rep_delay(
+    provider: QPUProvider,
+    backends: Sequence[BackendDescriptor],
+    backend_name: str | None,
+    widest: int,
+    rep_delay: float | None,
+) -> tuple[BackendDescriptor, ...]:
+    """Valida ``rep_delay`` contra ``rep_delay_range`` antes de transpilar o crear el Sampler."""
+    if rep_delay is None or not backends:
+        return tuple(backends)
+    if backend_name is not None:
+        target = select_backend(provider, backends, backend_name, widest)
+        _check_backend_rep_delay(provider.name, target, rep_delay)
+        return (target,)
+    compatible = tuple(
+        backend
+        for backend in backends
+        if backend.rep_delay_range is not None
+        and backend.rep_delay_range[0] <= rep_delay <= backend.rep_delay_range[1]
+    )
+    if compatible:
+        return compatible
+    if len(backends) == 1:
+        _check_backend_rep_delay(provider.name, backends[0], rep_delay)
+    raise BackendSelectionError(
+        provider.name, f"ningún backend físico operativo admite rep_delay={rep_delay} s"
+    )
+
+
 def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     session: Session,
     experiment: HardwareExperiment,
@@ -597,6 +642,9 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     circuits = experiment.circuits()
     widest = max(circuit.num_qubits for circuit in circuits)
     backends = provider.list_backends(min_qubits=widest)
+    candidates = _filter_rep_delay(
+        provider, backends, backend_name, widest, experiment.job_options.rep_delay
+    )
     opt_level = session.execution_options.get("optimization_level", OPTIMIZATION_LEVEL)
     level = (
         int(opt_level)
@@ -605,7 +653,7 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     )
     selection = select_backend_and_layout(
         provider,
-        backends,
+        candidates,
         circuits,
         backend_name=backend_name,
         optimization_level=level,
@@ -628,7 +676,9 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     check_estimate(account, limits, estimate)
 
     tags = job_tags(record, experiment)
-    handle = provider.submit((*compiled, *calibration), limits, tags)
+    handle = provider.submit(
+        (*compiled, *calibration), limits, tags, options=experiment.job_options
+    )
     if on_submitted is not None:
         on_submitted(handle)
     record["status"] = "submitted"
