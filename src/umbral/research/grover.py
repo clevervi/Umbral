@@ -366,7 +366,8 @@ class GroverExperiment:
         test = success_test(instance, counts)
         detail = (
             f"n={instance.num_qubits}, M={instance.num_marked}, k={instance.iterations}: "
-            f"éxito {test.successes}/{test.shots} = {test.rate:.4f}, teórico {test.theoretical:.4f}, "
+            f"éxito {test.successes}/{test.shots} = {test.rate:.4f}, "
+            f"teórico {test.theoretical:.4f}, "
             f"región al {test.confidence * 100:g} % [{test.region[0]}, {test.region[1]}]"
         )
         err = abs(test.rate - test.theoretical)
