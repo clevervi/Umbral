@@ -51,7 +51,7 @@ def _session(env: dict[str, str], sdk: Any) -> Session:
         ({"usage_remaining_seconds": 10.0, "usage_consumed_seconds": float("inf")}, "consumed"),
     ],
 )
-def test_quota_snapshot_rejects_invalid_values(kwargs: dict[str, float], match: str) -> None:
+def test_quota_snapshot_rejects_invalid_values(kwargs: dict[str, Any], match: str) -> None:
     with pytest.raises(ValueError, match=match):
         QuotaSnapshot(**kwargs)
 
