@@ -7,8 +7,8 @@ R01 (``scripts/probe_runner.py``, #11) usando solo biblioteca estándar:
   entorno arbitrarias ni secretos; fuera de GitHub Actions todos los campos ``ci`` quedan ``None``.
 - **Sin imports de motores**: las versiones de paquetes (:data:`TRACKED_PACKAGES`) se obtienen con
   :func:`importlib.metadata.version`.
-- **Compatible con ``result.v1``**: incluye ``format = "environment.v1"`` y el campo de nivel
-  superior ``memory_available_bytes`` que consume :func:`umbral.engines.base.available_memory_bytes`.
+- **Compatible con ``result.v1``**: incluye ``format = "environment.v1"`` y el campo
+  ``memory_available_bytes`` que consume :func:`umbral.engines.base.available_memory_bytes`.
 """
 
 from __future__ import annotations
