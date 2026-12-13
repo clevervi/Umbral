@@ -73,6 +73,7 @@ __all__ = [
     "CHANNEL",
     "NOT_CAPTURED",
     "NOT_CONFIGURED_MESSAGE",
+    "OPTIMIZATION_LEVEL",
     "PROVIDER_NAME",
     "IBMQuantumProvider",
     "IBMSdk",
@@ -84,7 +85,7 @@ __all__ = [
 PROVIDER_NAME: Final = "ibm_quantum"
 ADAPTER_VERSION: Final = "ibm.v2"
 CHANNEL: Final = "ibm_quantum_platform"
-OPTIMIZATION_LEVEL: Final = 1
+OPTIMIZATION_LEVEL: Final = 3
 
 NOT_CONFIGURED_MESSAGE: Final = (
     "not_configured: el adaptador IBM está implementado, pero la ejecución física está "
@@ -693,7 +694,10 @@ class IBMQuantumProvider:
                 self.name, f"{backend.name} no salió de list_backends() en esta sesión"
             )
         try:
-            props: Any = native.properties(refresh=True)
+            try:
+                props: Any = native.properties(refresh=True)
+            except TypeError:
+                props = native.properties()
             data: Any = None if props is None else props.to_dict()
         except Exception as exc:
             raise self._wrap(ProviderError, "no se pudo leer la calibración", exc) from None

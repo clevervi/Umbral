@@ -75,6 +75,7 @@ from umbral.hardware.experiments import (
     reference_probabilities,
     submission_limits,
 )
+from umbral.hardware.ibm import OPTIMIZATION_LEVEL
 from umbral.hardware.readout import (
     CALIBRATION_METHOD,
     IMPLEMENTATION,
@@ -87,6 +88,7 @@ from umbral.hardware.readout import (
     mitigate,
     mitigated_metrics,
 )
+from umbral.hardware.selection import select_backend_and_layout
 
 __all__ = [
     "DEFAULT_POLL_INTERVAL_S",
@@ -348,14 +350,31 @@ def _apply_compiled(
 
 
 def compile_batch(
-    provider: QPUProvider, circuits: Sequence[Circuit], backend: BackendDescriptor
+    provider: QPUProvider,
+    circuits: Sequence[Circuit],
+    backend: BackendDescriptor,
+    initial_layout: Sequence[int] | None = None,
+    *,
+    precompiled: Mapping[int, CompiledCircuit] | None = None,
 ) -> tuple[tuple[CompiledCircuit, ...], tuple[int, ...]]:
     """Compila el lote con un layout inicial compartido. Devuelve los circuitos compilados en
     el orden del lote y el layout inicial del más ancho (vacío si el proveedor no lo informa y
     el lote tiene un solo circuito)."""
+    cached = precompiled or {}
+    if initial_layout is not None:
+        shared = tuple(initial_layout)
+        compiled = {
+            i: cached[i]
+            if i in cached
+            else provider.compile(circuits[i], backend, shared[: circuits[i].num_qubits])
+            for i in range(len(circuits))
+        }
+        return tuple(compiled[i] for i in range(len(circuits))), shared
     order = sorted(range(len(circuits)), key=lambda i: -circuits[i].num_qubits)
     first = order[0]
-    compiled = {first: provider.compile(circuits[first], backend)}
+    compiled = {
+        first: cached[first] if first in cached else provider.compile(circuits[first], backend)
+    }
     shared = compiled[first].initial_layout
     if len(circuits) > 1 and not shared:
         raise ProviderError(
@@ -363,7 +382,11 @@ def compile_batch(
         )
     for index in order[1:]:
         width = circuits[index].num_qubits
-        compiled[index] = provider.compile(circuits[index], backend, shared[:width])
+        compiled[index] = (
+            cached[index]
+            if index in cached
+            else provider.compile(circuits[index], backend, shared[:width])
+        )
     return tuple(compiled[i] for i in range(len(circuits))), shared
 
 
@@ -574,10 +597,30 @@ def submit(  # noqa: PLR0913 - todos salvo session y experiment son keyword-only
     circuits = experiment.circuits()
     widest = max(circuit.num_qubits for circuit in circuits)
     backends = provider.list_backends(min_qubits=widest)
-    backend = select_backend(provider, backends, backend_name, widest)
-    compiled, initial_layout = compile_batch(provider, circuits, backend)
+    opt_level = session.execution_options.get("optimization_level", OPTIMIZATION_LEVEL)
+    level = (
+        int(opt_level)
+        if isinstance(opt_level, int) and not isinstance(opt_level, bool)
+        else OPTIMIZATION_LEVEL
+    )
+    selection = select_backend_and_layout(
+        provider,
+        backends,
+        circuits,
+        backend_name=backend_name,
+        optimization_level=level,
+    )
+    backend = selection.backend
+    compiled, initial_layout = compile_batch(
+        provider,
+        circuits,
+        backend,
+        selection.initial_layout or None,
+        precompiled={selection.reference_index: selection.reference_compiled},
+    )
     _apply_backend(record, backend)
     _apply_compiled(record, compiled, initial_layout)
+    record["layout_selection"] = selection.to_dict()
     calibration = _compile_calibration(provider, record, backend)
     estimate = estimate_job(_pub_count(record), limits.shots)
     record["cost_estimate"] = estimate.to_dict()

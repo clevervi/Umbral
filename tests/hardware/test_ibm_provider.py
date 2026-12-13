@@ -634,6 +634,7 @@ def test_execution_options_document_what_submit_sets(
 ) -> None:
     options = _provider(ibm_env, fake_sdk).execution_options()
     assert options["mode"] == "job"
+    assert options["optimization_level"] == 3
     assert options["twirling"] is False
     assert options["dynamical_decoupling"] is False
 

@@ -39,14 +39,15 @@ from umbral.hardware.experiments import (
     REFERENCE_ENGINE_VERSION,
     HardwareExperiment,
 )
+from umbral.hardware.ibm import OPTIMIZATION_LEVEL
 from umbral.hardware.lifecycle import (
     Session,
     account_entry,
     backend_entry,
     compile_batch,
-    select_backend,
 )
 from umbral.hardware.limits import PREDICT_MAX_QUBITS, check_shots
+from umbral.hardware.selection import select_backend_and_layout, subset_calibration
 
 __all__ = [
     "SIMULATOR",
@@ -110,12 +111,31 @@ def predict(
     account_checked = session.clock()
     widest = max(circuit.num_qubits for circuit in circuits)
     backends = provider.list_backends(min_qubits=widest)
-    backend = select_backend(provider, backends, backend_name, widest)
-    compiled, initial_layout = compile_batch(provider, circuits, backend)
+    opt_level = session.execution_options.get("optimization_level", OPTIMIZATION_LEVEL)
+    level = (
+        int(opt_level)
+        if isinstance(opt_level, int) and not isinstance(opt_level, bool)
+        else OPTIMIZATION_LEVEL
+    )
+    selection = select_backend_and_layout(
+        provider,
+        backends,
+        circuits,
+        backend_name=backend_name,
+        optimization_level=level,
+    )
+    backend = selection.backend
+    compiled, initial_layout = compile_batch(
+        provider,
+        circuits,
+        backend,
+        selection.initial_layout or None,
+        precompiled={selection.reference_index: selection.reference_compiled},
+    )
 
     actives = [noise.active_qubits(item.transpiled_qasm3) for item in compiled]
     qubits = sorted({q for active in actives for q in active})
-    calibration = dict(provider.noise_calibration(backend, qubits))
+    calibration = subset_calibration(selection.calibration, qubits)
     calibrated = session.clock()
 
     entries: list[dict[str, Any]] = []
@@ -191,6 +211,7 @@ def predict(
             "notes": notes,
         },
         "calibration": calibration,
+        "layout_selection": selection.to_dict(),
         "circuits": entries,
         "evidence": {"class": "simulated"},
     }

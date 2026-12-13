@@ -124,7 +124,7 @@ def test_check_request_accepts_valid_requests() -> None:
     assert _request("--action", "check-account", *BASE)[0] == 0
     code, out = _request("--action", "submit", *BASE, "--confirm", CONFIRMATION, "--backend", "")
     assert code == 0
-    assert "el físico operativo con menor cola" in out
+    assert "el físico operativo con mejor calibración" in out
     assert _request("--action", "recover", *BASE, "--job-id", "d1abc-23_x")[0] == 0
     backend = ("--backend", "ibm_fez")
     assert _request("--action", "submit", *BASE, "--confirm", CONFIRMATION, *backend)[0] == 0
