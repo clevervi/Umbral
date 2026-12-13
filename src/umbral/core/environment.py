@@ -122,7 +122,7 @@ def parse_cpuinfo(text: str) -> dict[str, JSONValue]:
     if model is None and implementer is not None:
         name = _ARM_PARTS.get(part or "") if implementer == "0x41" else None
         model = name or f"implementer {implementer} part {part}"
-    avx512: list[JSONValue] = sorted(f for f in flags if f.startswith("avx512"))
+    avx512: list[JSONValue] = [f for f in sorted(flags) if f.startswith("avx512")]
     return {
         "logical_cpus": processors or None,
         "model": model,

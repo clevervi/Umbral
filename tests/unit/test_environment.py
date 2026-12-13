@@ -141,9 +141,7 @@ def test_capture_git_inside_repo_and_packages() -> None:
     assert tuple(pkgs) == TRACKED_PACKAGES
     assert pkgs["umbral"] is not None
     assert pkgs["jsonschema"] is not None
-    assert capture_packages(("umbral-nonexistent-pkg-xyz",)) == {
-        "umbral-nonexistent-pkg-xyz": None
-    }
+    assert capture_packages(("umbral-nonexistent-pkg-xyz",)) == {"umbral-nonexistent-pkg-xyz": None}
 
 
 def test_proc_parsers_handle_x86_arm_meminfo_and_os_release() -> None:
