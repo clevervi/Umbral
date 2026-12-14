@@ -1,7 +1,7 @@
-"""Punto de entrada de la CLI ``umbral`` (#28, #44, UMBRAL-0012).
+"""Punto de entrada de la CLI ``umbral`` (#28, #44, #59, UMBRAL-0012).
 
-Subcomandos: ``list``, ``validate``, ``run``, ``bench`` (Core, simulación y benchmarks) y ``qpu``
-(ejecución manual en QPU física, UMBRAL-0012).
+Subcomandos: ``list``, ``validate``, ``run``, ``bench``, ``report`` (Core, simulación, benchmarks
+e informes) y ``qpu`` (ejecución manual en QPU física, UMBRAL-0012).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from umbral import __version__
 from umbral import cli as core_cli
 from umbral.hardware import cli as qpu_cli
 
-_CORE_COMMANDS = frozenset({"list", "validate", "run", "bench"})
+_CORE_COMMANDS = frozenset({"list", "validate", "run", "bench", "report"})
 
 
 def build_parser() -> argparse.ArgumentParser:
