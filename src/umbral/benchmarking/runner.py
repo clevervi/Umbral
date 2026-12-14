@@ -193,7 +193,7 @@ def _run_worker(
         "shots": options.shots,
         "seed": seed,
     }
-    proc = subprocess.run(  # noqa: S603 - worker interno con argumentos constantes
+    proc = subprocess.run(
         [sys.executable, "-m", "umbral.benchmarking._worker"],
         input=json.dumps(payload, ensure_ascii=False),
         capture_output=True,

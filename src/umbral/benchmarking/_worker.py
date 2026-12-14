@@ -18,6 +18,7 @@ from typing import Any, cast
 from umbral.core.contracts import EngineOptions, EngineOutput, JSONValue, Method, Precision
 from umbral.core.registry import default_registry as default_experiment_registry
 from umbral.engines.base import default_registry as default_engine_registry
+from umbral.engines.ir import Circuit
 
 
 def current_peak_rss_bytes() -> int:
@@ -87,6 +88,8 @@ def _run_payload(payload: dict[str, Any]) -> dict[str, JSONValue]:
 
     experiment = default_experiment_registry().get(exp_id)
     circuit = experiment.build(params)
+    if not isinstance(circuit, Circuit):
+        raise TypeError(f"se requiere un Circuit de la IR, recibido {type(circuit).__name__}")
     engine = default_engine_registry().create(engine_name)
 
     user_before, sys_before = _cpu_times()
