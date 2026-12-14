@@ -1,4 +1,4 @@
-"""Generador de informes Markdown, CSV, JSON, gráficos SVG y dashboard estático (#59–#61).
+"""Generador de informes Markdown, CSV, JSON, gráficos SVG y dashboard estático (#59-#61).
 
 Depende únicamente de :mod:`umbral.core` y la biblioteca estándar (``ARCHITECTURE.md`` §2).
 """
