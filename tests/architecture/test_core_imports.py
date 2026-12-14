@@ -1,6 +1,6 @@
 """Test de arquitectura (#23): ``umbral.core`` no importa motores ni dependencias no permitidas.
 
-UMBRAL-0004 y ARCHITECTURE §2: el Core solo depende de la stdlib, ``jsonschema`` y ``psutil``.
+UMBRAL-0004 y ARCHITECTURE §2: el Core solo depende de la stdlib y ``jsonschema``.
 UMBRAL-0012: ni los motores ni los experimentos importan ``umbral.hardware``, y el SDK de cada
 proveedor de QPU solo aparece en su adaptador.
 Se comprueba de dos formas: estáticamente (AST de cada módulo, incluidos imports perezosos dentro
@@ -20,7 +20,7 @@ import pytest
 
 CORE = Path(__file__).resolve().parents[2] / "src" / "umbral" / "core"
 
-ALLOWED_THIRD_PARTY = frozenset({"jsonschema", "psutil"})
+ALLOWED_THIRD_PARTY = frozenset({"jsonschema"})
 ENGINE_PACKAGES = frozenset(
     {
         "cirq",

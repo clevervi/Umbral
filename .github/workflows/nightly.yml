@@ -83,7 +83,7 @@ jobs:
           UMBRAL_REPETITIONS: ${{ inputs.repetitions || '3' }}
         run: |
           mkdir -p out/results out/report
-          for exp in grover.v1 shor_order.v1; do
+          for exp in grover.v1 shor_order.v1 tensor_networks.v1; do
             uv run --locked umbral bench "$exp" \
               --case 0 \
               --engine reference \

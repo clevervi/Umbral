@@ -1,6 +1,6 @@
 # Arquitectura de UMBRAL
 
-Estado: **propuesta aprobable** (planificación). Las secciones marcadas *pendiente de evidencia* dependen de Issues de M0.
+Estado: **vigente (`v0.1.0`)**. Las caracterizaciones empíricas de runners públicos ([#11](https://github.com/clevervi/Umbral/issues/11), [#13](https://github.com/clevervi/Umbral/issues/13), [#17](https://github.com/clevervi/Umbral/issues/17)) permanecen abiertas en M0.
 Objetivo principal: ejecución en QPU físicas, con los simuladores como herramientas auxiliares ([UMBRAL-0012](../decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md)).
 Decisiones de soporte: [UMBRAL-0002](../decisions/UMBRAL-0002-monolito-modular.md) (monolito modular), [UMBRAL-0004](../decisions/UMBRAL-0004-motores-como-adaptadores-opcionales.md) (motores opcionales), [UMBRAL-0005](../decisions/UMBRAL-0005-github-actions-y-permisos.md) (Actions y permisos), [UMBRAL-0006](../decisions/UMBRAL-0006-contrato-de-resultados.md) (contrato de resultados), [UMBRAL-0007](../decisions/UMBRAL-0007-autoevolucion-controlada.md) (autoevolución).
 
@@ -82,7 +82,7 @@ flowchart TB
 
 | Paquete | Responsabilidad | Puede importar |
 |---|---|---|
-| `umbral.core` | Contratos (incluido `QPUProvider` y `hardware_run`), registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema`, `psutil` |
+| `umbral.core` | Contratos (incluido `QPUProvider` y `hardware_run`), registro, configuración, semillas, entorno, validación, ciclo de vida | stdlib, `jsonschema` |
 | `umbral.engines` | IR ([UMBRAL-0011](../decisions/UMBRAL-0011-ir-de-circuitos.md)), OpenQASM, adaptadores, detección de capacidades, selección de backend | `core`, NumPy; cada motor solo dentro de su adaptador y con import perezoso |
 | `umbral.research` | Definición de experimentos, su validación matemática y oráculos clásicos exactos (`research.arithmetic`: aritmética modular, fracciones continuas y F_p) | `core`, `engines.ir` (nunca un motor concreto ni un proveedor de QPU) |
 | `umbral.hardware` | Proveedores de QPU, barrera económica, ciclo de vida de jobs remotos, validación frente a la referencia, informes y CLI `umbral qpu` | `core`, `engines.ir`, `engines.reference`, `research`; cada SDK de proveedor solo dentro de su módulo y con import perezoso |
@@ -91,7 +91,7 @@ flowchart TB
 | `umbral.automation` | Generar diffs allowlisted, cuerpos de PR/Issue | todos menos `reporting` interno |
 | `umbral.reporting` | Informes y gráficos a partir de resultados validados | `core` |
 
-Un test de arquitectura ([`tests/architecture`](../../tests/architecture/test_core_imports.py), [#23](https://github.com/clevervi/Umbral/issues/23)) falla si `umbral.core` importa algo fuera de la stdlib, `jsonschema` y `psutil`, también en imports perezosos, si `umbral.engines` o `umbral.research` importan `umbral.hardware`, o si un SDK de proveedor se importa fuera de su adaptador.
+Un test de arquitectura ([`tests/architecture`](../../tests/architecture/test_core_imports.py), [#23](https://github.com/clevervi/Umbral/issues/23)) falla si `umbral.core` importa algo fuera de la stdlib y `jsonschema`, también en imports perezosos, si `umbral.engines` o `umbral.research` importan `umbral.hardware`, o si un SDK de proveedor se importa fuera de su adaptador.
 
 ## 3. Contratos
 
