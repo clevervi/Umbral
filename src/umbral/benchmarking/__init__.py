@@ -6,6 +6,14 @@ aislamiento por subproceso (:mod:`umbral.benchmarking.runner`), comparación A/B
 (:mod:`umbral.benchmarking.storage`).
 """
 
+from umbral.benchmarking.ab import (
+    AB_REPORT_SCHEMA,
+    ABBenchmarkConfig,
+    ABBenchmarkResult,
+    ArmEndpoint,
+    render_ab_markdown,
+    run_ab_between_interpreters,
+)
 from umbral.benchmarking.compare import (
     DEFAULT_ALPHA,
     DEFAULT_MIN_EFFECT,
@@ -64,6 +72,7 @@ from umbral.benchmarking.storage import (
 )
 
 __all__ = [
+    "AB_REPORT_SCHEMA",
     "ANNUAL_BUDGET_BYTES",
     "DEFAULT_ALPHA",
     "DEFAULT_BOOTSTRAP_RESAMPLES",
@@ -75,7 +84,10 @@ __all__ = [
     "MAX_BASELINES",
     "MAX_RECORD_BYTES",
     "SUMMARY_CSV_COLUMNS",
+    "ABBenchmarkConfig",
+    "ABBenchmarkResult",
     "Arm",
+    "ArmEndpoint",
     "BenchmarkConfig",
     "BenchmarkRequest",
     "CallableBenchmark",
@@ -111,5 +123,7 @@ __all__ = [
     "percentile",
     "read_jsonl",
     "record_from_result",
+    "render_ab_markdown",
+    "run_ab_between_interpreters",
     "summarize_samples",
 ]

@@ -1,0 +1,217 @@
+# Comparación controlada A/B intercalada entre dos commits en el mismo job (#56, METHODOLOGY §3).
+# Solo disparo manual (workflow_dispatch; nunca en PRs de forks), permisos de solo lectura y
+# checkout aislado de base y head en directorios separados de la misma VM.
+name: benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Referencia Git base (rama, tag o SHA)"
+        type: string
+        required: true
+        default: "main"
+      head:
+        description: "Referencia Git candidato (rama, tag o SHA; usar igual que base para A/A)"
+        type: string
+        required: true
+        default: "main"
+      experiment:
+        description: "Experimento del catálogo registrado"
+        type: choice
+        required: true
+        default: "grover.v1"
+        options:
+          - "grover.v1"
+          - "shor_order.v1"
+          - "discrete_log.v1"
+          - "ecdlp_toy.v1"
+      engine:
+        description: "Motor de simulación"
+        type: choice
+        required: true
+        default: "reference"
+        options:
+          - "reference"
+          - "aer"
+          - "qsim"
+          - "stim"
+          - "tn"
+      case:
+        description: "Índice [[case]] del TOML (>= 0)"
+        type: string
+        required: false
+        default: "0"
+      warmup:
+        description: "Pares de warmup descartados (0..10)"
+        type: string
+        required: false
+        default: "1"
+      repetitions:
+        description: "Pares medidos por brazo (3..50; provisional METHODOLOGY §3: 10)"
+        type: string
+        required: false
+        default: "10"
+      seed:
+        description: "Semilla raíz uint64"
+        type: string
+        required: false
+        default: "0"
+      order:
+        description: "Orden de intercalado en la misma VM"
+        type: choice
+        required: true
+        default: "paired_balanced"
+        options:
+          - "paired_balanced"
+          - "alternating"
+
+permissions: {}
+
+concurrency:
+  group: benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark-ab:
+    name: Benchmark A/B intercalado
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Validar entradas del workflow
+        env:
+          UMBRAL_BASE_REF: ${{ inputs.base }}
+          UMBRAL_HEAD_REF: ${{ inputs.head }}
+          UMBRAL_EXPERIMENT: ${{ inputs.experiment }}
+          UMBRAL_ENGINE: ${{ inputs.engine }}
+          UMBRAL_CASE: ${{ inputs.case }}
+          UMBRAL_WARMUP: ${{ inputs.warmup }}
+          UMBRAL_REPETITIONS: ${{ inputs.repetitions }}
+          UMBRAL_SEED: ${{ inputs.seed }}
+          UMBRAL_ORDER: ${{ inputs.order }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          ref_pat = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/\-]{0,127}$")
+          for var in ("UMBRAL_BASE_REF", "UMBRAL_HEAD_REF"):
+              ref = os.environ[var].strip()
+              if not ref_pat.match(ref) or ".." in ref:
+                  sys.exit(f"{var} contiene una referencia Git no válida: {ref!r}")
+
+          allowed_exps = {"grover.v1", "shor_order.v1", "discrete_log.v1", "ecdlp_toy.v1"}
+          allowed_engines = {"reference", "aer", "qsim", "stim", "tn"}
+          allowed_orders = {"paired_balanced", "alternating"}
+          if os.environ["UMBRAL_EXPERIMENT"] not in allowed_exps:
+              sys.exit("experimento no permitido")
+          if os.environ["UMBRAL_ENGINE"] not in allowed_engines:
+              sys.exit("motor no permitido")
+          if os.environ["UMBRAL_ORDER"] not in allowed_orders:
+              sys.exit("orden de intercalado no permitido")
+
+          def parse_int(name: str, lo: int, hi: int) -> int:
+              raw = os.environ[name].strip()
+              if not raw.isdigit():
+                  sys.exit(f"{name} debe ser entero no negativo; recibido {raw!r}")
+              val = int(raw)
+              if not (lo <= val <= hi):
+                  sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {val}")
+              return val
+
+          parse_int("UMBRAL_CASE", 0, 999)
+          parse_int("UMBRAL_WARMUP", 0, 10)
+          parse_int("UMBRAL_REPETITIONS", 3, 50)
+          parse_int("UMBRAL_SEED", 0, (1 << 64) - 1)
+          print("Entradas A/B validadas correctamente.")
+          PY
+
+      - name: Checkout base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.base }}
+          path: base_repo
+          persist-credentials: false
+
+      - name: Checkout head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head }}
+          path: head_repo
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entornos aislados (base y head)
+        env:
+          UMBRAL_ENGINE: ${{ inputs.engine }}
+        run: |
+          sync_repo() {
+            local dir="$1"
+            case "$UMBRAL_ENGINE" in
+              reference) (cd "$dir" && uv sync --locked) ;;
+              aer|qsim|stim|tn) (cd "$dir" && uv sync --locked --extra "$UMBRAL_ENGINE") ;;
+              *) echo "motor no soportado: $UMBRAL_ENGINE" >&2; exit 2 ;;
+            esac
+          }
+          sync_repo base_repo
+          sync_repo head_repo
+
+      - name: Ejecutar comparación A/B intercalada
+        env:
+          UMBRAL_BASE_REF: ${{ inputs.base }}
+          UMBRAL_HEAD_REF: ${{ inputs.head }}
+          UMBRAL_EXPERIMENT: ${{ inputs.experiment }}
+          UMBRAL_ENGINE: ${{ inputs.engine }}
+          UMBRAL_CASE: ${{ inputs.case }}
+          UMBRAL_WARMUP: ${{ inputs.warmup }}
+          UMBRAL_REPETITIONS: ${{ inputs.repetitions }}
+          UMBRAL_SEED: ${{ inputs.seed }}
+          UMBRAL_ORDER: ${{ inputs.order }}
+        run: |
+          mkdir -p out
+          BASE_SHA="$(git -C base_repo rev-parse --short HEAD)"
+          HEAD_SHA="$(git -C head_repo rev-parse --short HEAD)"
+          head_repo/.venv/bin/python head_repo/scripts/run_ab_benchmark.py \
+            --base-repo base_repo \
+            --head-repo head_repo \
+            --base-python "$PWD/base_repo/.venv/bin/python" \
+            --head-python "$PWD/head_repo/.venv/bin/python" \
+            --base-ref "${UMBRAL_BASE_REF}@${BASE_SHA}" \
+            --head-ref "${UMBRAL_HEAD_REF}@${HEAD_SHA}" \
+            --experiment "$UMBRAL_EXPERIMENT" \
+            --engine "$UMBRAL_ENGINE" \
+            --case "$UMBRAL_CASE" \
+            --warmup "$UMBRAL_WARMUP" \
+            --repetitions "$UMBRAL_REPETITIONS" \
+            --seed "$UMBRAL_SEED" \
+            --order "$UMBRAL_ORDER" \
+            --out-dir out
+          cat out/ab-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comprobar límite de tamaño del artefacto (<= 25 MiB)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          max_bytes = 25 * 1024 * 1024
+          total = sum(p.stat().st_size for p in Path("out").rglob("*") if p.is_file())
+          print(f"Tamaño total del artefacto A/B: {total} bytes")
+          if total > max_bytes:
+              sys.exit(f"artefacto excede el límite de {max_bytes} bytes: {total}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-ab-${{ github.run_id }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
