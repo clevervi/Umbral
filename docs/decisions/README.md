@@ -16,6 +16,7 @@ Las decisiones arquitectónicas se registran como `UMBRAL-NNNN-titulo-corto.md` 
 | [UMBRAL-0010](UMBRAL-0010-version-de-python-y-extras.md) | Versiones de Python soportadas y estrategia de extras | Aceptada |
 | [UMBRAL-0011](UMBRAL-0011-ir-de-circuitos.md) | IR de circuitos propia y mínima, con OpenQASM 2/3 para interoperar | Aceptada |
 | [UMBRAL-0012](UMBRAL-0012-hardware-fisico-como-objetivo.md) | Hardware cuántico físico como objetivo principal | Aceptada |
+| [UMBRAL-0013](UMBRAL-0013-almacenamiento-baselines-e-historial.md) | Almacenamiento de baselines e historial de resultados sin coste | Aceptada |
 
 ## Plantilla
 
