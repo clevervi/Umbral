@@ -25,12 +25,12 @@ from umbral.benchmarking.runner import (
     DEFAULT_WARMUP,
     BenchmarkConfig,
     BenchmarkRequest,
-    _aggregate_verdicts,
-    _build_summary,
-    _measure_once_callable,
-    _reference_output,
-    _run_in_process,
-    _run_worker,
+    aggregate_verdicts,
+    build_summary,
+    measure_once_callable,
+    reference_output,
+    run_in_process,
+    run_worker,
 )
 from umbral.benchmarking.stats import (
     DEFAULT_BOOTSTRAP_RESAMPLES,
@@ -464,9 +464,9 @@ def compare_callables(
         for arm in _pair_order(idx, cfg.order):
             executed.append(arm)
             if arm == "baseline":
-                base_rows.append(_measure_once_callable(baseline_fn))
+                base_rows.append(measure_once_callable(baseline_fn))
             else:
-                cand_rows.append(_measure_once_callable(candidate_fn))
+                cand_rows.append(measure_once_callable(candidate_fn))
 
     if metric not in base_rows[0] or metric not in cand_rows[0]:
         raise KeyError(f"métrica {metric!r} no disponible en las mediciones de callable")
@@ -510,7 +510,7 @@ def _prepare_arm(request: BenchmarkRequest, bench_cfg: BenchmarkConfig) -> _Prep
         params=validated,
         circuit=program,
         circuit_metrics=circuit_metrics(program).to_numeric_dict(),
-        reference_out=_reference_output(program, bench_cfg),
+        reference_out=reference_output(program, bench_cfg),
         seeds=seed_tree(
             bench_cfg.root_seed,
             request.experiment.id,
@@ -526,7 +526,7 @@ def _execute_arm_once(
     seed: int,
 ) -> tuple[dict[str, float], Verdict]:
     if bench_cfg.isolate_subprocesses:
-        rep_metrics, output, verdict = _run_worker(
+        rep_metrics, output, verdict = run_worker(
             arm.request.experiment.id,
             arm.params,
             arm.request.engine.name,
@@ -534,7 +534,7 @@ def _execute_arm_once(
             seed,
         )
     else:
-        rep_metrics, output, verdict = _run_in_process(arm.request, arm.params, arm.circuit, seed)
+        rep_metrics, output, verdict = run_in_process(arm.request, arm.params, arm.circuit, seed)
     row: dict[str, float] = {**rep_metrics, **arm.circuit_metrics}
     if arm.reference_out is not None:
         row["fidelity"] = distribution_fidelity(output, arm.reference_out)
@@ -564,8 +564,8 @@ def _finalize_arm_result(
         ),
         selection_reason=arm.request.selection_reason,
         metrics=tuple(per_rep),
-        summary=_build_summary(per_rep, arm.circuit_metrics, bench_cfg),
-        verdict=_aggregate_verdicts(verdicts),
+        summary=build_summary(per_rep, arm.circuit_metrics, bench_cfg),
+        verdict=aggregate_verdicts(verdicts),
     )
     result_to_dict(res)
     return res

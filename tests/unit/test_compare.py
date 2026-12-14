@@ -50,8 +50,8 @@ def _synthetic_result(
         experiment_id="grover.v1",
         result_kind="simulated",
         evidence_class="simulated",
-        params={"num_qubits": 3, "target": 5},
-        seeds=seed_tree(0, "grover.v1", {"num_qubits": 3, "target": 5}, n),
+        params={"num_qubits": 3, "marked": [5]},
+        seeds=seed_tree(0, "grover.v1", {"num_qubits": 3, "marked": [5]}, n),
         environment=env,
         engine=EngineInfo("reference", "0.1.0", "statevector", "complex128"),
         selection_reason=None,
@@ -170,7 +170,8 @@ def test_ab_detects_known_improvement_regression_and_small_effect() -> None:
     assert rep_imp.p_value < 0.001
     assert rep_imp.relative_change is not None
     assert rep_imp.relative_change == pytest.approx(-0.20, abs=0.03)
-    assert rep_imp.relative_ci_low is not None and rep_imp.relative_ci_high is not None
+    assert rep_imp.relative_ci_low is not None
+    assert rep_imp.relative_ci_high is not None
     assert rep_imp.relative_ci_low <= rep_imp.relative_change <= rep_imp.relative_ci_high
     assert rep_imp.relative_ci_high < -0.05
     assert rep_imp.cliffs_delta < -0.9
@@ -180,7 +181,8 @@ def test_ab_detects_known_improvement_regression_and_small_effect() -> None:
     assert rep_reg.p_value < 0.001
     assert rep_reg.relative_change is not None
     assert rep_reg.relative_change == pytest.approx(0.20, abs=0.03)
-    assert rep_reg.relative_ci_low is not None and rep_reg.relative_ci_low > 0.05
+    assert rep_reg.relative_ci_low is not None
+    assert rep_reg.relative_ci_low > 0.05
     assert rep_reg.cliffs_delta > 0.9
 
     # Estadísticamente distinto (p < 0.05), pero efecto ~1.5 % < umbral mínimo 5 % -> inconclusive.
@@ -282,10 +284,10 @@ def test_compare_experiments_interleaved_produces_valid_results() -> None:
     engine = ReferenceEngine()
     opts = EngineOptions(method="statevector", precision="complex128")
     req_base = BenchmarkRequest(
-        experiment=exp, params={"num_qubits": 3, "target": 5}, engine=engine, options=opts
+        experiment=exp, params={"num_qubits": 3, "marked": [5]}, engine=engine, options=opts
     )
     req_cand = BenchmarkRequest(
-        experiment=exp, params={"num_qubits": 3, "target": 5}, engine=engine, options=opts
+        experiment=exp, params={"num_qubits": 3, "marked": [5]}, engine=engine, options=opts
     )
     cfg = CompareConfig(
         warmup=1,
