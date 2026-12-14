@@ -125,7 +125,7 @@ class CallableBenchmark:
     peak_rss_summary: MetricSummary
 
 
-def _measure_once_callable(fn: Callable[[], object]) -> dict[str, float]:
+def measure_once_callable(fn: Callable[[], object]) -> dict[str, float]:
     times_before = os.times()
     t0 = time.perf_counter_ns()
     fn()
@@ -159,7 +159,7 @@ def benchmark_callable(
     )
     for _ in range(cfg.warmup):
         fn()
-    samples = tuple(_measure_once_callable(fn) for _ in range(cfg.repetitions))
+    samples = tuple(measure_once_callable(fn) for _ in range(cfg.repetitions))
     boot_seed = derive_seed(cfg.root_seed, "benchmark_callable", "bootstrap")
     return CallableBenchmark(
         warmup=cfg.warmup,
@@ -177,7 +177,7 @@ def benchmark_callable(
     )
 
 
-def _run_worker(
+def run_worker(
     experiment_id: str,
     params: Mapping[str, JSONValue],
     engine_name: str,
@@ -227,7 +227,7 @@ def _run_worker(
     return metrics, output, verdict
 
 
-def _run_in_process(
+def run_in_process(
     request: BenchmarkRequest, validated_params: Params, circuit: Circuit, seed: int
 ) -> tuple[dict[str, float], EngineOutput, Verdict]:
     times_before = os.times()
@@ -248,7 +248,7 @@ def _run_in_process(
     return metrics, output, verdict
 
 
-def _aggregate_verdicts(verdicts: Sequence[Verdict]) -> Verdict:
+def aggregate_verdicts(verdicts: Sequence[Verdict]) -> Verdict:
     if len(verdicts) == 1:
         return verdicts[0]
     for status in ("fail", "inconclusive"):
@@ -260,13 +260,13 @@ def _aggregate_verdicts(verdicts: Sequence[Verdict]) -> Verdict:
     return Verdict("pass", f"{len(verdicts)}/{len(verdicts)} repeticiones superadas", max_err)
 
 
-def _reference_output(circuit: Circuit, cfg: BenchmarkConfig) -> EngineOutput | None:
+def reference_output(circuit: Circuit, cfg: BenchmarkConfig) -> EngineOutput | None:
     if not cfg.compute_fidelity or circuit.num_qubits > _MAX_REFERENCE_FIDELITY_QUBITS:
         return None
     return ReferenceEngine().run(circuit, EngineOptions("statevector", "complex128"), seed=0)
 
 
-def _build_summary(
+def build_summary(
     per_rep: Sequence[Mapping[str, float]],
     c_metrics: Mapping[str, float],
     cfg: BenchmarkConfig,
@@ -322,13 +322,13 @@ def benchmark_experiment(request: BenchmarkRequest, *, run_id: str | None = None
     c_metrics = circuit_metrics(program).to_numeric_dict()
     env = capture_environment() if request.environment is None else request.environment
     seeds = seed_tree(cfg.root_seed, request.experiment.id, dict(validated_params), cfg.repetitions)
-    ref_out = _reference_output(program, cfg)
+    ref_out = reference_output(program, cfg)
 
     # Warmup descartado.
     for idx in range(cfg.warmup):
         warm_seed = derive_seed(cfg.root_seed, "warmup", idx)
         if cfg.isolate_subprocesses:
-            _run_worker(
+            run_worker(
                 request.experiment.id,
                 validated_params,
                 request.engine.name,
@@ -336,14 +336,14 @@ def benchmark_experiment(request: BenchmarkRequest, *, run_id: str | None = None
                 warm_seed,
             )
         else:
-            _run_in_process(request, validated_params, program, warm_seed)
+            run_in_process(request, validated_params, program, warm_seed)
 
     per_rep: list[Metrics] = []
     verdicts: list[Verdict] = []
     for rep_seed in seeds.repetitions:
         eng_seed = component_seed(rep_seed, "engine")
         if cfg.isolate_subprocesses:
-            rep_metrics, output, verdict = _run_worker(
+            rep_metrics, output, verdict = run_worker(
                 request.experiment.id,
                 validated_params,
                 request.engine.name,
@@ -351,7 +351,7 @@ def benchmark_experiment(request: BenchmarkRequest, *, run_id: str | None = None
                 eng_seed,
             )
         else:
-            rep_metrics, output, verdict = _run_in_process(
+            rep_metrics, output, verdict = run_in_process(
                 request, validated_params, program, eng_seed
             )
         row: dict[str, float] = {**rep_metrics, **c_metrics}
@@ -376,8 +376,8 @@ def benchmark_experiment(request: BenchmarkRequest, *, run_id: str | None = None
         ),
         selection_reason=request.selection_reason,
         metrics=tuple(per_rep),
-        summary=_build_summary(per_rep, c_metrics, cfg),
-        verdict=_aggregate_verdicts(verdicts),
+        summary=build_summary(per_rep, c_metrics, cfg),
+        verdict=aggregate_verdicts(verdicts),
     )
     result_to_dict(result)
     return result
