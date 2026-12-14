@@ -1,0 +1,118 @@
+# Suite reducida programada (nightly) con recuperación manual (#55, UMBRAL-0005).
+# En repositorios públicos GitHub desactiva los cron tras 60 días sin actividad; puede reactivarse
+# y ejecutarse en cualquier momento mediante workflow_dispatch.
+# Sin escritura en el repositorio, sin secretos y sin QPU (la creación automática de Issues de
+# regresión deduplicados se añade en un job separado con issues: write en #58).
+name: nightly
+
+on:
+  schedule:
+    # Minuto no redondo (04:23 UTC diario) para evitar picos de carga en runners compartidos.
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Semilla raíz uint64 para la suite nightly"
+        type: string
+        required: false
+        default: "0"
+      repetitions:
+        description: "Repeticiones medidas por experimento (1..10)"
+        type: string
+        required: false
+        default: "3"
+
+permissions: {}
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: Suite nightly reducida
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Validar entradas opcionales
+        env:
+          UMBRAL_SEED: ${{ inputs.seed || '0' }}
+          UMBRAL_REPETITIONS: ${{ inputs.repetitions || '3' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          def parse_int(name: str, lo: int, hi: int) -> int:
+              raw = os.environ[name].strip()
+              if not raw.isdigit():
+                  sys.exit(f"{name} debe ser entero no negativo; recibido {raw!r}")
+              val = int(raw)
+              if not (lo <= val <= hi):
+                  sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {val}")
+              return val
+
+          seed = parse_int("UMBRAL_SEED", 0, (1 << 64) - 1)
+          reps = parse_int("UMBRAL_REPETITIONS", 1, 10)
+          print(f"Entradas nightly validadas: seed={seed} repetitions={reps}")
+          PY
+
+      - name: Instalar entorno bloqueado
+        run: uv sync --locked
+
+      - name: Ejecutar suite reducida de benchmarks y generar informe
+        env:
+          UMBRAL_SEED: ${{ inputs.seed || '0' }}
+          UMBRAL_REPETITIONS: ${{ inputs.repetitions || '3' }}
+        run: |
+          mkdir -p out/results out/report
+          for exp in grover.v1 discrete_log.v1 ecdlp_toy.v1 shor_order.v1; do
+            uv run --locked umbral bench "$exp" \
+              --case 0 \
+              --engine reference \
+              --seed "$UMBRAL_SEED" \
+              --warmup 1 \
+              --repetitions "$UMBRAL_REPETITIONS" \
+              --out out/results
+          done
+          uv run --locked umbral report out/results \
+            --format all \
+            --plots \
+            --out out/report \
+            --title "Suite nightly UMBRAL"
+          cat out/report/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pruebas de propiedades (Hypothesis)
+        run: uv run --locked pytest tests/property -ra
+
+      - name: Comprobar límite de tamaño del artefacto (<= 25 MiB)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          max_bytes = 25 * 1024 * 1024
+          total = sum(p.stat().st_size for p in Path("out").rglob("*") if p.is_file())
+          print(f"Tamaño total del artefacto nightly: {total} bytes")
+          if total > max_bytes:
+              sys.exit(f"artefacto excede el límite de {max_bytes} bytes: {total}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-${{ github.run_id }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
