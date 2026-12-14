@@ -1,4 +1,4 @@
-"""Optimización controlada de configuraciones allowlisted (#48, #49, UMBRAL-0007, UMBRAL-0014).
+"""Optimización controlada de configuraciones allowlisted (#48, #49, #52, UMBRAL-0014).
 
 Depende únicamente de :mod:`umbral.core` y :mod:`umbral.benchmarking` (``ARCHITECTURE.md`` §2).
 """
@@ -15,6 +15,16 @@ from umbral.optimization.harness import (
     load_trials_jsonl,
     random_search,
     save_trials_jsonl,
+)
+from umbral.optimization.knowledge import (
+    KNOWLEDGE_SCHEMA_VERSION,
+    MIN_INDEPENDENT_RUNS,
+    EntryStatus,
+    EnvironmentKey,
+    EvidenceRun,
+    KnowledgeBase,
+    KnowledgeEntry,
+    KnowledgeQuery,
 )
 from umbral.optimization.space import (
     ALLOWED_TARGET_FILES,
@@ -47,6 +57,8 @@ from umbral.optimization.space import (
 __all__ = [
     "ALLOWED_TARGET_FILES",
     "ALLOWED_TARGET_PREFIXES",
+    "KNOWLEDGE_SCHEMA_VERSION",
+    "MIN_INDEPENDENT_RUNS",
     "SPACE_SCHEMA_VERSION",
     "TRIAL_SCHEMA_VERSION",
     "BoolParam",
@@ -55,10 +67,16 @@ __all__ = [
     "CandidateEvaluator",
     "CategoricalParam",
     "ConstraintOp",
+    "EntryStatus",
+    "EnvironmentKey",
     "EvaluationHarness",
+    "EvidenceRun",
     "FloatParam",
     "HardConstraint",
     "IntParam",
+    "KnowledgeBase",
+    "KnowledgeEntry",
+    "KnowledgeQuery",
     "ObjectiveDirection",
     "ObjectiveSpec",
     "ObjectiveTerm",
