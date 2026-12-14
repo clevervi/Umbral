@@ -121,7 +121,7 @@ Cambios respecto al borrador inicial: `Capability` es una dataclass congelada en
 
 [`umbral.core.registry`](../../src/umbral/core/registry.py), [`umbral.core.config`](../../src/umbral/core/config.py) y [`umbral.core.lifecycle`](../../src/umbral/core/lifecycle.py) ([#27](https://github.com/clevervi/Umbral/issues/27)) gestionan el registro declarativo, la configuración en TOML (`tomllib` de la stdlib) y la máquina de estados del Core sin importar motores:
 
-- `ExperimentRegistry` registra experimentos por instancia, factoría, ruta perezosa `"modulo:Clase"` o *entry points* del grupo `umbral.experiments` (`default_registry()` declara `shor_order.v1`, `discrete_log.v1`, `ecdlp_toy.v1` y `grover.v1` sin importarlos hasta `get()`).
+- `ExperimentRegistry` registra experimentos por instancia, factoría, ruta perezosa `"modulo:Clase"` o *entry points* del grupo `umbral.experiments` (`default_registry()` declara `shor_order.v1`, `discrete_log.v1`, `ecdlp_toy.v1`, `grover.v1` y `tensor_networks.v1` sin importarlos hasta `get()`).
 - `loads_experiment_config`, `load_experiment_config` y `load_experiments_dir` leen ficheros `experiments/*.toml` (tanto catálogos `[[case]]` como ejecuciones con `[params]` y `[execution]`); `validate_parameters` valida los parámetros contra `Experiment.parameters_schema()` (JSON Schema 2020-12).
 - `LifecycleRun` y `run_experiment` aplican las transiciones `declared → validated → running → completed | failed | skipped`: un experimento o conjunto de parámetros inválido falla en la fase `validated` sin construir ni ejecutar en el motor, un fallo del motor deja estado `failed` con `FailureCause` serializable en JSON y toda ejecución completada valida su `Result` contra `result.v1`.
 - [`umbral.core.environment`](../../src/umbral/core/environment.py) ([#26](https://github.com/clevervi/Umbral/issues/26)) captura commit Git (`sha`, `branch`, `dirty`), versiones de paquetes instalados sin importarlos (`TRACKED_PACKAGES`), Python, SO, CPU/flags SIMD y RAM (reutilizando los parsers de la sonda R01) y únicamente la *allowlist* explícita `ALLOWED_ENV_VARS` de GitHub Actions (`None` fuera de Actions), en formato `environment.v1` validado por `result.v1.schema.json` y con `memory_available_bytes` para `umbral.engines.base`.
@@ -252,7 +252,7 @@ umbral/
 ├── .github/            ISSUE_TEMPLATE/, workflows/, PULL_REQUEST_TEMPLATE.md, dependabot.yml, CODEOWNERS
 ├── src/umbral/         core/ engines/ research/ hardware/ benchmarking/ optimization/ automation/ reporting/
 ├── tests/              unit/ integration/ property/ correctness/ architecture/ hardware/ scripts/
-├── experiments/        definiciones TOML de experimentos (shor_order, #39; discrete_log, #90; ecdlp_toy, #41; catálogo en #27) (M4+)
+├── experiments/        definiciones TOML de experimentos (shor_order, #39; discrete_log, #90; ecdlp_toy, #41; grover, #40; tensor_networks, #43; catálogo en #27) (M4+)
 ├── benchmarks/         baselines/ (curados)                                                         (M5+, historial según #45)
 ├── scripts/            utilidades autónomas para workflows (sonda de runner, etc.)                  (M0+)
 ├── docs/               architecture/ research/ methodology/ decisions/ roadmap/ operations/

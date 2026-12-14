@@ -49,6 +49,7 @@ __all__ = [
     "CONTRACT_OPTIMIZERS",
     "TN_MAX_QUBITS",
     "TUNABLE_PARAMETERS",
+    "ContractionCostEstimate",
     "MPSTruncationReport",
     "TensorNetworkEngine",
     "decompose_to_2q",
@@ -75,6 +76,17 @@ _DTYPE: Final[Mapping[Precision, type[np.complexfloating]]] = {
     "complex64": np.complex64,
     "complex128": np.complex128,
 }
+
+
+@dataclass(frozen=True, slots=True)
+class ContractionCostEstimate:
+    """Coste de contracción reportado por ``quimb`` / ``cotengra`` (#43)."""
+
+    optimizer: str
+    log10_flops: float
+    log2_max_tensor_size: float
+    estimated_flops: float
+    max_tensor_elements: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +257,34 @@ class TensorNetworkEngine(BaseAdapter):
         self._last_mps_report = report
         amplitudes = np.asarray(psi.to_dense(), dtype=dtype).reshape(-1)
         return amplitudes, report
+
+    def contraction_cost(
+        self,
+        circuit: Circuit,
+        *,
+        bitstring: str | None = None,
+        precision: Precision = "complex128",
+    ) -> ContractionCostEstimate:
+        """Estima FLOPs y tamaño máximo de tensor con ``cotengra`` sin ejecutar contracción."""
+        if not self.available():
+            raise EngineUnavailableError(self.name, "no instalado: falta quimb o cotengra")
+        check_terminal_measurements(self.name, circuit)
+        qtn, ctg = _import_tn()
+        qc = _build_quimb_circuit(qtn, circuit, precision)
+        opt = _resolve_optimizer(ctg, self.optimizer)
+        target = "0" * circuit.num_qubits if bitstring is None else bitstring
+        if len(target) != circuit.num_qubits or set(target) - {"0", "1"}:
+            raise ValueError(f"bitstring debe tener {circuit.num_qubits} bits: {target!r}")
+        rehearsal: Any = qc.amplitude_rehearse(target, optimize=opt)
+        log10_flops = float(rehearsal["C"])
+        log2_width = float(rehearsal["W"])
+        return ContractionCostEstimate(
+            optimizer=self.optimizer,
+            log10_flops=log10_flops,
+            log2_max_tensor_size=log2_width,
+            estimated_flops=10.0**log10_flops,
+            max_tensor_elements=2.0**log2_width,
+        )
 
     def amplitude(
         self, circuit: Circuit, bitstring: str, precision: Precision = "complex128"

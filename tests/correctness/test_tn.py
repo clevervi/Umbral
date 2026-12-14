@@ -21,6 +21,12 @@ from umbral.engines.conformance import ghz
 from umbral.engines.ir import GATES, Circuit, CircuitBuilder, Operation
 from umbral.engines.reference import statevector
 from umbral.engines.tn import CONTRACT_OPTIMIZERS, TensorNetworkEngine
+from umbral.research.tensor_networks import (
+    BondTradeoffPoint,
+    layered_random_circuit,
+    qft_benchmark_circuit,
+    summarize_bond_tradeoff,
+)
 
 pytest.importorskip("quimb")
 pytest.importorskip("cotengra")
@@ -152,3 +158,41 @@ def test_mid_circuit_measure_is_rejected() -> None:
     circuit = CircuitBuilder(1, 1).h(0).measure(0, 0).h(0).build()
     with pytest.raises(UnsupportedCircuitError, match="no terminal"):
         TensorNetworkEngine().run(circuit, EngineOptions("mps"), seed=0)
+
+
+def test_research_layered_and_qft_amplitudes_and_contraction_cost() -> None:
+    """Contrasta amplitudes y coste de contracción en familias de #43 con quimb/cotengra."""
+    layered = layered_random_circuit(8, 4, seed=5)
+    ref_layered = statevector(layered)
+    tn_eng = TensorNetworkEngine(optimizer="greedy")
+    cost = tn_eng.contraction_cost(layered, bitstring="00000000")
+    assert cost.estimated_flops > 0.0
+    assert cost.max_tensor_elements >= 1.0
+    for idx in (0, 42, 255):
+        bits = format(idx, "08b")
+        assert abs(tn_eng.amplitude(layered, bits) - complex(ref_layered[idx])) <= 1e-10
+
+    qft_c = qft_benchmark_circuit(8, input_state=19)
+    ref_qft = statevector(qft_c)
+    for idx in (0, 19, 200):
+        bits = format(idx, "08b")
+        assert abs(tn_eng.amplitude(qft_c, bits) - complex(ref_qft[idx])) <= 1e-10
+
+    # Barrido fidelidad / max_bond en el circuito aleatorio de 8 qubits.
+    points: list[BondTradeoffPoint] = []
+    for bond in (2, 4, 8, 16):
+        eng = TensorNetworkEngine(max_bond=bond, cutoff=0.0)
+        amps, rep = eng.mps_simulate(layered, "complex128")
+        l2_err = float(np.linalg.norm(amps - ref_layered))
+        points.append(
+            BondTradeoffPoint(
+                max_bond=bond,
+                estimated_fidelity=rep.estimated_fidelity,
+                truncation_error=rep.truncation_error,
+                wall_s=0.01,
+                statevector_l2_error=l2_err,
+            )
+        )
+    summary = summarize_bond_tradeoff(points)
+    assert summary.monotone_fidelity
+    assert summary.best_fidelity > 0.99
