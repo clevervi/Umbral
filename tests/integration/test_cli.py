@@ -186,3 +186,35 @@ def test_cli_bench_isolated_generates_valid_result_with_environment(tmp_path: Pa
     assert "wall_s_ci95_low" in result.summary
     assert "wall_s_iqr" in result.summary
     assert "peak_rss_bytes_median" in result.summary
+
+
+def test_cli_report_generates_md_csv_and_json_from_run_output(tmp_path: Path) -> None:
+    run_dir = tmp_path / "runs"
+    rep_dir = tmp_path / "reports"
+    proc_run = _cli(
+        "run",
+        "grover.v1",
+        "--params",
+        '{"num_qubits": 2, "marked": [3], "iterations": 1}',
+        "--engine",
+        "reference",
+        "--out",
+        str(run_dir),
+    )
+    assert proc_run.returncode == EXIT_OK, proc_run.stderr
+    run_id = json.loads(proc_run.stdout)["run_id"]
+
+    proc_rep = _cli(
+        "report",
+        str(run_dir),
+        "--format",
+        "all",
+        "--out",
+        str(rep_dir),
+        "--title",
+        "Informe CLI",
+    )
+    assert proc_rep.returncode == EXIT_OK, proc_rep.stderr
+    for name in ("report.md", "report.csv", "report.json"):
+        text = (rep_dir / name).read_text(encoding="utf-8")
+        assert run_id in text

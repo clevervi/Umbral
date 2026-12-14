@@ -61,6 +61,14 @@ from umbral.engines.selection import (
     SelectionConstraints,
     select_backend,
 )
+from umbral.reporting import (
+    ReportInputError,
+    build_report,
+    render_csv,
+    render_json,
+    render_markdown,
+    write_report,
+)
 
 __all__ = [
     "EXIT_ERROR",
@@ -638,8 +646,59 @@ def _add_bench_parser(subcommands: Any) -> None:
     )
 
 
+def _cmd_report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    if args.format == "all" and args.out is None:
+        err.write("error: --format all requiere --out <directorio>\n")
+        return EXIT_USAGE
+    try:
+        bundle = build_report(args.inputs, title=args.title)
+    except ReportInputError as exc:
+        err.write(f"error: {exc}\n")
+        return EXIT_USAGE if "ruta no encontrada" in str(exc) else EXIT_VALIDATION_FAILED
+
+    if args.out is not None:
+        written = write_report(bundle, args.out, fmt=args.format)
+        for path in written:
+            out.write(f"{path}\n")
+        return EXIT_OK
+
+    renderers = {"md": render_markdown, "csv": render_csv, "json": render_json}
+    out.write(renderers[args.format](bundle))
+    return EXIT_OK
+
+
+def _add_report_parser(subcommands: Any) -> None:
+    rep_p: argparse.ArgumentParser = subcommands.add_parser(
+        "report",
+        help="Genera informes Markdown, CSV o JSON trazables a partir de resultados validados.",
+    )
+    rep_p.add_argument(
+        "inputs",
+        nargs="+",
+        type=Path,
+        help="Archivos o directorios con resultados (result.v1, hardware_run, .jsonl, .jsonl.gz).",
+    )
+    rep_p.add_argument(
+        "--format",
+        choices=("md", "csv", "json", "all"),
+        default="md",
+        help="Formato de salida (md, csv, json o all con --out <directorio>).",
+    )
+    rep_p.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Archivo de salida (o directorio si --format all); por defecto stdout.",
+    )
+    rep_p.add_argument(
+        "--title",
+        default="Informe de resultados UMBRAL",
+        help="Título del informe.",
+    )
+
+
 def add_subcommands(subcommands: Any) -> None:
-    """Registra ``list``, ``validate``, ``run`` y ``bench`` en el parser principal."""
+    """Registra ``list``, ``validate``, ``run``, ``bench`` y ``report`` en el parser principal."""
     list_p: argparse.ArgumentParser = subcommands.add_parser(
         "list", help="Lista experimentos, motores y archivos TOML."
     )
@@ -699,20 +758,24 @@ def add_subcommands(subcommands: Any) -> None:
         help="Marca skipped (código 5) si el motor no está disponible o no cabe en memoria.",
     )
     _add_bench_parser(subcommands)
+    _add_report_parser(subcommands)
 
 
 def dispatch(
     args: argparse.Namespace, *, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
-    """Despacha los subcomandos ``list``, ``validate``, ``run`` y ``bench``."""
+    """Despacha los subcomandos ``list``, ``validate``, ``run``, ``bench`` y ``report``."""
     stdout = sys.stdout if out is None else out
     stderr = sys.stderr if err is None else err
     if args.command == "list":
         return _cmd_list(args, stdout)
-    if args.command == "validate":
-        return _cmd_validate(args, stdout, stderr)
-    if args.command == "run":
-        return _cmd_run(args, stdout, stderr)
-    if args.command == "bench":
-        return _cmd_bench(args, stdout, stderr)
+    handlers = {
+        "validate": _cmd_validate,
+        "run": _cmd_run,
+        "bench": _cmd_bench,
+        "report": _cmd_report,
+    }
+    handler = handlers.get(args.command)
+    if handler is not None:
+        return handler(args, stdout, stderr)
     return EXIT_USAGE
