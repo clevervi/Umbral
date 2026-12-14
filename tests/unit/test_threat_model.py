@@ -20,6 +20,7 @@ AUDITED_WRITE_WORKFLOWS = frozenset(
     {
         "autotune.yml",
         "nightly.yml",
+        "release.yml",
         "report-regression.yml",
         "report.yml",
         "security.yml",
