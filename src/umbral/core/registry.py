@@ -35,6 +35,7 @@ BUILTIN_EXPERIMENTS: Final[tuple[tuple[str, str], ...]] = (
     ("ecdlp_toy.v1", "umbral.research.ecdlp_toy:EcdlpToyExperiment"),
     ("grover.v1", "umbral.research.grover:GroverExperiment"),
     ("shor_order.v1", "umbral.research.shor:ShorOrderExperiment"),
+    ("tensor_networks.v1", "umbral.research.tensor_networks:TensorNetworksExperiment"),
 )
 """Experimentos de investigación integrados en UMBRAL (import perezoso)."""
 

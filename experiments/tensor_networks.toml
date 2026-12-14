@@ -1,0 +1,41 @@
+# Catálogo declarativo del experimento tensor_networks.v1 (#43).
+# Circuitos aleatorios por capas (brickwork 1D) y QFT para estudiar coste de contracción
+# y compromisos fidelidad / bond dimension. Todos los resultados son simulated / estimated.
+
+[experiment]
+id = "tensor_networks.v1"
+owner = "research"
+description = "Coste de contracción y compromisos fidelidad/bond dimension en redes tensoriales (#43)"
+
+[execution]
+engines = ["reference", "tn"]
+precision = "complex128"
+repetitions = 3
+
+[[case]]
+name = "layered_random_n6_d4"
+family = "layered_random"
+num_qubits = 6
+depth = 4
+seed = 0
+entangler = "cz"
+
+[[case]]
+name = "layered_random_n10_d6"
+family = "layered_random"
+num_qubits = 10
+depth = 6
+seed = 1
+entangler = "cz"
+
+[[case]]
+name = "qft_n8_x42"
+family = "qft"
+num_qubits = 8
+input_state = 42
+
+[[case]]
+name = "qft_n12_x1337"
+family = "qft"
+num_qubits = 12
+input_state = 1337

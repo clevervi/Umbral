@@ -161,7 +161,13 @@ def test_registry_load_entry_points_idempotent_and_conflict(
 
 def test_default_registry_lists_builtins_lazily() -> None:
     registry = default_registry(include_entry_points=False)
-    assert registry.ids() == ("discrete_log.v1", "ecdlp_toy.v1", "grover.v1", "shor_order.v1")
+    assert registry.ids() == (
+        "discrete_log.v1",
+        "ecdlp_toy.v1",
+        "grover.v1",
+        "shor_order.v1",
+        "tensor_networks.v1",
+    )
 
 
 # --- Config TOML y validación de parámetros -----------------------------------------------------
@@ -234,7 +240,13 @@ engines = ["reference", "aer"]
 
 def test_load_experiments_dir_reads_repository_catalog() -> None:
     catalog = load_experiments_dir(REPO_ROOT / "experiments")
-    assert set(catalog) == {"shor_order.v1", "discrete_log.v1", "ecdlp_toy.v1", "grover.v1"}
+    assert set(catalog) == {
+        "shor_order.v1",
+        "discrete_log.v1",
+        "ecdlp_toy.v1",
+        "grover.v1",
+        "tensor_networks.v1",
+    }
     shor_cfg = catalog["shor_order.v1"]
     assert len(shor_cfg.cases) >= 3
     assert shor_cfg.cases[0].params == {"N": 15, "a": 7, "counting_qubits": 3}
