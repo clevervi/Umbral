@@ -69,9 +69,7 @@ def _output_to_json(output: EngineOutput) -> dict[str, JSONValue]:
     probs: dict[str, JSONValue] | None = (
         None if output.probabilities is None else dict(output.probabilities)
     )
-    counts: dict[str, JSONValue] | None = (
-        None if output.counts is None else dict(output.counts)
-    )
+    counts: dict[str, JSONValue] | None = None if output.counts is None else dict(output.counts)
     return {"probabilities": probs, "counts": counts}
 
 
