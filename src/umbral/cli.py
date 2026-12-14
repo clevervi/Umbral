@@ -790,7 +790,7 @@ def _cmd_tune(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     if args.out is not None:
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
-        _atomic_write(
+        _write_atomic(
             out_dir / "tuning-summary.json",
             json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
         )

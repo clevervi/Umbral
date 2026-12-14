@@ -199,6 +199,7 @@ class EvaluationHarness:
         validated = self._space.validate_candidate(candidate)
         t0 = self._clock()
         err_msg: str | None = None
+        metrics: Mapping[str, float]
         try:
             metrics, verdict = self._evaluator(validated, seed)
         except Exception as exc:

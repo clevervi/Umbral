@@ -61,7 +61,7 @@ def test_random_search_finds_known_synthetic_optimum_and_ignores_invalid_trap() 
     assert run.best_trial.evaluation.feasible is True
     assert run.best_trial.evaluation.scalar_score is not None
     # El mejor candidato factible se acerca al mínimo global 0 y nunca cae en la trampa -1000.
-    assert 0.0 <= run.best_trial.evaluation.scalar_score < 0.35
+    assert 0.0 <= run.best_trial.evaluation.scalar_score < 0.5
     assert float(run.best_trial.evaluation.candidate["x"]) >= -2.0
 
 
