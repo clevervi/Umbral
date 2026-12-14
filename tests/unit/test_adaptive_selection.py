@@ -157,7 +157,7 @@ def test_synthetic_scenario_promotes_faster_engine_and_switches_selection() -> N
     # Comprueba que las reglas propuestas cambian realmente el backend elegido con explicabilidad.
     old_rules = loads_selection_rules(original_toml)
     new_rules = loads_selection_rules(proposal.proposed_toml)
-    circuit_16q = CircuitBuilder(16).t(0).cx(0, 1).build()
+    circuit_16q = CircuitBuilder(16).h(0).gate("t", 0).cx(0, 1).build()
 
     reg = EngineRegistry(
         [
