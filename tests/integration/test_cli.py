@@ -191,7 +191,7 @@ def test_cli_bench_isolated_generates_valid_result_with_environment(tmp_path: Pa
 def test_cli_report_generates_md_csv_and_json_from_run_output(tmp_path: Path) -> None:
     run_dir = tmp_path / "runs"
     rep_dir = tmp_path / "reports"
-    proc_run = _run_cli(
+    proc_run = _cli(
         "run",
         "grover.v1",
         "--params",
@@ -204,7 +204,7 @@ def test_cli_report_generates_md_csv_and_json_from_run_output(tmp_path: Path) ->
     assert proc_run.returncode == EXIT_OK, proc_run.stderr
     run_id = json.loads(proc_run.stdout)["run_id"]
 
-    proc_rep = _run_cli(
+    proc_rep = _cli(
         "report",
         str(run_dir),
         "--format",

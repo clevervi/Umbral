@@ -21,7 +21,7 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, Literal, cast
+from typing import Final, Literal, cast
 
 from umbral.core.contracts import JSONValue
 from umbral.core.hardware_record import (
@@ -106,7 +106,7 @@ class ReportRow:
 
     def to_dict(self) -> dict[str, JSONValue]:
         """Serializa la fila a un diccionario JSON puro (sin ``NaN`` ni infinitos)."""
-        extra: dict[str, JSONValue] = {k: v for k, v in sorted(self.extra_summary.items())}
+        extra = cast("dict[str, JSONValue]", dict(sorted(self.extra_summary.items())))
         return {
             "run_id": self.run_id,
             "result_kind": self.result_kind,
@@ -144,31 +144,41 @@ class ReportBundle:
         return tuple(row for row in self.rows if row.result_kind == kind)
 
 
-def _nested_str(mapping: Mapping[str, Any], section: str, key: str) -> str:
-    block = mapping.get(section)
-    if isinstance(block, Mapping):
-        val = block.get(key)
-        return "" if val is None else str(val)
-    return ""
+def _as_map(val: object) -> Mapping[str, JSONValue]:
+    if isinstance(val, Mapping):
+        return cast("Mapping[str, JSONValue]", val)
+    return {}
 
 
-def _opt_float(mapping: Mapping[str, Any], key: str) -> float | None:
+def _as_list(val: object) -> list[JSONValue]:
+    if isinstance(val, list):
+        return cast("list[JSONValue]", val)
+    return []
+
+
+def _nested_str(mapping: Mapping[str, JSONValue], section: str, key: str) -> str:
+    block = _as_map(mapping.get(section))
+    val = block.get(key)
+    return "" if val is None else str(val)
+
+
+def _opt_float(mapping: Mapping[str, JSONValue], key: str) -> float | None:
     val = mapping.get(key)
     if isinstance(val, (int, float)) and not isinstance(val, bool):
         return float(val)
     return None
 
 
-def _is_compacted_history_record(data: Mapping[str, Any]) -> bool:
-    hist = data.get("_history")
-    return isinstance(hist, Mapping) and bool(hist.get("compacted", False))
+def _is_compacted_history_record(data: Mapping[str, JSONValue]) -> bool:
+    hist = _as_map(data.get("_history"))
+    return bool(hist.get("compacted", False))
 
 
-def _strip_history_meta(data: Mapping[str, Any]) -> dict[str, Any]:
+def _strip_history_meta(data: Mapping[str, JSONValue]) -> dict[str, JSONValue]:
     return {k: v for k, v in data.items() if k != "_history"}
 
 
-def _row_from_result_dict(data: Mapping[str, Any], source: str) -> ReportRow:
+def _row_from_result_dict(data: Mapping[str, JSONValue], source: str) -> ReportRow:
     clean = _strip_history_meta(data)
     if not _is_compacted_history_record(data):
         try:
@@ -184,19 +194,17 @@ def _row_from_result_dict(data: Mapping[str, Any], source: str) -> ReportRow:
     if kind not in ("simulated", "theoretical"):
         raise ReportInputError(f"{source}: result_kind inesperado {kind!r}")
 
-    summary = clean.get("summary")
-    summary_map = summary if isinstance(summary, Mapping) else {}
-    metrics = clean.get("metrics")
+    summary_map = _as_map(clean.get("summary"))
+    metrics_list = _as_list(clean.get("metrics"))
     rep_float = _opt_float(summary_map, "repetitions")
     if rep_float is not None:
         reps: int | None = round(rep_float)
-    elif isinstance(metrics, Sequence):
-        reps = len(metrics)
+    elif isinstance(clean.get("metrics"), list):
+        reps = len(metrics_list)
     else:
         reps = None
 
-    env = clean.get("environment")
-    env_map = env if isinstance(env, Mapping) else {}
+    env_map = _as_map(clean.get("environment"))
     img_os = _nested_str(env_map, "ci", "ImageOS") or _nested_str(env_map, "runner", "image_os")
     img_ver = _nested_str(env_map, "ci", "ImageVersion") or _nested_str(
         env_map, "runner", "image_version"
@@ -213,7 +221,7 @@ def _row_from_result_dict(data: Mapping[str, Any], source: str) -> ReportRow:
         "fidelity_median",
     }
     extra_summary = {
-        str(k): float(v)
+        k: float(v)
         for k, v in summary_map.items()
         if k not in known_summary and isinstance(v, (int, float)) and not isinstance(v, bool)
     }
@@ -243,33 +251,30 @@ def _row_from_result_dict(data: Mapping[str, Any], source: str) -> ReportRow:
     )
 
 
-def _hardware_verdict(upgraded: Mapping[str, Any]) -> tuple[str, str]:
-    analysis = upgraded.get("analysis")
-    if isinstance(analysis, Mapping) and isinstance(analysis.get("verdict"), str):
+def _hardware_verdict(upgraded: Mapping[str, JSONValue]) -> tuple[str, str]:
+    analysis = _as_map(upgraded.get("analysis"))
+    if isinstance(analysis.get("verdict"), str):
         return str(analysis["verdict"]), str(analysis.get("criterion", ""))
-    circuits = upgraded.get("circuits")
-    if isinstance(circuits, Sequence) and circuits:
-        first = circuits[0]
-        if isinstance(first, Mapping):
-            val = first.get("validation")
-            if isinstance(val, Mapping) and isinstance(val.get("verdict"), str):
-                return str(val["verdict"]), str(val.get("criterion", ""))
+    circuits = _as_list(upgraded.get("circuits"))
+    if circuits:
+        first = _as_map(circuits[0])
+        val = _as_map(first.get("validation"))
+        if isinstance(val.get("verdict"), str):
+            return str(val["verdict"]), str(val.get("criterion", ""))
     return str(upgraded.get("status", "")), ""
 
 
-def _row_from_hardware_dict(data: Mapping[str, Any], source: str) -> ReportRow:
+def _row_from_hardware_dict(data: Mapping[str, JSONValue], source: str) -> ReportRow:
     try:
         validate_hardware_run_dict(data)
     except HardwareRunValidationError as exc:
         raise ReportInputError(f"{source}: {exc}") from exc
-    upgraded = upgrade_hardware_run(data)
+    upgraded = cast("Mapping[str, JSONValue]", upgrade_hardware_run(data))
     verdict_status, verdict_detail = _hardware_verdict(upgraded)
-    circuits = upgraded.get("circuits")
-    n_circuits = len(circuits) if isinstance(circuits, Sequence) else None
-    job = upgraded.get("job")
-    qpu_s = _opt_float(job, "qpu_seconds") if isinstance(job, Mapping) else None
-    execution = upgraded.get("execution")
-    shots = _opt_float(execution, "shots") if isinstance(execution, Mapping) else None
+    circuits = _as_list(upgraded.get("circuits"))
+    n_circuits = len(circuits) if isinstance(upgraded.get("circuits"), list) else None
+    qpu_s = _opt_float(_as_map(upgraded.get("job")), "qpu_seconds")
+    shots = _opt_float(_as_map(upgraded.get("execution")), "shots")
     extra: dict[str, float] = {}
     if shots is not None:
         extra["shots"] = shots
@@ -301,7 +306,7 @@ def _row_from_hardware_dict(data: Mapping[str, Any], source: str) -> ReportRow:
     )
 
 
-def _normalize_object(data: Mapping[str, Any], source: str) -> ReportRow:
+def _normalize_object(data: Mapping[str, JSONValue], source: str) -> ReportRow:
     if data.get("record_type") == "hardware_run":
         return _row_from_hardware_dict(data, source)
     return _row_from_result_dict(data, source)
@@ -333,9 +338,9 @@ def _load_file_rows(path: Path) -> list[ReportRow]:
         parsed = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ReportInputError(f"{path}: JSON mal formado ({exc})") from exc
-    if not isinstance(parsed, Mapping):
+    if not isinstance(parsed, dict):
         raise ReportInputError(f"{path}: se esperaba un objeto JSON")
-    return [_normalize_object(parsed, path.name)]
+    return [_normalize_object(cast("Mapping[str, JSONValue]", parsed), path.name)]
 
 
 def _parse_jsonl_lines(lines: Sequence[str], path: Path) -> list[ReportRow]:
@@ -348,9 +353,11 @@ def _parse_jsonl_lines(lines: Sequence[str], path: Path) -> list[ReportRow]:
             parsed = json.loads(stripped)
         except json.JSONDecodeError as exc:
             raise ReportInputError(f"{path}:{lineno}: JSONL mal formado ({exc})") from exc
-        if not isinstance(parsed, Mapping):
+        if not isinstance(parsed, dict):
             raise ReportInputError(f"{path}:{lineno}: cada línea JSONL debe ser un objeto JSON")
-        rows.append(_normalize_object(parsed, f"{path.name}:{lineno}"))
+        rows.append(
+            _normalize_object(cast("Mapping[str, JSONValue]", parsed), f"{path.name}:{lineno}")
+        )
     return rows
 
 
