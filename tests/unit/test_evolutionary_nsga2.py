@@ -121,6 +121,7 @@ def test_nsga2_converges_on_zdt1_persists_reproducibly_and_plots_svg(tmp_path: P
     assert run1.strategy == "nsga2"
     assert run1.stop_reason == "max_trials"
     assert len(run1.trials) == 1200
+    assert len(run2.pareto_trials) == len(run1.pareto_trials)
     assert pareto1.read_text(encoding="utf-8") == pareto2.read_text(encoding="utf-8")
     assert trials1.read_text(encoding="utf-8") == trials2.read_text(encoding="utf-8")
     assert len(load_trials_jsonl(trials1)) == 1200
@@ -172,7 +173,7 @@ def test_nsga2_converges_on_zdt1_persists_reproducibly_and_plots_svg(tmp_path: P
         y_direction="min",
     )
     assert "pareto-frontier" in svg
-    root = ElementTree.fromstring(svg)
+    root = ElementTree.fromstring(svg)  # noqa: S314 - SVG generado localmente por plot_pareto_svg
     assert root.tag.endswith("svg")
 
 

@@ -39,7 +39,6 @@ from umbral.optimization.harness import (
 )
 from umbral.optimization.space import (
     BoolParam,
-    CategoricalParam,
     FloatParam,
     IntParam,
     ParamValue,
@@ -150,9 +149,9 @@ def crowding_distance(
     if m_size == 0:
         return {}
     if m_size <= 2:
-        return {idx: math.inf for idx in front}
+        return dict.fromkeys(front, math.inf)
 
-    distances: dict[int, float] = {idx: 0.0 for idx in front}
+    distances: dict[int, float] = dict.fromkeys(front, 0.0)
     n_obj = len(vectors[front[0]])
     for obj_i in range(n_obj):
         ordered = sorted(front, key=lambda idx: (vectors[idx][obj_i], idx))
@@ -265,7 +264,7 @@ def _crossover_and_mutate(
             if rng.random() < mut_p:
                 if isinstance(spec, BoolParam):
                     picked = not bool(picked)
-                elif isinstance(spec, CategoricalParam):
+                else:
                     picked = rng.choice(spec.choices)
             child[spec.name] = picked
     return child
@@ -355,10 +354,13 @@ def save_pareto_front_json(run: OptimizationRun, path: Path) -> int:
 
 def load_pareto_front_json(path: Path) -> dict[str, JSONValue]:
     """Carga un frente de Pareto persistido por :func:`save_pareto_front_json`."""
-    parsed = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(parsed, dict) or parsed.get("schema_version") != PARETO_SCHEMA_VERSION:
+    parsed = cast("object", json.loads(path.read_text(encoding="utf-8")))
+    if not isinstance(parsed, dict):
         raise ValueError(f"formato de frente de Pareto inválido en {path}")
-    return cast("dict[str, JSONValue]", parsed)
+    data = cast("dict[str, JSONValue]", parsed)
+    if data.get("schema_version") != PARETO_SCHEMA_VERSION:
+        raise ValueError(f"formato de frente de Pareto inválido en {path}")
+    return data
 
 
 def _budget_exhausted(
@@ -435,10 +437,10 @@ def nsga2_search(
         combined = population + offspring
         order, _, _ = _rank_population(combined)
         population = [combined[i] for i in order[: opts.population_size]]
-    else:
-        final_reason = _budget_exhausted(len(trials), start, search)
-        if final_reason is not None:
-            stop_reason = final_reason
+
+    final_reason = _budget_exhausted(len(trials), start, search)
+    if final_reason is not None:
+        stop_reason = final_reason
 
     elapsed = max(0.0, search.clock() - start)
     if search.out_jsonl is not None:
