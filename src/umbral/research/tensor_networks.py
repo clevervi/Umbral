@@ -174,8 +174,8 @@ def estimate_circuit_contraction_cost(circuit: Circuit) -> CircuitContractionEst
                 cut_counts[cut] += 1
 
     max_cut = max(cut_counts, default=0)
-    # Cota efectiva por corte: min(cruces, min(izquierda, derecha)).
-    eff_widths = [min(cut_counts[c], min(c + 1, n - c - 1)) for c in range(max(0, n - 1))]
+    # Cota efectiva por corte: min(cruces, izquierda, derecha).
+    eff_widths = [min(cut_counts[c], c + 1, n - c - 1) for c in range(max(0, n - 1))]
     treewidth = max(eff_widths, default=1)
     max_bond_upper = 1 << treewidth
     # Tamaño máximo de tensor al aplicar una puerta 2q en MPS: 4 * chi^2 (tope 2^n).
@@ -404,6 +404,29 @@ def summarize_bond_tradeoff(
     )
 
 
+def _validate_probabilities(family: str, n: int, probs: Mapping[str, float]) -> Verdict:
+    total = math.fsum(probs.values())
+    if abs(total - 1.0) > 1e-5:
+        return Verdict("fail", f"distribución no normalizada: suma={total:.6f}")
+    if any(len(bits) != n for bits in probs):
+        return Verdict("fail", f"anchura de bitstring distinta de {n}")
+    if family == "qft":
+        expected = 1.0 / float(1 << n)
+        max_err = max(abs(probs.get(format(i, f"0{n}b"), 0.0) - expected) for i in range(1 << n))
+        if max_err <= QFT_PROB_TOLERANCE:
+            return Verdict(
+                "pass",
+                f"QFT uniforme exacta en {n} qubits (max_err={max_err:.2e})",
+                max_error=max_err,
+            )
+        return Verdict("fail", f"QFT difiere de 1/2^{n} en {max_err:.2e}", max_error=max_err)
+    return Verdict(
+        "pass",
+        f"circuito layered_random válido en {n} qubits ({len(probs)} estados con soporte)",
+        max_error=abs(total - 1.0),
+    )
+
+
 class TensorNetworksExperiment:
     """Experimento ``tensor_networks.v1`` (protocolo :class:`~umbral.core.contracts.Experiment`)."""
 
@@ -447,38 +470,10 @@ class TensorNetworksExperiment:
         n = _check_int("num_qubits", params["num_qubits"], low=2, high=MAX_QUBITS)
 
         if output.probabilities is not None:
-            probs = output.probabilities
-            total = math.fsum(probs.values())
-            if abs(total - 1.0) > 1e-5:
-                return Verdict("fail", f"distribución no normalizada: suma={total:.6f}")
-            if any(len(bits) != n for bits in probs):
-                return Verdict("fail", f"anchura de bitstring distinta de {n}")
-            if family == "qft":
-                expected = 1.0 / float(1 << n)
-                max_err = max(
-                    abs(probs.get(format(i, f"0{n}b"), 0.0) - expected) for i in range(1 << n)
-                )
-                if max_err <= QFT_PROB_TOLERANCE:
-                    return Verdict(
-                        "pass",
-                        f"QFT uniforme exacta en {n} qubits (max_err={max_err:.2e})",
-                        max_error=max_err,
-                    )
-                return Verdict(
-                    "fail",
-                    f"QFT difiere de 1/2^{n} en {max_err:.2e}",
-                    max_error=max_err,
-                )
-            return Verdict(
-                "pass",
-                f"circuito layered_random válido en {n} qubits ({len(probs)} estados con soporte)",
-                max_error=abs(total - 1.0),
-            )
-
+            return _validate_probabilities(family, n, output.probabilities)
         if output.counts is not None:
             shots = sum(output.counts.values())
             if shots <= 0 or any(len(bits) != n for bits in output.counts):
                 return Verdict("fail", "cuentas vacías o con anchura inválida")
             return Verdict("pass", f"muestreo válido en {n} qubits ({shots} shots)")
-
         return Verdict("inconclusive", "la salida no contiene probabilities ni counts")
