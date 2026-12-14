@@ -1,0 +1,221 @@
+{
+  "engine": {
+    "method": "statevector",
+    "name": "reference",
+    "precision": "complex128",
+    "version": "0.1.0"
+  },
+  "environment": {
+    "captured_at": "2026-12-14T19:10:07.327864Z",
+    "ci": {
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_REF": "refs/heads/main",
+      "GITHUB_REPOSITORY": "clevervi/Umbral",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "49369103397",
+      "GITHUB_SHA": "a4341a6b8a15fc33cd0d5876ef0bb8fe23792f38",
+      "GITHUB_WORKFLOW": "nightly",
+      "ImageOS": "ubuntu26",
+      "ImageVersion": "20261129.15.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_ENVIRONMENT": "github-hosted",
+      "RUNNER_OS": "Linux"
+    },
+    "cpu": {
+      "affinity_cpus": 4,
+      "avx": true,
+      "avx2": true,
+      "avx512": true,
+      "avx512_flags": [
+        "avx512_bf16",
+        "avx512_bitalg",
+        "avx512_vbmi2",
+        "avx512_vnni",
+        "avx512_vpopcntdq",
+        "avx512bw",
+        "avx512cd",
+        "avx512dq",
+        "avx512f",
+        "avx512ifma",
+        "avx512vbmi",
+        "avx512vl"
+      ],
+      "fma": true,
+      "logical_cpus": 4,
+      "model": "AMD EPYC 9V74 80-Core Processor",
+      "neon": false,
+      "os_cpu_count": 4,
+      "sve": false,
+      "sve2": false
+    },
+    "format": "environment.v1",
+    "git": {
+      "branch": "main",
+      "dirty": true,
+      "sha": "a4341a6b8a15fc33cd0d5876ef0bb8fe23792f38"
+    },
+    "memory": {
+      "available_bytes": 15714996224,
+      "swap_total_bytes": 3221221376,
+      "total_bytes": 16759431168
+    },
+    "memory_available_bytes": 15714996224,
+    "os": {
+      "machine": "x86_64",
+      "pretty_name": "Ubuntu 26.04.1 LTS",
+      "release": "7.0.0-1020-azure",
+      "system": "Linux",
+      "version_id": "26.04"
+    },
+    "packages": {
+      "cirq-core": null,
+      "cotengra": null,
+      "jsonschema": "4.26.0",
+      "numpy": "2.5.5",
+      "pymatching": null,
+      "qiskit": null,
+      "qiskit-aer": null,
+      "qiskit-ibm-runtime": null,
+      "qsimcirq": null,
+      "quimb": null,
+      "stim": null,
+      "umbral": "0.1.0"
+    },
+    "python": {
+      "implementation": "CPython",
+      "version": "3.12.16"
+    }
+  },
+  "evidence_class": "simulated",
+  "experiment_id": "tensor_networks.v1",
+  "metrics": [
+    {
+      "cpu_s": 0.010000000000000009,
+      "cpu_system_s": 0.0,
+      "cpu_user_s": 0.010000000000000009,
+      "depth": 12.0,
+      "multi_qubit_gates": 0.0,
+      "num_qubits": 6.0,
+      "one_qubit_gates": 48.0,
+      "peak_rss_bytes": 59248640.0,
+      "total_gates": 58.0,
+      "two_qubit_gates": 10.0,
+      "wall_s": 0.001447733
+    },
+    {
+      "cpu_s": 0.0,
+      "cpu_system_s": 0.0,
+      "cpu_user_s": 0.0,
+      "depth": 12.0,
+      "multi_qubit_gates": 0.0,
+      "num_qubits": 6.0,
+      "one_qubit_gates": 48.0,
+      "peak_rss_bytes": 59248640.0,
+      "total_gates": 58.0,
+      "two_qubit_gates": 10.0,
+      "wall_s": 0.001456797
+    },
+    {
+      "cpu_s": 0.010000000000000009,
+      "cpu_system_s": 0.0,
+      "cpu_user_s": 0.010000000000000009,
+      "depth": 12.0,
+      "multi_qubit_gates": 0.0,
+      "num_qubits": 6.0,
+      "one_qubit_gates": 48.0,
+      "peak_rss_bytes": 59248640.0,
+      "total_gates": 58.0,
+      "two_qubit_gates": 10.0,
+      "wall_s": 0.001453782
+    },
+    {
+      "cpu_s": 0.010000000000000009,
+      "cpu_system_s": 0.0,
+      "cpu_user_s": 0.010000000000000009,
+      "depth": 12.0,
+      "multi_qubit_gates": 0.0,
+      "num_qubits": 6.0,
+      "one_qubit_gates": 48.0,
+      "peak_rss_bytes": 59248640.0,
+      "total_gates": 58.0,
+      "two_qubit_gates": 10.0,
+      "wall_s": 0.001448464
+    },
+    {
+      "cpu_s": 0.0,
+      "cpu_system_s": 0.0,
+      "cpu_user_s": 0.0,
+      "depth": 12.0,
+      "multi_qubit_gates": 0.0,
+      "num_qubits": 6.0,
+      "one_qubit_gates": 48.0,
+      "peak_rss_bytes": 59248640.0,
+      "total_gates": 58.0,
+      "two_qubit_gates": 10.0,
+      "wall_s": 0.001467583
+    }
+  ],
+  "params": {
+    "depth": 4,
+    "entangler": "cz",
+    "family": "layered_random",
+    "num_qubits": 6,
+    "seed": 0
+  },
+  "result_kind": "simulated",
+  "run_id": "01a275f6-57a0-7459-ab4f-b4d9b628c644",
+  "schema_version": "1",
+  "seeds": {
+    "repetitions": [
+      12504684419461627689,
+      4705530381101794602,
+      7775966723611781982,
+      9143207267085865092,
+      17861942620491512389
+    ],
+    "root": 0
+  },
+  "selection_reason": "motor pedido por CLI: reference",
+  "summary": {
+    "cpu_s_ci95_high": 0.010000000000000009,
+    "cpu_s_ci95_low": 0.0,
+    "cpu_s_iqr": 0.010000000000000009,
+    "cpu_s_max": 0.010000000000000009,
+    "cpu_s_mean": 0.006000000000000005,
+    "cpu_s_median": 0.010000000000000009,
+    "cpu_s_min": 0.0,
+    "cpu_s_q1": 0.0,
+    "cpu_s_q3": 0.010000000000000009,
+    "depth": 12.0,
+    "multi_qubit_gates": 0.0,
+    "num_qubits": 6.0,
+    "one_qubit_gates": 48.0,
+    "peak_rss_bytes_ci95_high": 59248640.0,
+    "peak_rss_bytes_ci95_low": 59248640.0,
+    "peak_rss_bytes_iqr": 0.0,
+    "peak_rss_bytes_max": 59248640.0,
+    "peak_rss_bytes_mean": 59248640.0,
+    "peak_rss_bytes_median": 59248640.0,
+    "peak_rss_bytes_min": 59248640.0,
+    "peak_rss_bytes_q1": 59248640.0,
+    "peak_rss_bytes_q3": 59248640.0,
+    "repetitions": 5.0,
+    "total_gates": 58.0,
+    "two_qubit_gates": 10.0,
+    "wall_s_ci95_high": 0.001467583,
+    "wall_s_ci95_low": 0.001447733,
+    "wall_s_iqr": 8.332999999999908e-06,
+    "wall_s_max": 0.001467583,
+    "wall_s_mean": 0.0014548718,
+    "wall_s_median": 0.001453782,
+    "wall_s_min": 0.001447733,
+    "wall_s_q1": 0.001448464,
+    "wall_s_q3": 0.001456797,
+    "warmup": 1.0
+  },
+  "verdict": {
+    "detail": "5/5 repeticiones superadas",
+    "max_error": 0.0,
+    "status": "pass"
+  }
+}

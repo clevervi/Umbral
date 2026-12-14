@@ -1,6 +1,6 @@
 # Sonda de entorno del runner
 
-Issue: [#11](https://github.com/clevervi/Umbral/issues/11) (R01, M0). Estado: **herramienta lista, datos pendientes**.
+Issue: [#11](https://github.com/clevervi/Umbral/issues/11) (R01, M0). Estado: **recolección en curso (1 de 5 días distintos registrados)**.
 
 ## Objetivo
 
@@ -50,8 +50,9 @@ Ninguna cifra se publica aquí sin enlace al run que la produjo. El criterio de 
 
 | Fecha (UTC) | Run | Runner / imagen | CPU | vCPU | AVX2 / AVX-512 | RAM total | Disco libre `/` | CV bucle |
 |---|---|---|---|---|---|---|---|---|
-| — | pendiente | — | — | — | — | — | — | — |
+| 2026-12-14 19:10 | [#49369107003](https://github.com/clevervi/Umbral/actions/runs/49369107003) | `ubuntu-latest` (`ubuntu26` `20261129.15.1`) | AMD EPYC 9V74 80-Core Processor | 4 | sí / sí | 15,61 GiB | 86,76 GiB | 1,01 % |
+| 2026-12-14 19:10 | [#49369107003](https://github.com/clevervi/Umbral/actions/runs/49369107003) | `ubuntu-24.04-arm` (`ubuntu24-arm64` `20261207.207.1`) | Neoverse-N2 | 4 | no / no | 15,57 GiB | 105,71 GiB | 0,09 % |
 
 ## Conclusiones
 
-Pendientes hasta reunir las 5 ejecuciones.
+Pendientes hasta reunir las 5 ejecuciones en días distintos (actualmente: 1/5).
