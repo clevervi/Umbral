@@ -1,8 +1,9 @@
-"""Motor de benchmarks de UMBRAL (#44, #46, METHODOLOGY §3).
+"""Motor de benchmarks de UMBRAL (#44, #45, #46, METHODOLOGY §3, UMBRAL-0013).
 
 Reexporta las utilidades de estadística (:mod:`umbral.benchmarking.stats`), ejecución con
-aislamiento por subproceso (:mod:`umbral.benchmarking.runner`) y comparación A/B intercalada
-(:mod:`umbral.benchmarking.compare`).
+aislamiento por subproceso (:mod:`umbral.benchmarking.runner`), comparación A/B intercalada
+(:mod:`umbral.benchmarking.compare`) y almacenamiento/compactación del historial
+(:mod:`umbral.benchmarking.storage`).
 """
 
 from umbral.benchmarking.compare import (
@@ -43,38 +44,72 @@ from umbral.benchmarking.stats import (
     percentile,
     summarize_samples,
 )
+from umbral.benchmarking.storage import (
+    ANNUAL_BUDGET_BYTES,
+    DEFAULT_FULL_RETENTION_DAYS,
+    MAX_BASELINES,
+    MAX_RECORD_BYTES,
+    SUMMARY_CSV_COLUMNS,
+    CompactionOptions,
+    CompactionStats,
+    GrowthEstimate,
+    StoragePolicy,
+    append_history_record,
+    compact_history,
+    compact_record,
+    estimate_annual_growth,
+    export_summary_csv,
+    read_jsonl,
+    record_from_result,
+)
 
 __all__ = [
+    "ANNUAL_BUDGET_BYTES",
     "DEFAULT_ALPHA",
     "DEFAULT_BOOTSTRAP_RESAMPLES",
     "DEFAULT_CONFIDENCE",
+    "DEFAULT_FULL_RETENTION_DAYS",
     "DEFAULT_MIN_EFFECT",
     "DEFAULT_REPETITIONS",
     "DEFAULT_WARMUP",
+    "MAX_BASELINES",
+    "MAX_RECORD_BYTES",
+    "SUMMARY_CSV_COLUMNS",
     "Arm",
     "BenchmarkConfig",
     "BenchmarkRequest",
     "CallableBenchmark",
     "CircuitMetrics",
+    "CompactionOptions",
+    "CompactionStats",
     "CompareConfig",
     "ComparisonReport",
     "ComparisonVerdict",
     "Direction",
+    "GrowthEstimate",
     "InterleaveOrder",
     "InterleavedCallableComparison",
     "InterleavedExperimentComparison",
     "MannWhitneyResult",
     "MetricSummary",
+    "StoragePolicy",
+    "append_history_record",
     "benchmark_callable",
     "benchmark_experiment",
     "circuit_metrics",
+    "compact_history",
+    "compact_record",
     "compare_callables",
     "compare_experiments",
     "compare_results",
     "compare_samples",
     "current_peak_rss_bytes",
     "distribution_fidelity",
+    "estimate_annual_growth",
+    "export_summary_csv",
     "mann_whitney_u",
     "percentile",
+    "read_jsonl",
+    "record_from_result",
     "summarize_samples",
 ]
