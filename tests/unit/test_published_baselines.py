@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from umbral.benchmarking.storage import BASELINE_MAX_BYTES, BASELINE_MAX_COUNT
+from umbral.benchmarking.storage import MAX_BASELINES, MAX_RECORD_BYTES
 from umbral.core.validation import loads_result
 from umbral.reporting import build_report
 
@@ -24,12 +24,12 @@ EXPECTED_EXPERIMENTS = frozenset(
 def test_curated_baselines_are_valid_within_budget_and_reportable() -> None:
     files = sorted(BASELINES_DIR.glob("*.result.json"))
     assert len(files) >= len(EXPECTED_EXPERIMENTS)
-    assert len(files) <= BASELINE_MAX_COUNT
+    assert len(files) <= MAX_BASELINES
 
     seen_experiments: set[str] = set()
     for path in files:
         raw = path.read_text(encoding="utf-8")
-        assert len(raw.encode("utf-8")) <= BASELINE_MAX_BYTES, path.name
+        assert len(raw.encode("utf-8")) <= MAX_RECORD_BYTES, path.name
         result = loads_result(raw)
         assert result.verdict.status == "pass", path.name
         assert result.result_kind == "simulated", path.name
@@ -37,6 +37,6 @@ def test_curated_baselines_are_valid_within_budget_and_reportable() -> None:
 
     assert seen_experiments >= EXPECTED_EXPERIMENTS
 
-    bundle = build_report(BASELINES_DIR)
-    assert len(bundle.simulated_rows) == len(files)
-    assert bundle.hardware_rows == ()
+    bundle = build_report([BASELINES_DIR])
+    assert len(bundle.rows_for_kind("simulated")) == len(files)
+    assert bundle.rows_for_kind("hardware") == ()
