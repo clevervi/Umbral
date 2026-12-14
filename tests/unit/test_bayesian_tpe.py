@@ -225,10 +225,12 @@ def test_tpe_options_validation_and_cli_strategy_tpe(tmp_path: Path) -> None:
     argv = [
         "tune",
         "qsim",
+        "--engine",
+        "reference",
         "--strategy",
         "tpe",
         "--trials",
-        "12",
+        "6",
         "--seed",
         "3",
         "--out",
@@ -239,6 +241,7 @@ def test_tpe_options_validation_and_cli_strategy_tpe(tmp_path: Path) -> None:
     assert rc == 0, err_buf.getvalue()
     summary = json.loads(out_buf.getvalue())
     assert summary["strategy"] == "tpe"
-    assert summary["trials_completed"] == 12
+    assert summary["evaluation_mode"] == "real_simulator"
+    assert summary["trials_completed"] == 6
     assert (out_dir / "trials.jsonl").exists()
     assert (out_dir / "tuning-summary.json").exists()

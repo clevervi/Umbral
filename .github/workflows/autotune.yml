@@ -84,8 +84,10 @@ jobs:
           print("Entradas de autotune validadas.")
           PY
 
-      - name: Instalar entorno bloqueado
-        run: uv sync --locked
+      - name: Instalar entorno bloqueado con el extra del motor real
+        env:
+          UMBRAL_SPACE: ${{ inputs.space || 'qsim' }}
+        run: uv sync --locked --extra "$UMBRAL_SPACE"
 
       - name: Ejecutar búsqueda y generar propuesta
         env:
