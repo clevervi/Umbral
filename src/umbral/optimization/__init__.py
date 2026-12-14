@@ -1,8 +1,18 @@
-"""Optimización controlada de configuraciones allowlisted (#48, #49, #52, UMBRAL-0014).
+"""Optimización controlada de configuraciones allowlisted (#48, #49, #52, #53, UMBRAL-0014).
 
 Depende únicamente de :mod:`umbral.core` y :mod:`umbral.benchmarking` (``ARCHITECTURE.md`` §2).
 """
 
+from umbral.optimization.adaptive import (
+    DEFAULT_MIN_RELATIVE_GAIN,
+    SELECTION_RULES_PATH,
+    RuleAdaptationProposal,
+    RuleChange,
+    RuleChangeKind,
+    propose_rule_updates,
+    render_adaptation_report,
+    render_selection_rules_toml,
+)
 from umbral.optimization.harness import (
     TRIAL_SCHEMA_VERSION,
     Budget,
@@ -57,8 +67,10 @@ from umbral.optimization.space import (
 __all__ = [
     "ALLOWED_TARGET_FILES",
     "ALLOWED_TARGET_PREFIXES",
+    "DEFAULT_MIN_RELATIVE_GAIN",
     "KNOWLEDGE_SCHEMA_VERSION",
     "MIN_INDEPENDENT_RUNS",
+    "SELECTION_RULES_PATH",
     "SPACE_SCHEMA_VERSION",
     "TRIAL_SCHEMA_VERSION",
     "BoolParam",
@@ -83,6 +95,9 @@ __all__ = [
     "OptimizationRun",
     "ParamSpec",
     "ParamValue",
+    "RuleAdaptationProposal",
+    "RuleChange",
+    "RuleChangeKind",
     "SearchOptions",
     "SearchSpace",
     "StopReason",
@@ -92,8 +107,11 @@ __all__ = [
     "load_trials_jsonl",
     "loads_search_space_json",
     "loads_search_space_toml",
+    "propose_rule_updates",
     "random_search",
     "rank_evaluations",
+    "render_adaptation_report",
+    "render_selection_rules_toml",
     "save_trials_jsonl",
     "search_space_from_dict",
     "search_space_from_tunable_parameters",
