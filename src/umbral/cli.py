@@ -63,6 +63,7 @@ from umbral.engines.selection import (
 )
 from umbral.optimization import (
     Budget,
+    NSGA2Options,
     ParamValue,
     SearchOptions,
     SearchSpace,
@@ -70,6 +71,7 @@ from umbral.optimization import (
     builtin_engine_spaces,
     loads_search_space_json,
     loads_search_space_toml,
+    nsga2_search,
     random_search,
     tpe_search,
 )
@@ -790,6 +792,14 @@ def _cmd_tune(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     evaluator = _synthetic_space_evaluator(space)
     if args.strategy == "tpe":
         run = tpe_search(space, evaluator, options=TPEOptions(search=opts))
+    elif args.strategy == "nsga2":
+        pareto_out = None if args.out is None else Path(args.out) / "pareto-front.json"
+        pop = min(20, max(4, args.trials // 2)) if args.trials is not None else 20
+        run = nsga2_search(
+            space,
+            evaluator,
+            options=NSGA2Options(search=opts, population_size=pop, pareto_out_json=pareto_out),
+        )
     else:
         run = random_search(space, evaluator, options=opts)
     payload = run.to_dict()
@@ -815,7 +825,7 @@ def _add_tune_parser(subcommands: Any) -> None:
     )
     tune_p.add_argument(
         "--strategy",
-        choices=("random", "tpe"),
+        choices=("random", "tpe", "nsga2"),
         default="random",
         help="Estrategia de búsqueda (por defecto random).",
     )

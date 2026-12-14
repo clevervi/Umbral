@@ -1,4 +1,4 @@
-"""Optimización controlada de configuraciones allowlisted (#48, #49, #50, #52, #53, UMBRAL-0014).
+"""Optimización controlada de configuraciones allowlisted (#48-#53, UMBRAL-0014, UMBRAL-0015).
 
 Depende únicamente de :mod:`umbral.core` y :mod:`umbral.benchmarking` (``ARCHITECTURE.md`` §2).
 """
@@ -21,6 +21,19 @@ from umbral.optimization.bayesian import (
     TPEOptions,
     compare_tpe_vs_random,
     tpe_search,
+)
+from umbral.optimization.evolutionary import (
+    DEFAULT_CROSSOVER_PROB,
+    DEFAULT_ETA_CROSSOVER,
+    DEFAULT_ETA_MUTATION,
+    DEFAULT_POPULATION_SIZE,
+    PARETO_SCHEMA_VERSION,
+    NSGA2Options,
+    crowding_distance,
+    fast_non_dominated_sort,
+    load_pareto_front_json,
+    nsga2_search,
+    save_pareto_front_json,
 )
 from umbral.optimization.harness import (
     TRIAL_SCHEMA_VERSION,
@@ -77,12 +90,17 @@ from umbral.optimization.space import (
 __all__ = [
     "ALLOWED_TARGET_FILES",
     "ALLOWED_TARGET_PREFIXES",
+    "DEFAULT_CROSSOVER_PROB",
+    "DEFAULT_ETA_CROSSOVER",
+    "DEFAULT_ETA_MUTATION",
     "DEFAULT_GAMMA",
     "DEFAULT_MIN_RELATIVE_GAIN",
     "DEFAULT_N_EI_CANDIDATES",
+    "DEFAULT_POPULATION_SIZE",
     "DEFAULT_STARTUP_TRIALS",
     "KNOWLEDGE_SCHEMA_VERSION",
     "MIN_INDEPENDENT_RUNS",
+    "PARETO_SCHEMA_VERSION",
     "SELECTION_RULES_PATH",
     "SPACE_SCHEMA_VERSION",
     "TRIAL_SCHEMA_VERSION",
@@ -102,6 +120,7 @@ __all__ = [
     "KnowledgeBase",
     "KnowledgeEntry",
     "KnowledgeQuery",
+    "NSGA2Options",
     "ObjectiveDirection",
     "ObjectiveSpec",
     "ObjectiveTerm",
@@ -119,15 +138,20 @@ __all__ = [
     "TrialRecord",
     "builtin_engine_spaces",
     "compare_tpe_vs_random",
+    "crowding_distance",
     "evaluate_candidate",
+    "fast_non_dominated_sort",
+    "load_pareto_front_json",
     "load_trials_jsonl",
     "loads_search_space_json",
     "loads_search_space_toml",
+    "nsga2_search",
     "propose_rule_updates",
     "random_search",
     "rank_evaluations",
     "render_adaptation_report",
     "render_selection_rules_toml",
+    "save_pareto_front_json",
     "save_trials_jsonl",
     "search_space_from_dict",
     "search_space_from_tunable_parameters",
