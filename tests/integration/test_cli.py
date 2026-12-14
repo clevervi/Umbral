@@ -218,3 +218,16 @@ def test_cli_report_generates_md_csv_and_json_from_run_output(tmp_path: Path) ->
     for name in ("report.md", "report.csv", "report.json"):
         text = (rep_dir / name).read_text(encoding="utf-8")
         assert run_id in text
+
+
+def test_cli_tune_random_search_persists_trials_and_summary(tmp_path: Path) -> None:
+    tune_dir = tmp_path / "tune_out"
+    proc = _cli("tune", "qsim", "--trials", "5", "--seed", "49", "--out", str(tune_dir))
+    assert proc.returncode == EXIT_OK, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["strategy"] == "random_search"
+    assert summary["trials_completed"] == 5
+    assert summary["feasible_trials"] == 5
+    assert summary["best_trial"] is not None
+    assert (tune_dir / "trials.jsonl").is_file()
+    assert (tune_dir / "tuning-summary.json").is_file()

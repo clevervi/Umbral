@@ -47,7 +47,7 @@ from umbral.core.config import (
     load_experiments_dir,
     validate_parameters,
 )
-from umbral.core.contracts import EngineAdapter, JSONValue, Method, Params, Precision
+from umbral.core.contracts import EngineAdapter, JSONValue, Method, Params, Precision, Verdict
 from umbral.core.environment import capture_environment
 from umbral.core.lifecycle import LifecycleRun, RunRequest, run_experiment
 from umbral.core.registry import ExperimentRegistry
@@ -60,6 +60,16 @@ from umbral.engines.selection import (
     NoFeasibleEngineError,
     SelectionConstraints,
     select_backend,
+)
+from umbral.optimization import (
+    Budget,
+    ParamValue,
+    SearchOptions,
+    SearchSpace,
+    builtin_engine_spaces,
+    loads_search_space_json,
+    loads_search_space_toml,
+    random_search,
 )
 from umbral.reporting import (
     ReportInputError,
@@ -726,8 +736,98 @@ def _add_report_parser(subcommands: Any) -> None:
     )
 
 
+def _load_tune_space(target: str) -> SearchSpace:
+    builtins = builtin_engine_spaces()
+    if target in builtins:
+        return builtins[target]
+    path = Path(target)
+    if not path.is_file():
+        raise FileNotFoundError(f"espacio de búsqueda no encontrado: {target}")
+    text = path.read_text(encoding="utf-8")
+    if path.suffix.lower() == ".json":
+        return loads_search_space_json(text)
+    return loads_search_space_toml(text)
+
+
+def _synthetic_space_evaluator(
+    space: SearchSpace,
+) -> Any:
+    def _eval(candidate: Mapping[str, ParamValue], seed: int) -> tuple[dict[str, float], Verdict]:
+        del seed
+        score = 0.0
+        for p in space.parameters:
+            val = candidate[p.name]
+            if isinstance(val, bool):
+                score += 0.0 if val else 0.5
+            elif isinstance(val, (int, float)):
+                score += abs(float(val)) * 1e-3
+            else:
+                score += 0.01 * (len(val) % 5)
+        metrics: dict[str, float] = {
+            "wall_s_median": 0.01 + score,
+            "peak_rss_bytes_median": 32_000_000.0 + score * 1000.0,
+            "fidelity_median": 0.999,
+        }
+        for term in space.objective.terms:
+            metrics.setdefault(term.metric, 0.01 + score)
+        return metrics, Verdict("pass", "evaluación sintética")
+
+    return _eval
+
+
+def _cmd_tune(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    try:
+        space = _load_tune_space(args.space)
+        budget = Budget(max_trials=args.trials, max_wall_s=args.budget_s)
+        out_jsonl = None if args.out is None else Path(args.out) / "trials.jsonl"
+        opts = SearchOptions(budget=budget, seed=args.seed, out_jsonl=out_jsonl)
+    except (FileNotFoundError, OSError, ValueError) as exc:
+        err.write(f"error: {exc}\n")
+        return EXIT_USAGE
+
+    run = random_search(space, _synthetic_space_evaluator(space), options=opts)
+    payload = run.to_dict()
+    if args.out is not None:
+        out_dir = Path(args.out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        _atomic_write(
+            out_dir / "tuning-summary.json",
+            json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+        )
+    _emit_json(payload, out)
+    return EXIT_OK
+
+
+def _add_tune_parser(subcommands: Any) -> None:
+    tune_p: argparse.ArgumentParser = subcommands.add_parser(
+        "tune",
+        help="Ejecuta búsqueda reproducible de configuraciones dentro de la allowlist (#49).",
+    )
+    tune_p.add_argument(
+        "space",
+        help="Nombre de espacio incorporado (qsim, tn) o ruta a archivo TOML/JSON.",
+    )
+    tune_p.add_argument(
+        "--strategy",
+        choices=("random",),
+        default="random",
+        help="Estrategia de búsqueda (por defecto random).",
+    )
+    tune_p.add_argument("--trials", type=int, default=10, help="Presupuesto máximo de ensayos.")
+    tune_p.add_argument(
+        "--budget-s", type=float, default=None, help="Presupuesto máximo de tiempo en segundos."
+    )
+    tune_p.add_argument("--seed", type=int, default=0, help="Semilla raíz reproducible.")
+    tune_p.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Directorio de salida para trials.jsonl y tuning-summary.json.",
+    )
+
+
 def add_subcommands(subcommands: Any) -> None:
-    """Registra ``list``, ``validate``, ``run``, ``bench`` y ``report`` en el parser principal."""
+    """Registra ``list``, ``validate``, ``run``, ``bench``, ``report`` y ``tune``."""
     list_p: argparse.ArgumentParser = subcommands.add_parser(
         "list", help="Lista experimentos, motores y archivos TOML."
     )
@@ -788,12 +888,13 @@ def add_subcommands(subcommands: Any) -> None:
     )
     _add_bench_parser(subcommands)
     _add_report_parser(subcommands)
+    _add_tune_parser(subcommands)
 
 
 def dispatch(
     args: argparse.Namespace, *, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
-    """Despacha los subcomandos ``list``, ``validate``, ``run``, ``bench`` y ``report``."""
+    """Despacha los subcomandos del Core y utilidades (``list``..``tune``)."""
     stdout = sys.stdout if out is None else out
     stderr = sys.stderr if err is None else err
     if args.command == "list":
@@ -803,6 +904,7 @@ def dispatch(
         "run": _cmd_run,
         "bench": _cmd_bench,
         "report": _cmd_report,
+        "tune": _cmd_tune,
     }
     handler = handlers.get(args.command)
     if handler is not None:
