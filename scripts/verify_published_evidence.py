@@ -70,10 +70,12 @@ def _check_hardware_semantics(path: Path, data: dict[str, object]) -> list[str]:
         if data.get("status") != "done":
             errors.append(f"{path.name}: hardware_measured requiere status='done'")
         checks_raw = ev.get("checks")
-        if not isinstance(checks_raw, dict) or len(checks_raw) < 7:
+        if not isinstance(checks_raw, dict):
             errors.append(f"{path.name}: faltan las 7 comprobaciones de procedencia")
         else:
             checks = cast("dict[str, object]", checks_raw)
+            if len(checks) < 7:
+                errors.append(f"{path.name}: faltan las 7 comprobaciones de procedencia")
             failed = [k for k, v in checks.items() if v is not True]
             if failed:
                 errors.append(f"{path.name}: comprobaciones de procedencia falsas: {failed}")
