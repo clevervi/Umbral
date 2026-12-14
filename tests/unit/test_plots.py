@@ -82,9 +82,7 @@ def test_scaling_svg_has_valid_xml_error_bars_metadata_and_is_deterministic() ->
     assert payload["uncertainty"] == "IC 95 % bootstrap"
     assert payload["run_ids"] == ["run-001", "run-002", "run-003", "run-004", "run-005", "run-006"]
 
-    error_bars = [
-        el for el in root.iter(f"{SVG_NS}line") if el.attrib.get("class") == "error-bar"
-    ]
+    error_bars = [el for el in root.iter(f"{SVG_NS}line") if el.attrib.get("class") == "error-bar"]
     assert len(error_bars) == 6
     assert "<script" not in svg_a.lower()
 
@@ -111,9 +109,7 @@ def test_pareto_frontier_and_svg_include_2d_error_bars() -> None:
     assert payload["chart_type"] == "pareto"
     assert payload["run_ids"] == ["run-p1", "run-p2", "run-p3"]
 
-    error_bars = [
-        el for el in root.iter(f"{SVG_NS}line") if el.attrib.get("class") == "error-bar"
-    ]
+    error_bars = [el for el in root.iter(f"{SVG_NS}line") if el.attrib.get("class") == "error-bar"]
     # 2 barras (X e Y) por cada uno de los 3 puntos = 6.
     assert len(error_bars) == 6
     polylines = [
@@ -150,9 +146,7 @@ def test_qec_curve_svg_log_log_with_confidence_intervals() -> None:
     assert payload["chart_type"] == "qec_curve"
     assert payload["result_kind"] == "theoretical"
     assert payload["evidence_class"] == "estimated"
-    error_bars = [
-        el for el in root.iter(f"{SVG_NS}line") if el.attrib.get("class") == "error-bar"
-    ]
+    error_bars = [el for el in root.iter(f"{SVG_NS}line") if el.attrib.get("class") == "error-bar"]
     assert len(error_bars) == 4
 
 
