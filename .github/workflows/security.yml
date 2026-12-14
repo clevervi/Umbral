@@ -41,11 +41,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      # contents: read para clonar el código; actions: read requerido por el analizador de
-      # workflows; security-events: write para subir resultados SARIF a Code Scanning.
-      contents: read
-      actions: read
-      security-events: write
+      contents: read # clonar el repositorio para analizarlo con CodeQL
+      actions: read # requerido por el analizador CodeQL para workflows de Actions
+      security-events: write # subir resultados SARIF a GitHub Code Scanning
     strategy:
       fail-fast: false
       matrix:
