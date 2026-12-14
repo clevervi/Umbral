@@ -28,8 +28,8 @@ No se añade el extra opcional `umbral[tune]` con Optuna mientras los espacios d
 
 La función [`compare_tpe_vs_random`](../../src/umbral/optimization/bayesian.py) compara `tpe_search` frente a `random_search` con las mismas semillas raíz, idéntico presupuesto y prueba bilateral de Mann-Whitney U (`umbral.benchmarking.compare.mann_whitney_u`):
 
-1. **Función sintética mixta 4D (no convexa, continua + entera + categórica)** — probada en `tests/unit/test_bayesian_tpe.py` con 12 semillas independientes y presupuesto de 45 ensayos: TPE supera a Random Search con significación estadística (`p_value < 0,05`, `cliffs_delta < 0`).
-2. **Caso de ajuste de parámetros de motor con restricción dura** (espacio mixto estilo `qsim`/`tn` con `cpu_threads`, `max_fused_gate_size`, `max_bond`, `optimizer` y región no factible por memoria/corrección) — probado con 12 semillas independientes y 40 ensayos: al enviar los ensayos inválidos a `g(x)`, TPE concentra la búsqueda en la región factible óptima y supera a Random Search con `p_value < 0,05`.
+1. **Función sintética mixta 4D (no convexa, continua lineal/log + entera + categórica)** — probada en `tests/unit/test_bayesian_tpe.py` con 12 semillas (`10..21`) y presupuesto de 45 ensayos (`startup_trials=8`): mediana Random Search = `3,338` frente a TPE = `0,244` (`p = 0,0011`, delta de Cliff = `-0,750`, TPE gana 9/12 semillas).
+2. **Caso de ajuste de parámetros de motor con restricción dura** (espacio mixto estilo `qsim`/`tn` con `cpu_threads`, `max_fused_gate_size`, `max_bond`, `optimizer`, `compress` y región no factible por memoria/corrección) — probado con 12 semillas (`100..111`) y 40 ensayos (`startup_trials=8`): al enviar los ensayos inválidos a `g(x)`, mediana Random Search = `1,202 s` frente a TPE = `0,599 s` (`p = 0,0042`, delta de Cliff = `-0,694`, TPE gana 10/12 semillas).
 3. **Limitación honesta:** en rejillas discretas diminutas (por ejemplo `<= 16` combinaciones totales como el espacio mínimo actual de `qsim`), Random Search ya cubre casi todo el dominio en 20 ensayos y TPE no aporta ganancia relevante frente a Random Search o enumeración.
 
 ## Consecuencias

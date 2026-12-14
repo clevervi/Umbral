@@ -63,7 +63,6 @@ DEFAULT_N_EI_CANDIDATES: Final = 24
 
 _MIN_BANDWIDTH: Final = 0.05
 _MAX_BANDWIDTH: Final = 0.45
-_DEFAULT_BANDWIDTH: Final = 0.20
 _SQRT_2PI: Final = math.sqrt(2.0 * math.pi)
 _SQRT_2: Final = math.sqrt(2.0)
 
@@ -175,17 +174,6 @@ def _from_unit(spec: FloatParam | IntParam, unit: float) -> ParamValue:
     return int(snapped)
 
 
-def _kde_bandwidth(units: Sequence[float]) -> float:
-    n = len(units)
-    if n <= 1:
-        return _DEFAULT_BANDWIDTH
-    stdev = statistics.pstdev(units)
-    if stdev <= 1e-9:
-        return _MIN_BANDWIDTH
-    bw = 1.06 * stdev * (n ** (-0.2))
-    return min(_MAX_BANDWIDTH, max(_MIN_BANDWIDTH, bw))
-
-
 def _trunc_normal_logpdf(x: float, mean: float, sigma: float) -> float:
     z_lo = (0.0 - mean) / sigma
     z_hi = (1.0 - mean) / sigma
@@ -202,20 +190,44 @@ def _sample_trunc_normal(rng: random.Random, mean: float, sigma: float) -> float
     return min(1.0, max(0.0, rng.gauss(mean, sigma)))
 
 
+def _component_sigmas(obs_units: Sequence[float]) -> tuple[float, ...]:
+    """Anchos de banda adaptativos por componente (Bergstra et al., 2011 / Optuna TPE).
+
+    Cada observación toma el máximo entre las distancias a sus vecinos ordenados (incluyendo el
+    centro del prior 0,5) y un suelo que decrece como ``1 / (n + 1)``, evitando colapso prematuro
+    cuando ``n`` es pequeño y afinando la explotación conforme crecen los ensayos buenos.
+    """
+    n = len(obs_units)
+    if n == 0:
+        return ()
+    floor = max(_MIN_BANDWIDTH, 1.0 / float(n + 2))
+    # Ordenamos junto con el centro del prior (0.5) para calcular distancias a vecinos.
+    pts = sorted([*obs_units, 0.5])
+    # Mapa de cada valor único a su ancho de banda por vecino.
+    bw_by_val: dict[float, float] = {}
+    for idx, val in enumerate(pts):
+        left = val - pts[idx - 1] if idx > 0 else val
+        right = pts[idx + 1] - val if idx + 1 < len(pts) else 1.0 - val
+        bw = max(left, right, floor)
+        bw_by_val[val] = min(_MAX_BANDWIDTH, max(bw_by_val.get(val, 0.0), bw))
+    return tuple(bw_by_val[u] for u in obs_units)
+
+
 def _numeric_log_density(
     unit_x: float,
     obs_units: Sequence[float],
     prior_weight: float,
 ) -> float:
     n = len(obs_units)
-    total_w = float(n) + prior_weight
-    # Componente uniforme en [0, 1] con log-densidad 0.
-    terms: list[float] = [math.log(prior_weight / total_w)]
-    if n > 0:
-        sigma = _kde_bandwidth(obs_units)
-        comp_log_w = math.log(1.0 / total_w)
-        for mu in obs_units:
-            terms.append(comp_log_w + _trunc_normal_logpdf(unit_x, mu, sigma))
+    if n == 0:
+        return 0.0
+    # Prior uniforme con fracción simétrica suave + mezcla KDE con anchos de banda adaptativos.
+    eps = prior_weight / (prior_weight + 10.0)
+    sigmas = _component_sigmas(obs_units)
+    terms: list[float] = [math.log(eps)]
+    comp_log_w = math.log((1.0 - eps) / float(n))
+    for mu, sigma in zip(obs_units, sigmas, strict=True):
+        terms.append(comp_log_w + _trunc_normal_logpdf(unit_x, mu, sigma))
     return _logsumexp(terms)
 
 
@@ -226,11 +238,12 @@ def _sample_numeric(
     rng: random.Random,
 ) -> ParamValue:
     n = len(good_units)
-    if n == 0 or rng.random() < (prior_weight / (float(n) + prior_weight)):
+    eps = prior_weight / (prior_weight + 10.0)
+    if n == 0 or rng.random() < eps:
         return spec.sample(rng)
-    sigma = _kde_bandwidth(good_units)
-    center = rng.choice(good_units)
-    return _from_unit(spec, _sample_trunc_normal(rng, center, sigma))
+    sigmas = _component_sigmas(good_units)
+    pick = rng.randrange(n)
+    return _from_unit(spec, _sample_trunc_normal(rng, good_units[pick], sigmas[pick]))
 
 
 def _categorical_log_prob(
@@ -239,9 +252,16 @@ def _categorical_log_prob(
     obs: Sequence[ParamValue],
     prior_weight: float,
 ) -> float:
-    count = sum(1 for item in obs if item == value)
-    denom = float(len(obs)) + prior_weight * float(len(choices))
-    return math.log((float(count) + prior_weight) / denom)
+    n = len(obs)
+    k = float(len(choices))
+    if n == 0:
+        return -math.log(k)
+    # Suavizado simétrico decreciente con n (alto al inicio para explorar, bajo con más datos).
+    eps = prior_weight / (prior_weight + float(n))
+    # Capamos eps en [0.08, 0.35] de forma uniforme para l y g mediante mezcla empírica.
+    mix = min(0.35, max(0.08, eps))
+    emp = float(sum(1 for item in obs if item == value)) / float(n)
+    return math.log((1.0 - mix) * emp + mix / k)
 
 
 def _sample_categorical(
@@ -250,7 +270,15 @@ def _sample_categorical(
     prior_weight: float,
     rng: random.Random,
 ) -> ParamValue:
-    weights = [float(sum(1 for item in good_obs if item == ch)) + prior_weight for ch in choices]
+    n = len(good_obs)
+    if n == 0:
+        return rng.choice(choices)
+    k = float(len(choices))
+    mix = min(0.35, max(0.08, prior_weight / (prior_weight + float(n))))
+    weights = [
+        (1.0 - mix) * (float(sum(1 for item in good_obs if item == ch)) / float(n)) + mix / k
+        for ch in choices
+    ]
     return rng.choices(choices, weights=weights, k=1)[0]
 
 
