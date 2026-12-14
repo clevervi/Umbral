@@ -271,7 +271,8 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | `ci.yml` | `pull_request`, `push` a `main`, manual | `contents: read` | ≤ 15 min por job, concurrency cancela obsoletos | jobs `lint`, `types`, `test` (Python 3.12 y 3.14; cobertura de ramas en 3.14), `hardware-sdk` (extra `ibm` con backends falsos del SDK, sin red ni secretos) y `workflow-audit`; caché de uv guardada solo en `main` ([#19](https://github.com/clevervi/Umbral/issues/19)) |
 | `security.yml` | `pull_request`, `push` a `main`, semanal (lunes 06:17 UTC), manual | `{}` → `contents: read`; CodeQL añade `actions: read` y `security-events: write` | ≤ 30 min por job; concurrency cancela PRs obsoletos | jobs `dependency-review` (PR, falla en severidad `moderate`+), `codeql` (`python` y `actions`), `pip-audit` sobre `uv.lock` exportado y `workflow-audit` (`actionlint` + `zizmor`) ([#22](https://github.com/clevervi/Umbral/issues/22)) |
 | `probe.yml` | manual, PR que cambia la sonda (sin cron) | `contents: read` | 10 min | [#11](https://github.com/clevervi/Umbral/issues/11) |
-| `install-matrix.yml` | manual | `contents: read` | 30 min | [#12](https://github.com/clevervi/Umbral/issues/12) |
+| `install-matrix.yml` | manual | `{}` → `contents: read` | 20 min por celda | [#12](https://github.com/clevervi/Umbral/issues/12) |
+| `conformance.yml` | manual | `{}` → `contents: read` | 30 min, todos los extras de simulación | [#31](https://github.com/clevervi/Umbral/issues/31) |
 | `research.yml` | manual (`experiment`, `engine`, `mode`, `case`, `seed`, `repetitions` por `env:`) | `{}` → `contents: read` | 60 min, artefactos ≤ 25 MiB y 14 días | [#54](https://github.com/clevervi/Umbral/issues/54) |
 | `nightly.yml` | cron diario (`23 4 * * *`) + recuperación manual (`workflow_dispatch`) | `{}` → `nightly`: `contents: read`; `report-regression`: `issues: write` ([#58](https://github.com/clevervi/Umbral/issues/58)) | 30 min, artefactos ≤ 25 MiB y 14 días | [#55](https://github.com/clevervi/Umbral/issues/55) |
 | `report-regression.yml` | reutilizable (`workflow_call`) desde `nightly.yml` / `benchmark.yml` | `{}` → `contents: read`, `issues: write` (solo job dedicado) | 10 min; deduplicación por huella SHA-256, sin `@menciones` | [#58](https://github.com/clevervi/Umbral/issues/58) |
@@ -298,7 +299,7 @@ Los eventos generados con `GITHUB_TOKEN` **no** crean nuevas ejecuciones de work
 - `concurrency` con `cancel-in-progress` en workflows de PR; `timeout-minutes` en todos los jobs.
 - Entradas no confiables solo vía `env:`; prohibidos `pull_request_target` y la ejecución de código de PRs desde `workflow_run`.
 - Artefactos con `retention-days` explícito y tamaño acotado.
-- Auditoría estática con zizmor y actionlint en `ci.yml`.
+- Auditoría estática con `zizmor` (`--persona=pedantic --min-severity=low`) y `actionlint` en `ci.yml` y `security.yml`; el modelo de amenazas, la justificación por workflow y la checklist de revisión viven en [threat-model.md](threat-model.md) ([#64](https://github.com/clevervi/Umbral/issues/64)).
 - Secretos solo en `qpu.yml`, dentro de un Environment protegido y en el job y los pasos que los usan; ningún otro workflow recibe secretos ni ejecuta en QPU.
 
 ## 8. Cómo extender

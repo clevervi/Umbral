@@ -111,4 +111,4 @@ jobs:
         run: uvx --from actionlint-py==1.7.12.25 actionlint -color
 
       - name: zizmor
-        run: uvx zizmor==1.33.1 --offline --min-severity=low .github
+        run: uvx zizmor==1.33.1 --offline --persona=pedantic --min-severity=low .github
