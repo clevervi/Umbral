@@ -17,6 +17,7 @@ Las decisiones arquitectónicas se registran como `UMBRAL-NNNN-titulo-corto.md` 
 | [UMBRAL-0011](UMBRAL-0011-ir-de-circuitos.md) | IR de circuitos propia y mínima, con OpenQASM 2/3 para interoperar | Aceptada |
 | [UMBRAL-0012](UMBRAL-0012-hardware-fisico-como-objetivo.md) | Hardware cuántico físico como objetivo principal | Aceptada |
 | [UMBRAL-0013](UMBRAL-0013-almacenamiento-baselines-e-historial.md) | Almacenamiento de baselines e historial de resultados sin coste | Aceptada |
+| [UMBRAL-0014](UMBRAL-0014-espacio-de-busqueda-y-objetivos.md) | Espacio de búsqueda declarativo, allowlist y objetivos con corrección obligatoria | Aceptada |
 
 ## Plantilla
 
