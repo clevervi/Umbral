@@ -131,3 +131,24 @@ def test_cli_validate_toml_inline_params_and_invalid_result(tmp_path: Path) -> N
     assert missing.returncode == EXIT_USAGE
     unknown_exp = _cli("run", "no_existe.v1", "--seed", "1")
     assert unknown_exp.returncode == EXIT_USAGE
+
+
+def test_cli_run_with_auto_backend_selection_records_selection_reason(tmp_path: Path) -> None:
+    proc = _cli(
+        "run",
+        "grover.v1",
+        "--engine",
+        "auto",
+        "--exact",
+        "--seed",
+        "37",
+        "--out",
+        str(tmp_path),
+    )
+    assert proc.returncode == EXIT_OK, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["state"] == "completed"
+    result = loads_result(Path(summary["result_path"]).read_text(encoding="utf-8"))
+    assert result.selection_reason is not None
+    assert "regla '" in result.selection_reason
+    assert result.verdict.passed

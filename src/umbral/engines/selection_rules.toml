@@ -1,0 +1,107 @@
+# Reglas declarativas de selección de backend y método (#37).
+# Se evalúan en orden: la primera regla que coincide con las características del circuito,
+# está disponible en el entorno y cabe en el presupuesto de memoria gana.
+# Archivo candidato a refinamiento basado en evidencia en M6 (#48, #53).
+
+[selection]
+schema_version = 1
+
+[[rule]]
+name = "clifford_large_stim"
+clifford = true
+min_qubits = 16
+require_shots = true
+engine = "stim"
+method = "stabilizer"
+precision = "complex128"
+rationale = "circuito Clifford grande con shots: muestreo polinómico en Stim"
+
+[[rule]]
+name = "clifford_stim"
+clifford = true
+max_qubits = 20
+engine = "stim"
+method = "stabilizer"
+precision = "complex128"
+rationale = "circuito Clifford: simulador de estabilizadores Stim"
+
+[[rule]]
+name = "clifford_aer_stabilizer"
+clifford = true
+max_qubits = 30
+engine = "aer"
+method = "stabilizer"
+precision = "complex128"
+rationale = "circuito Clifford: respaldo stabilizer en Qiskit Aer"
+
+[[rule]]
+name = "shallow_large_tn"
+min_qubits = 21
+max_depth = 20
+engine = "tn"
+method = "tn-contract"
+precision = "complex128"
+rationale = "circuito ancho y poco profundo: contracción de redes tensoriales"
+
+[[rule]]
+name = "statevector_aer"
+min_qubits = 15
+max_qubits = 28
+engine = "aer"
+method = "statevector"
+precision = "complex128"
+rationale = "circuito general mediano/grande: statevector C++ en Qiskit Aer"
+
+[[rule]]
+name = "statevector_qsim"
+min_qubits = 15
+max_qubits = 28
+engine = "qsim"
+method = "statevector"
+precision = "complex64"
+rationale = "circuito general mediano/grande: statevector SIMD complex64 en qsim"
+
+[[rule]]
+name = "mps_aer"
+min_qubits = 18
+engine = "aer"
+method = "mps"
+precision = "complex128"
+rationale = "circuito ancho fuera de presupuesto statevector: MPS en Qiskit Aer"
+
+[[rule]]
+name = "mps_tn"
+min_qubits = 18
+engine = "tn"
+method = "mps"
+precision = "complex128"
+rationale = "circuito ancho fuera de presupuesto statevector: MPS en quimb"
+
+[[rule]]
+name = "statevector_reference_small"
+max_qubits = 20
+engine = "reference"
+method = "statevector"
+precision = "complex128"
+rationale = "circuito pequeño: motor de referencia NumPy exacto"
+
+[[rule]]
+name = "statevector_aer_any"
+engine = "aer"
+method = "statevector"
+precision = "complex128"
+rationale = "respaldo general statevector en Qiskit Aer"
+
+[[rule]]
+name = "statevector_qsim_any"
+engine = "qsim"
+method = "statevector"
+precision = "complex64"
+rationale = "respaldo general statevector complex64 en qsim"
+
+[[rule]]
+name = "statevector_reference_fallback"
+engine = "reference"
+method = "statevector"
+precision = "complex128"
+rationale = "respaldo final: motor de referencia NumPy"
