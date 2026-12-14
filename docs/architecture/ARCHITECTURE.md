@@ -272,7 +272,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | `security.yml` | `pull_request`, `push` a `main`, semanal (lunes 06:17 UTC), manual | `{}` → `contents: read`; CodeQL añade `actions: read` y `security-events: write` | ≤ 30 min por job; concurrency cancela PRs obsoletos | jobs `dependency-review` (PR, falla en severidad `moderate`+), `codeql` (`python` y `actions`), `pip-audit` sobre `uv.lock` exportado y `workflow-audit` (`actionlint` + `zizmor`) ([#22](https://github.com/clevervi/Umbral/issues/22)) |
 | `probe.yml` | manual, PR que cambia la sonda (sin cron) | `contents: read` | 10 min | [#11](https://github.com/clevervi/Umbral/issues/11) |
 | `install-matrix.yml` | manual | `contents: read` | 30 min | [#12](https://github.com/clevervi/Umbral/issues/12) |
-| `research.yml` | manual (inputs validados) | `contents: read` | 60 min, artefactos ≤ 30 días | [#54](https://github.com/clevervi/Umbral/issues/54) |
+| `research.yml` | manual (`experiment`, `engine`, `mode`, `case`, `seed`, `repetitions` por `env:`) | `{}` → `contents: read` | 60 min, artefactos ≤ 25 MiB y 14 días | [#54](https://github.com/clevervi/Umbral/issues/54) |
 | `nightly.yml` | cron moderado + manual | `contents: read`; job de Issue `issues: write` | 30 min | [#55](https://github.com/clevervi/Umbral/issues/55) |
 | `benchmark.yml` | manual (`base`, `head`) | `contents: read` | 120 min | [#56](https://github.com/clevervi/Umbral/issues/56) |
 | `autotune.yml` | manual + cron semanal | búsqueda: `contents: read`; publicación: `contents: write`, `pull-requests: write` | 180 min | [#57](https://github.com/clevervi/Umbral/issues/57) |

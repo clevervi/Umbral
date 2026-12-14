@@ -1,0 +1,181 @@
+# Ejecución manual de experimentos del catálogo con entradas validadas (#54, UMBRAL-0005).
+# Solo lectura (sin escritura en el repo, sin secretos, sin QPU). Todas las entradas se pasan
+# mediante variables de entorno y se validan antes de invocar la CLI.
+name: research
+
+on:
+  workflow_dispatch:
+    inputs:
+      experiment:
+        description: "Experimento del catálogo registrado (ver umbral list)"
+        type: choice
+        required: true
+        default: "grover.v1"
+        options:
+          - "grover.v1"
+          - "shor_order.v1"
+          - "discrete_log.v1"
+          - "ecdlp_toy.v1"
+      engine:
+        description: "Motor de simulación (auto o nombre de adaptador)"
+        type: choice
+        required: true
+        default: "reference"
+        options:
+          - "reference"
+          - "auto"
+          - "aer"
+          - "qsim"
+          - "stim"
+          - "tn"
+      mode:
+        description: "Modo de ejecución: run (ciclo de vida) o bench (benchmark)"
+        type: choice
+        required: true
+        default: "run"
+        options:
+          - "run"
+          - "bench"
+      case:
+        description: "Índice [[case]] del archivo TOML del experimento (>= 0)"
+        type: string
+        required: false
+        default: "0"
+      seed:
+        description: "Semilla raíz uint64 (0 <= seed < 2^64)"
+        type: string
+        required: false
+        default: "0"
+      repetitions:
+        description: "Número de repeticiones (1..50)"
+        type: string
+        required: false
+        default: "1"
+
+permissions: {}
+
+concurrency:
+  group: research-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  research:
+    name: Experimento manual
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Validar entradas del workflow
+        env:
+          UMBRAL_EXPERIMENT: ${{ inputs.experiment }}
+          UMBRAL_ENGINE: ${{ inputs.engine }}
+          UMBRAL_MODE: ${{ inputs.mode }}
+          UMBRAL_CASE: ${{ inputs.case }}
+          UMBRAL_SEED: ${{ inputs.seed }}
+          UMBRAL_REPETITIONS: ${{ inputs.repetitions }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          allowed_experiments = {"grover.v1", "shor_order.v1", "discrete_log.v1", "ecdlp_toy.v1"}
+          allowed_engines = {"reference", "auto", "aer", "qsim", "stim", "tn"}
+          allowed_modes = {"run", "bench"}
+
+          exp = os.environ["UMBRAL_EXPERIMENT"]
+          eng = os.environ["UMBRAL_ENGINE"]
+          mode = os.environ["UMBRAL_MODE"]
+          if exp not in allowed_experiments:
+              sys.exit(f"experimento no permitido: {exp!r}")
+          if eng not in allowed_engines:
+              sys.exit(f"motor no permitido: {eng!r}")
+          if mode not in allowed_modes:
+              sys.exit(f"modo no permitido: {mode!r}")
+
+          def parse_int(name: str, lo: int, hi: int) -> int:
+              raw = os.environ[name].strip()
+              if not raw.isdigit():
+                  sys.exit(f"{name} debe ser entero no negativo; recibido {raw!r}")
+              val = int(raw)
+              if not (lo <= val <= hi):
+                  sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {val}")
+              return val
+
+          parse_int("UMBRAL_CASE", 0, 999)
+          parse_int("UMBRAL_SEED", 0, (1 << 64) - 1)
+          parse_int("UMBRAL_REPETITIONS", 1, 50)
+          print(f"Entradas validadas: exp={exp} engine={eng} mode={mode}")
+          PY
+
+      - name: Instalar dependencias según el motor
+        env:
+          UMBRAL_ENGINE: ${{ inputs.engine }}
+        run: |
+          case "$UMBRAL_ENGINE" in
+            reference) uv sync --locked ;;
+            aer|qsim|stim|tn) uv sync --locked --extra "$UMBRAL_ENGINE" ;;
+            auto) uv sync --locked --all-extras ;;
+            *) echo "motor no soportado: $UMBRAL_ENGINE" >&2; exit 2 ;;
+          esac
+
+      - name: Ejecutar experimento y generar informe
+        env:
+          UMBRAL_EXPERIMENT: ${{ inputs.experiment }}
+          UMBRAL_ENGINE: ${{ inputs.engine }}
+          UMBRAL_MODE: ${{ inputs.mode }}
+          UMBRAL_CASE: ${{ inputs.case }}
+          UMBRAL_SEED: ${{ inputs.seed }}
+          UMBRAL_REPETITIONS: ${{ inputs.repetitions }}
+        run: |
+          mkdir -p out/results out/report
+          if [ "$UMBRAL_MODE" = "bench" ]; then
+            uv run --locked umbral bench "$UMBRAL_EXPERIMENT" \
+              --case "$UMBRAL_CASE" \
+              --engine "$UMBRAL_ENGINE" \
+              --seed "$UMBRAL_SEED" \
+              --repetitions "$UMBRAL_REPETITIONS" \
+              --out out/results
+          else
+            uv run --locked umbral run "$UMBRAL_EXPERIMENT" \
+              --case "$UMBRAL_CASE" \
+              --engine "$UMBRAL_ENGINE" \
+              --seed "$UMBRAL_SEED" \
+              --repetitions "$UMBRAL_REPETITIONS" \
+              --out out/results
+          fi
+          uv run --locked umbral report out/results \
+            --format all \
+            --out out/report \
+            --title "Experimento manual ($UMBRAL_EXPERIMENT)"
+          cat out/report/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comprobar límite de tamaño del artefacto (<= 25 MiB)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          max_bytes = 25 * 1024 * 1024
+          total = sum(p.stat().st_size for p in Path("out").rglob("*") if p.is_file())
+          print(f"Tamaño total de artefactos: {total} bytes (límite {max_bytes})")
+          if total > max_bytes:
+              sys.exit(f"artefacto excede el límite de {max_bytes} bytes: {total}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: research-${{ github.run_id }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
