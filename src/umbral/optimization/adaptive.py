@@ -170,7 +170,7 @@ def _validate_rule_table(idx: int, raw: Mapping[str, JSONValue]) -> RuleTable:
 
 
 def _parse_rules_document(toml_text: str) -> tuple[int, list[RuleTable]]:
-    parsed = tomllib.loads(toml_text)
+    parsed = cast("dict[str, JSONValue]", tomllib.loads(toml_text))
     selection_raw = parsed.get("selection")
     schema_version = 1
     if isinstance(selection_raw, dict):

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -10,14 +9,13 @@ import pytest
 from umbral.automation.proposals import validate_diff_text
 from umbral.core.contracts import (
     Capability,
-    EngineInfo,
     EngineOptions,
     EngineOutput,
     Environment,
-    ResourceEstimate,
 )
-from umbral.engines.base import EngineRegistry
-from umbral.engines.ir import Circuit, Op
+from umbral.core.contracts import Circuit as CircuitProtocol
+from umbral.engines.base import BaseAdapter, EngineRegistry, RegistryEntry, statevector_bytes
+from umbral.engines.ir import CircuitBuilder
 from umbral.engines.selection import (
     SelectionConstraints,
     loads_selection_rules,
@@ -33,41 +31,41 @@ from umbral.optimization.space import IntParam, ObjectiveSpec, ObjectiveTerm, Se
 RULES_FILE = Path(__file__).resolve().parents[2] / SELECTION_RULES_PATH
 
 
-class _StubAdapter:
-    """Adaptador sintético en memoria para verificar el cambio real de selección."""
+class _FakeAer(BaseAdapter):
+    name = "aer"
 
-    def __init__(self, name: str, *, precision: str = "complex128") -> None:
-        self.name = name
-        self._precision = precision
-
-    def available(self) -> bool:
-        return True
-
-    def capabilities(self, env: Environment) -> Capability:
+    def _capability(self, env: Environment) -> Capability:
         del env
-        prec = ("complex64",) if self._precision == "complex64" else ("complex128", "complex64")
         return Capability(
-            methods=("statevector", "mps"),
-            precisions=prec,
-            clifford_only=False,
-            supports_noise=False,
-            max_qubits_hint=28,
+            methods=frozenset({"statevector", "mps"}),
+            precisions=frozenset({"complex64", "complex128"}),
         )
 
-    def estimate(self, circuit: Circuit, opts: EngineOptions) -> ResourceEstimate:
+    def _memory_bytes(self, num_qubits: int, opts: EngineOptions) -> int:
+        return statevector_bytes(num_qubits, opts.precision)
+
+    def _execute(self, circuit: CircuitProtocol, opts: EngineOptions, seed: int) -> EngineOutput:
+        del opts, seed
+        return EngineOutput(probabilities={"0" * circuit.num_qubits: 1.0})
+
+
+class _FakeQsim(BaseAdapter):
+    name = "qsim"
+
+    def _capability(self, env: Environment) -> Capability:
+        del env
+        return Capability(
+            methods=frozenset({"statevector"}),
+            precisions=frozenset({"complex64"}),
+        )
+
+    def _memory_bytes(self, num_qubits: int, opts: EngineOptions) -> int:
         del opts
-        return ResourceEstimate(
-            memory_bytes=16 * (1 << circuit.num_qubits),
-            feasible=True,
-            reason="estimación sintética",
-        )
+        return statevector_bytes(num_qubits, "complex64")
 
-    def run(self, circuit: Circuit, opts: EngineOptions, seed: int) -> EngineOutput:
-        del circuit, opts, seed
-        return EngineOutput(
-            engine=EngineInfo(name=self.name, version="1.0.0"),
-            probabilities={"0": 1.0},
-        )
+    def _execute(self, circuit: CircuitProtocol, opts: EngineOptions, seed: int) -> EngineOutput:
+        del opts, seed
+        return EngineOutput(probabilities={"0" * circuit.num_qubits: 1.0})
 
 
 def _dummy_space(engine: str) -> SearchSpace:
@@ -159,26 +157,27 @@ def test_synthetic_scenario_promotes_faster_engine_and_switches_selection() -> N
     # Comprueba que las reglas propuestas cambian realmente el backend elegido con explicabilidad.
     old_rules = loads_selection_rules(original_toml)
     new_rules = loads_selection_rules(proposal.proposed_toml)
-    circuit_16q = Circuit(num_qubits=16, operations=(Op("t", (0,)), Op("cx", (0, 1))))
+    circuit_16q = CircuitBuilder(16).t(0).cx(0, 1).build()
 
-    reg = EngineRegistry()
-    reg.register_factory("aer", lambda memory_limit_bytes=None: _StubAdapter("aer"))
-    reg.register_factory(
-        "qsim", lambda memory_limit_bytes=None: _StubAdapter("qsim", precision="complex64")
+    reg = EngineRegistry(
+        [
+            RegistryEntry("aer", f"{__name__}:_FakeAer"),
+            RegistryEntry("qsim", f"{__name__}:_FakeQsim"),
+        ]
     )
-    env: Mapping[str, object] = {"memory": {"available_bytes": 16 * 1024**3}}
+    env: Environment = {"memory": {"available_bytes": 16 * 1024**3}}
 
     before_sel = select_backend(
         circuit_16q,
         registry=reg,
-        env=env,  # type: ignore[arg-type]
+        env=env,
         rules=old_rules,
         constraints=SelectionConstraints(),
     )
     after_sel = select_backend(
         circuit_16q,
         registry=reg,
-        env=env,  # type: ignore[arg-type]
+        env=env,
         rules=new_rules,
         constraints=SelectionConstraints(),
     )
