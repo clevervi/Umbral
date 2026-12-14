@@ -75,7 +75,7 @@ ParamValue = int | float | str | bool
 
 def validate_target_path(rel_path: str) -> str:
     """Comprueba que ``rel_path`` pertenece a la allowlist de configuración (UMBRAL-0007)."""
-    if not isinstance(rel_path, str) or not rel_path.strip():
+    if not rel_path.strip():
         raise ValueError("target_path no puede estar vacío")
     if "\\" in rel_path or rel_path.startswith("/"):
         raise ValueError(f"target_path debe ser relativo POSIX sin barras invertidas: {rel_path!r}")
@@ -247,8 +247,6 @@ class BoolParam:
     def __post_init__(self) -> None:
         if not self.name.strip():
             raise ValueError("name no puede estar vacío")
-        if not isinstance(self.default, bool):
-            raise ValueError(f"default debe ser bool en {self.name!r}")
 
     def default_value(self) -> bool:
         return self.default
@@ -419,7 +417,7 @@ def evaluate_candidate(
     metrics: Mapping[str, float],
     verdict: Verdict,
 ) -> CandidateEvaluation:
-    """Evalúa ``candidate``; descarta siempre si ``verdict.status != 'pass'`` o falla restricción."""
+    """Evalúa ``candidate`` y descarta siempre si ``verdict.status != 'pass'`` o incumple reglas."""
     validated = space.validate_candidate(candidate)
     reasons: list[str] = []
 
@@ -529,10 +527,11 @@ def _parse_param(raw: Mapping[str, object]) -> ParamSpec:
         raw_choices = raw.get("choices")
         if not isinstance(raw_choices, Sequence) or isinstance(raw_choices, str):
             raise ValueError(f"choices inválido en {name!r}")
+        choice_seq = cast("Sequence[object]", raw_choices)
         default_raw = raw.get("default")
         return CategoricalParam(
             name=name,
-            choices=tuple(str(c) for c in raw_choices),
+            choices=tuple(str(c) for c in choice_seq),
             default=None if default_raw is None else str(default_raw),
         )
     if kind == "bool":
