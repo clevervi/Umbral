@@ -63,6 +63,7 @@ from umbral.engines.selection import (
 )
 from umbral.reporting import (
     ReportInputError,
+    build_dashboard,
     build_report,
     plot_bundle_scaling_svg,
     render_csv,
@@ -661,14 +662,20 @@ def _write_optional_plots(bundle: Any, out_dir: Path) -> list[Path]:
 
 
 def _cmd_report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
-    if (args.format == "all" or args.plots) and args.out is None:
-        err.write("error: --format all y --plots requieren --out <directorio>\n")
+    if (args.format in ("all", "dashboard") or args.plots) and args.out is None:
+        err.write("error: --format all/dashboard y --plots requieren --out <directorio>\n")
         return EXIT_USAGE
     try:
         bundle = build_report(args.inputs, title=args.title)
     except ReportInputError as exc:
         err.write(f"error: {exc}\n")
         return EXIT_USAGE if "ruta no encontrada" in str(exc) else EXIT_VALIDATION_FAILED
+
+    if args.format == "dashboard":
+        site = build_dashboard(bundle, args.out)
+        for path in site.files:
+            out.write(f"{path}\n")
+        return EXIT_OK
 
     if args.out is not None:
         written = write_report(bundle, args.out, fmt=args.format)
@@ -687,7 +694,7 @@ def _cmd_report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 def _add_report_parser(subcommands: Any) -> None:
     rep_p: argparse.ArgumentParser = subcommands.add_parser(
         "report",
-        help="Genera informes Markdown, CSV o JSON trazables a partir de resultados validados.",
+        help="Genera informes MD/CSV/JSON, SVGs o dashboard estático desde resultados validados.",
     )
     rep_p.add_argument(
         "inputs",
@@ -697,9 +704,9 @@ def _add_report_parser(subcommands: Any) -> None:
     )
     rep_p.add_argument(
         "--format",
-        choices=("md", "csv", "json", "all"),
+        choices=("md", "csv", "json", "all", "dashboard"),
         default="md",
-        help="Formato de salida (md, csv, json o all con --out <directorio>).",
+        help="Formato de salida (md, csv, json, all o dashboard con --out <directorio>).",
     )
     rep_p.add_argument(
         "--out",

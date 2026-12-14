@@ -276,7 +276,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | `nightly.yml` | cron diario (`23 4 * * *`) + recuperación manual (`workflow_dispatch`) | `{}` → `contents: read` (job de Issue en #58) | 30 min, artefactos ≤ 25 MiB y 14 días | [#55](https://github.com/clevervi/Umbral/issues/55) |
 | `benchmark.yml` | manual (`base`, `head`, `experiment`, `engine`, `repetitions`, `order` por `env:`) | `{}` → `contents: read` | 120 min, artefactos ≤ 25 MiB y 14 días | [#56](https://github.com/clevervi/Umbral/issues/56) |
 | `autotune.yml` | manual + cron semanal | búsqueda: `contents: read`; publicación: `contents: write`, `pull-requests: write` | 180 min | [#57](https://github.com/clevervi/Umbral/issues/57) |
-| `report.yml` | semanal + manual | build: `contents: read`; deploy: `pages: write`, `id-token: write` | 30 min | [#61](https://github.com/clevervi/Umbral/issues/61) |
+| `report.yml` | semanal (`17 6 * * 0`) + manual (`deploy` bool) | `{}` → `build`: `contents: read`; `deploy`: `pages: write`, `id-token: write` | 20 + 10 min, sitio `< 50 MiB`, link checker | [#61](https://github.com/clevervi/Umbral/issues/61) |
 | `release.yml` | tag `v*` | `contents: write` (solo job de release) | 30 min | [#65](https://github.com/clevervi/Umbral/issues/65) |
 | `qpu.yml` | solo manual (acción, experimento de una lista cerrada, shots 256/512/1024, confirmación literal) | `{}` → `contents: read`; secretos solo en el job `qpu` con Environment `ibm-quantum-open` | 10 min de preparación, 60 min de QPU; concurrency `qpu` sin cancelar; artefactos 30 días | [#86](https://github.com/clevervi/Umbral/issues/86) |
 

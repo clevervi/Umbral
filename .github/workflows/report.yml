@@ -1,0 +1,111 @@
+# Consolidación semanal y publicación del dashboard estático en GitHub Pages (#61, UMBRAL-0005).
+# Sin servidores ni bases de datos. Los permisos pages: write e id-token: write existen únicamente
+# en el job deploy; el job build opera con contents: read.
+name: report
+
+on:
+  schedule:
+    # Semanal (domingo 06:17 UTC, minuto no redondo).
+    - cron: "17 6 * * 0"
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Desplegar a GitHub Pages tras construir y validar enlaces"
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Construir y validar dashboard estático
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entorno bloqueado
+        run: uv sync --locked
+
+      - name: Recopilar resultados y construir sitio estático
+        run: |
+          mkdir -p _inputs _site
+          if [ -d docs/research/hardware-runs ]; then
+            cp docs/research/hardware-runs/hardware-run-*.json _inputs/ 2>/dev/null || true
+          fi
+          if [ -d benchmarks/baselines ]; then
+            cp benchmarks/baselines/*.json _inputs/ 2>/dev/null || true
+          fi
+          uv run --locked umbral report _inputs \
+            --format dashboard \
+            --out _site \
+            --title "UMBRAL — Dashboard de resultados"
+          cat _site/data/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validar enlaces y límite de tamaño (< 50 MiB)
+        run: |
+          uv run --locked python - <<'PY'
+          from pathlib import Path
+          import sys
+          from umbral.reporting import MAX_SITE_BYTES, check_site_links
+
+          site = Path("_site")
+          errors = check_site_links(site)
+          if errors:
+              for err in errors:
+                  print(f"ERROR enlace: {err}", file=sys.stderr)
+              sys.exit(1)
+          total = sum(p.stat().st_size for p in site.rglob("*") if p.is_file())
+          print(f"Sitio válido sin enlaces rotos: {total} bytes (límite {MAX_SITE_BYTES})")
+          if total >= MAX_SITE_BYTES:
+              sys.exit(f"sitio excede el límite de 50 MiB: {total}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-${{ github.run_id }}
+          path: _site/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Subir artefacto para GitHub Pages
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name != 'workflow_dispatch' || inputs.deploy == true)
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: Publicar en GitHub Pages
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_dispatch' || inputs.deploy == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Desplegar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
