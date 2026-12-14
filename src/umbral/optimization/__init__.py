@@ -1,8 +1,21 @@
-"""Optimización controlada de configuraciones allowlisted (#48, UMBRAL-0007, UMBRAL-0014).
+"""Optimización controlada de configuraciones allowlisted (#48, #49, UMBRAL-0007, UMBRAL-0014).
 
 Depende únicamente de :mod:`umbral.core` y :mod:`umbral.benchmarking` (``ARCHITECTURE.md`` §2).
 """
 
+from umbral.optimization.harness import (
+    TRIAL_SCHEMA_VERSION,
+    Budget,
+    CandidateEvaluator,
+    EvaluationHarness,
+    OptimizationRun,
+    SearchOptions,
+    StopReason,
+    TrialRecord,
+    load_trials_jsonl,
+    random_search,
+    save_trials_jsonl,
+)
 from umbral.optimization.space import (
     ALLOWED_TARGET_FILES,
     ALLOWED_TARGET_PREFIXES,
@@ -35,24 +48,35 @@ __all__ = [
     "ALLOWED_TARGET_FILES",
     "ALLOWED_TARGET_PREFIXES",
     "SPACE_SCHEMA_VERSION",
+    "TRIAL_SCHEMA_VERSION",
     "BoolParam",
+    "Budget",
     "CandidateEvaluation",
+    "CandidateEvaluator",
     "CategoricalParam",
     "ConstraintOp",
+    "EvaluationHarness",
     "FloatParam",
     "HardConstraint",
     "IntParam",
     "ObjectiveDirection",
     "ObjectiveSpec",
     "ObjectiveTerm",
+    "OptimizationRun",
     "ParamSpec",
     "ParamValue",
+    "SearchOptions",
     "SearchSpace",
+    "StopReason",
+    "TrialRecord",
     "builtin_engine_spaces",
     "evaluate_candidate",
+    "load_trials_jsonl",
     "loads_search_space_json",
     "loads_search_space_toml",
+    "random_search",
     "rank_evaluations",
+    "save_trials_jsonl",
     "search_space_from_dict",
     "search_space_from_tunable_parameters",
     "select_pareto_front",
