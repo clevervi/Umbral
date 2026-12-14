@@ -583,7 +583,9 @@ def _add_bench_parser(subcommands: Any) -> None:
         help="Ejecuta un benchmark con warmup, repeticiones, RSS pico y resumen estadístico.",
     )
     bench_p.add_argument("target", help="ID del experimento registrado o ruta a un archivo .toml.")
-    bench_p.add_argument("--seed", type=int, default=0, help="Semilla raíz (uint64, por defecto 0).")
+    bench_p.add_argument(
+        "--seed", type=int, default=0, help="Semilla raíz (uint64, por defecto 0)."
+    )
     bench_p.add_argument(
         "--warmup",
         type=int,
