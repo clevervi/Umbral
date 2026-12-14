@@ -152,3 +152,37 @@ def test_cli_run_with_auto_backend_selection_records_selection_reason(tmp_path: 
     assert result.selection_reason is not None
     assert "regla '" in result.selection_reason
     assert result.verdict.passed
+
+
+def test_cli_bench_isolated_generates_valid_result_with_environment(tmp_path: Path) -> None:
+    proc = _cli(
+        "bench",
+        "grover.v1",
+        "--engine",
+        "auto",
+        "--exact",
+        "--warmup",
+        "1",
+        "--repetitions",
+        "2",
+        "--seed",
+        "44",
+        "--out",
+        str(tmp_path),
+    )
+    assert proc.returncode == EXIT_OK, proc.stderr
+    summary = json.loads(proc.stdout)
+    assert summary["experiment_id"] == "grover.v1"
+    assert summary["repetitions"] == 2
+    assert summary["warmup"] == 1
+    assert summary["wall_s_median"] > 0.0
+    assert summary["peak_rss_bytes_median"] > 0.0
+    assert summary["verdict"] == "pass"
+
+    result_path = Path(summary["result_path"])
+    result = loads_result(result_path.read_text(encoding="utf-8"))
+    assert result.environment["format"] == "environment.v1"
+    assert result.repetitions == 2
+    assert "wall_s_ci95_low" in result.summary
+    assert "wall_s_iqr" in result.summary
+    assert "peak_rss_bytes_median" in result.summary
