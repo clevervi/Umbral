@@ -31,6 +31,13 @@ from pathlib import Path
 from typing import Any, Final, TextIO, cast
 
 from umbral import __version__
+from umbral.benchmarking import (
+    DEFAULT_REPETITIONS,
+    DEFAULT_WARMUP,
+    BenchmarkConfig,
+    BenchmarkRequest,
+    benchmark_experiment,
+)
 from umbral.core.config import (
     ConfigError,
     ExecutionConfig,
@@ -503,8 +510,136 @@ def _cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     return _run_exit_code(run)
 
 
+def _cmd_bench(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
+    exp_registry = default_experiment_registry()
+    eng_registry = default_engine_registry()
+    env = capture_environment()
+    try:
+        exp_id, params, execution = _resolve_run_inputs(args, exp_registry)
+        experiment = exp_registry.get(exp_id)
+        if args.engine == "auto":
+            program = experiment.build(validate_parameters(experiment, params))
+            if not isinstance(program, Circuit):
+                raise ValueError("la selección automática requiere un Circuit de la IR")
+            engine_name, engine, execution, reason = _resolve_auto_engine(
+                args, eng_registry, program, execution, env
+            )
+        else:
+            engine_name, reason = _choose_engine(eng_registry, args.engine, execution.engines)
+            engine = eng_registry.create(engine_name)
+        config = BenchmarkConfig(
+            warmup=args.warmup,
+            repetitions=args.repetitions,
+            root_seed=args.seed,
+            isolate_subprocesses=not args.in_process,
+            compute_fidelity=args.fidelity,
+        )
+        result = benchmark_experiment(
+            BenchmarkRequest(
+                experiment=experiment,
+                params=params,
+                engine=engine,
+                options=execution.engine_options(),
+                config=config,
+                engine_version=_engine_version(engine_name),
+                selection_reason=reason,
+                environment=env,
+            )
+        )
+    except ParameterValidationError as exc:
+        err.write(f"error: {exc}\n")
+        return EXIT_VALIDATION_FAILED
+    except (KeyError, ValueError, ConfigError, IndexError, OSError) as exc:
+        err.write(f"error: {exc}\n")
+        return EXIT_USAGE
+    except (EngineUnavailableError, NoFeasibleEngineError, RuntimeError) as exc:
+        err.write(f"error: {exc}\n")
+        return EXIT_ERROR
+
+    saved_path: Path | None = None
+    if args.out is not None:
+        saved_path = _write_atomic(
+            args.out / f"{result.run_id}.result.json", dumps_result(result) + "\n"
+        )
+    summary: dict[str, JSONValue] = {
+        "run_id": result.run_id,
+        "experiment_id": result.experiment_id,
+        "engine": engine_name,
+        "repetitions": result.repetitions,
+        "warmup": args.warmup,
+        "wall_s_median": result.summary["wall_s_median"],
+        "wall_s_iqr": result.summary["wall_s_iqr"],
+        "peak_rss_bytes_median": result.summary["peak_rss_bytes_median"],
+        "verdict": result.verdict.status,
+        "result_path": None if saved_path is None else str(saved_path),
+    }
+    _emit_json(summary, out)
+    return EXIT_OK if result.verdict.passed else EXIT_VERDICT_FAILED
+
+
+def _add_bench_parser(subcommands: Any) -> None:
+    bench_p: argparse.ArgumentParser = subcommands.add_parser(
+        "bench",
+        help="Ejecuta un benchmark con warmup, repeticiones, RSS pico y resumen estadístico.",
+    )
+    bench_p.add_argument("target", help="ID del experimento registrado o ruta a un archivo .toml.")
+    bench_p.add_argument(
+        "--seed", type=int, default=0, help="Semilla raíz (uint64, por defecto 0)."
+    )
+    bench_p.add_argument(
+        "--warmup",
+        type=int,
+        default=DEFAULT_WARMUP,
+        help=f"Repeticiones de calentamiento descartadas (por defecto {DEFAULT_WARMUP}).",
+    )
+    bench_p.add_argument(
+        "--repetitions",
+        type=int,
+        default=DEFAULT_REPETITIONS,
+        help=f"Repeticiones medidas (por defecto {DEFAULT_REPETITIONS}).",
+    )
+    bench_p.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Directorio de salida para escribir <run_id>.result.json.",
+    )
+    bench_p.add_argument("--params", default=None, help="Parámetros del experimento como JSON.")
+    bench_p.add_argument("--config", type=Path, default=None, help="Archivo TOML de configuración.")
+    bench_p.add_argument(
+        "--experiments-dir",
+        type=Path,
+        default=None,
+        help="Directorio donde buscar TOML por defecto si se omite --params y --config.",
+    )
+    bench_p.add_argument("--case", type=int, default=None, help="Índice [[case]] del TOML.")
+    bench_p.add_argument(
+        "--engine",
+        default=None,
+        help="Motor a usar (p. ej. auto, reference, aer, qsim, stim, tn).",
+    )
+    bench_p.add_argument("--method", choices=_METHODS, default=None, help="Método de simulación.")
+    bench_p.add_argument(
+        "--precision", choices=_PRECISIONS, default=None, help="Precisión numérica."
+    )
+    bench_p.add_argument("--shots", type=int, default=None, help="Número de disparos (muestreo).")
+    bench_p.add_argument(
+        "--exact", action="store_true", help="Fuerza cálculo exacto de probabilidades (shots=None)."
+    )
+    bench_p.add_argument(
+        "--in-process",
+        action="store_true",
+        help="Mide en el mismo proceso en lugar de aislar cada repetición en un subproceso.",
+    )
+    bench_p.add_argument(
+        "--fidelity",
+        action="store_true",
+        help="Calcula fidelidad clásica frente al motor de referencia (n <= 16).",
+    )
+
+
 def add_subcommands(subcommands: Any) -> None:
-    """Registra ``list``, ``validate`` y ``run`` en el parser principal de ``umbral``."""
+    """Registra ``list``, ``validate``, ``run`` y ``bench`` en el parser principal."""
     list_p: argparse.ArgumentParser = subcommands.add_parser(
         "list", help="Lista experimentos, motores y archivos TOML."
     )
@@ -563,12 +698,13 @@ def add_subcommands(subcommands: Any) -> None:
         action="store_true",
         help="Marca skipped (código 5) si el motor no está disponible o no cabe en memoria.",
     )
+    _add_bench_parser(subcommands)
 
 
 def dispatch(
     args: argparse.Namespace, *, out: TextIO | None = None, err: TextIO | None = None
 ) -> int:
-    """Despacha los subcomandos ``list``, ``validate`` y ``run``."""
+    """Despacha los subcomandos ``list``, ``validate``, ``run`` y ``bench``."""
     stdout = sys.stdout if out is None else out
     stderr = sys.stderr if err is None else err
     if args.command == "list":
@@ -577,4 +713,6 @@ def dispatch(
         return _cmd_validate(args, stdout, stderr)
     if args.command == "run":
         return _cmd_run(args, stdout, stderr)
+    if args.command == "bench":
+        return _cmd_bench(args, stdout, stderr)
     return EXIT_USAGE
