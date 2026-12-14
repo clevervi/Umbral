@@ -64,6 +64,7 @@ from umbral.engines.selection import (
 from umbral.reporting import (
     ReportInputError,
     build_report,
+    plot_bundle_scaling_svg,
     render_csv,
     render_json,
     render_markdown,
@@ -646,9 +647,22 @@ def _add_bench_parser(subcommands: Any) -> None:
     )
 
 
+def _write_optional_plots(bundle: Any, out_dir: Path) -> list[Path]:
+    created: list[Path] = []
+    for metric in ("wall_s", "peak_rss_bytes"):
+        try:
+            svg = plot_bundle_scaling_svg(bundle, metric=metric)
+        except ValueError:
+            continue
+        target = out_dir / f"scaling-{metric}.svg"
+        target.write_text(svg, encoding="utf-8")
+        created.append(target)
+    return created
+
+
 def _cmd_report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
-    if args.format == "all" and args.out is None:
-        err.write("error: --format all requiere --out <directorio>\n")
+    if (args.format == "all" or args.plots) and args.out is None:
+        err.write("error: --format all y --plots requieren --out <directorio>\n")
         return EXIT_USAGE
     try:
         bundle = build_report(args.inputs, title=args.title)
@@ -658,6 +672,9 @@ def _cmd_report(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
 
     if args.out is not None:
         written = write_report(bundle, args.out, fmt=args.format)
+        if args.plots:
+            plot_dir = args.out if args.format == "all" else args.out.parent
+            written.extend(_write_optional_plots(bundle, plot_dir))
         for path in written:
             out.write(f"{path}\n")
         return EXIT_OK
@@ -694,6 +711,11 @@ def _add_report_parser(subcommands: Any) -> None:
         "--title",
         default="Informe de resultados UMBRAL",
         help="Título del informe.",
+    )
+    rep_p.add_argument(
+        "--plots",
+        action="store_true",
+        help="Genera también gráficos SVG estáticos de escalado (requiere --out).",
     )
 
 
