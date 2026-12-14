@@ -290,8 +290,8 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             "--- a/pyproject.toml\n"
             "+++ b/pyproject.toml\n"
             "@@ -1 +1 @@\n"
-            "-name = \"umbral\"\n"
-            "+name = \"tampered\"\n"
+            '-name = "umbral"\n'
+            '+name = "tampered"\n'
         )
         _atomic_write(out_dir / "proposal.diff", bad_diff)
         _atomic_write(out_dir / "pr-body.md", "Diff no permitido simulado (#57).\n")

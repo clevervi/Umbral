@@ -44,10 +44,7 @@ def test_validate_diff_accepts_allowlisted_and_rejects_forbidden_paths() -> None
     ]
     for bad in bad_paths:
         bad_diff = (
-            f"diff --git a/{bad} b/{bad}\n"
-            f"--- a/{bad}\n"
-            f"+++ b/{bad}\n"
-            "@@ -1 +1 @@\n-old\n+new\n"
+            f"diff --git a/{bad} b/{bad}\n--- a/{bad}\n+++ b/{bad}\n@@ -1 +1 @@\n-old\n+new\n"
         )
         with pytest.raises(DisallowedDiffError, match=r"fuera de allowlist"):
             validate_diff_text(bad_diff)
