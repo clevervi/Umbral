@@ -241,7 +241,7 @@ flowchart LR
     J --> K
 ```
 
-Lo que el optimizador **puede** cambiar: valores en archivos de configuración declarados (p. ej. reglas de selección de backend, parámetros por defecto de motores). Lo que **no**: código, `.github/`, `pyproject.toml`, `uv.lock`, permisos, controles de seguridad.
+Lo que el optimizador **puede** cambiar: valores en archivos de configuración declarados en la *allowlist* de [`umbral.optimization.space`](../../src/umbral/optimization/space.py) ([UMBRAL-0014](../decisions/UMBRAL-0014-espacio-de-busqueda-y-objetivos.md), [#48](https://github.com/clevervi/Umbral/issues/48): `src/umbral/engines/selection_rules.toml`, `experiments/*.toml`, `benchmarks/tuning/*.toml`, incluyendo los `TUNABLE_PARAMETERS` de `qsim` y `tn` con puerta dura de corrección). Lo que **no**: código, `.github/`, `pyproject.toml`, `uv.lock`, permisos, controles de seguridad.
 
 ## 6. Estructura del repositorio
 
