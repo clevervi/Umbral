@@ -1,0 +1,103 @@
+# Job reutilizable para abrir o actualizar un Issue de regresión deduplicado (#58, UMBRAL-0005).
+# Usa GITHUB_TOKEN vía gh api con issues: write acotado exclusivamente a este job.
+# Sin menciones automáticas a usuarios (neutralizadas por umbral.automation.issues).
+name: report-regression
+
+on:
+  workflow_call:
+    inputs:
+      workflow_name:
+        description: "Nombre del workflow que detectó el fallo o regresión"
+        type: string
+        required: true
+      kind:
+        description: "Tipo de evento: failure o regression"
+        type: string
+        required: false
+        default: "failure"
+      experiment_id:
+        description: "Identificador del experimento o suite"
+        type: string
+        required: false
+        default: "suite"
+      engine_name:
+        description: "Motor afectado"
+        type: string
+        required: false
+        default: "reference"
+      metric:
+        description: "Métrica o señal afectada"
+        type: string
+        required: false
+        default: "exit_status"
+      summary:
+        description: "Resumen breve del fallo o regresión"
+        type: string
+        required: true
+      run_url:
+        description: "URL del run de GitHub Actions"
+        type: string
+        required: false
+        default: ""
+      commit_sha:
+        description: "SHA del commit ejecutado"
+        type: string
+        required: false
+        default: ""
+      dry_run:
+        description: "Simular sin crear ni comentar Issues en GitHub"
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+jobs:
+  report-regression:
+    name: Reportar regresión deduplicada
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entorno bloqueado
+        run: uv sync --locked
+
+      - name: Crear o actualizar Issue deduplicado por huella
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UMBRAL_WORKFLOW: ${{ inputs.workflow_name }}
+          UMBRAL_KIND: ${{ inputs.kind }}
+          UMBRAL_EXPERIMENT: ${{ inputs.experiment_id }}
+          UMBRAL_ENGINE: ${{ inputs.engine_name }}
+          UMBRAL_METRIC: ${{ inputs.metric }}
+          UMBRAL_SUMMARY: ${{ inputs.summary }}
+          UMBRAL_RUN_URL: ${{ inputs.run_url }}
+          UMBRAL_COMMIT: ${{ inputs.commit_sha }}
+          UMBRAL_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          EXTRA_ARGS=()
+          if [ "$UMBRAL_DRY_RUN" = "true" ]; then
+            EXTRA_ARGS+=(--dry-run)
+          fi
+          uv run --locked python scripts/report_regression.py \
+            --workflow "$UMBRAL_WORKFLOW" \
+            --kind "$UMBRAL_KIND" \
+            --experiment "$UMBRAL_EXPERIMENT" \
+            --engine "$UMBRAL_ENGINE" \
+            --metric "$UMBRAL_METRIC" \
+            --summary "$UMBRAL_SUMMARY" \
+            --run-url "$UMBRAL_RUN_URL" \
+            --commit "$UMBRAL_COMMIT" \
+            "${EXTRA_ARGS[@]}"
