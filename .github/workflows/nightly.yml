@@ -1,8 +1,8 @@
-# Suite reducida programada (nightly) con recuperación manual (#55, UMBRAL-0005).
+# Suite reducida programada (nightly) con recuperación manual (#55, #58, UMBRAL-0005).
 # En repositorios públicos GitHub desactiva los cron tras 60 días sin actividad; puede reactivarse
 # y ejecutarse en cualquier momento mediante workflow_dispatch.
-# Sin escritura en el repositorio, sin secretos y sin QPU (la creación automática de Issues de
-# regresión deduplicados se añade en un job separado con issues: write en #58).
+# Sin escritura en el repositorio, sin secretos y sin QPU; los fallos en main invocan el job
+# reutilizable report-regression con issues: write acotado exclusivamente a ese job (#58).
 name: nightly
 
 on:
@@ -21,6 +21,11 @@ on:
         type: string
         required: false
         default: "3"
+      simulate_failure:
+        description: "Simular un fallo al final para probar report-regression en modo dry-run (#58)"
+        type: boolean
+        required: false
+        default: false
 
 permissions: {}
 
@@ -130,3 +135,28 @@ jobs:
           path: out/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Simular fallo controlado (solo prueba manual)
+        if: github.event_name == 'workflow_dispatch' && inputs.simulate_failure == true
+        run: |
+          echo "Fallo simulado deliberadamente para probar report-regression (#58)." >&2
+          exit 1
+
+  report-regression:
+    name: Notificar fallo deduplicado
+    needs: nightly
+    if: failure() && (github.ref == 'refs/heads/main' || inputs.simulate_failure == true)
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/report-regression.yml
+    with:
+      workflow_name: "nightly"
+      kind: "failure"
+      experiment_id: "suite"
+      engine_name: "reference"
+      metric: "exit_status"
+      summary: "Fallo en la suite nightly de UMBRAL."
+      run_url: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      commit_sha: "${{ github.sha }}"
+      dry_run: ${{ inputs.simulate_failure == true }}
