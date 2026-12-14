@@ -144,7 +144,7 @@ def _logsumexp(values: Sequence[float]) -> float:
 
 def _to_unit(spec: FloatParam | IntParam, raw: ParamValue) -> float:
     val = float(raw)
-    if spec.log:
+    if spec.log_scale:
         lo = math.log(float(spec.low))
         hi = math.log(float(spec.high))
         pos = (math.log(val) - lo) / (hi - lo) if hi > lo else 0.5
@@ -156,7 +156,7 @@ def _to_unit(spec: FloatParam | IntParam, raw: ParamValue) -> float:
 
 def _from_unit(spec: FloatParam | IntParam, unit: float) -> ParamValue:
     clipped = min(1.0, max(0.0, unit))
-    if spec.log:
+    if spec.log_scale:
         lo = math.log(float(spec.low))
         hi = math.log(float(spec.high))
         val = math.exp(lo + clipped * (hi - lo))

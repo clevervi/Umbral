@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from umbral.cli import main as cli_main
+from umbral.__main__ import main as cli_main
 from umbral.core.contracts import Verdict
 from umbral.optimization.bayesian import (
     TPEOptions,
@@ -38,7 +38,7 @@ def _synthetic_mixed_space() -> SearchSpace:
         target_path="benchmarks/tuning/synthetic.toml",
         parameters=(
             FloatParam("x", low=-5.0, high=5.0, default=4.0),
-            FloatParam("lr", low=1e-3, high=1.0, log=True, default=0.5),
+            FloatParam("lr", low=1e-3, high=1.0, log_scale=True, default=0.5),
             IntParam("k", low=1, high=32, default=28),
             CategoricalParam("mode", choices=("slow", "medium", "fast", "legacy"), default="slow"),
         ),
@@ -81,8 +81,10 @@ def _engine_tuning_space() -> SearchSpace:
             ),
             BoolParam("compress", default=False),
         ),
-        objective=ObjectiveSpec(terms=(ObjectiveTerm("wall_s", "minimize"),)),
-        constraints=(HardConstraint("memory_mb", "<=", 8000.0),),
+        objective=ObjectiveSpec(
+            terms=(ObjectiveTerm("wall_s", "minimize"),),
+            constraints=(HardConstraint("memory_mb", "<=", 8000.0),),
+        ),
     )
 
 
