@@ -24,25 +24,23 @@ from umbral.benchmarking import (
     record_from_result,
 )
 from umbral.benchmarking.storage import main as storage_main
-from umbral.core.contracts import EngineInfo, JSONValue, Result, Verdict
+from umbral.core.contracts import EngineInfo, Result, Verdict
+from umbral.core.environment import capture_environment
 from umbral.core.seeding import seed_tree
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _make_result(run_suffix: int, *, repetitions: int = 10, wall_med: float = 0.012) -> Result:
-    env: dict[str, JSONValue] = {
-        "format": "environment.v1",
-        "git": {"sha": "abc1234567890", "branch": "main", "dirty": False},
-        "cpu": {
-            "model": "AMD EPYC 7763",
-            "vcpu": 4,
-            "flags": ["avx", "avx2", "fma", "sse4_2", "bmi2"],
-        },
-        "runner": {"image_os": "ubuntu24", "image_version": "20260401.1"},
-        "packages": {"numpy": "2.5.0", "jsonschema": "4.26.0", "umbral": "0.1.0.dev0"},
-        "memory": {"total_bytes": 16_000_000_000, "available_bytes": 12_000_000_000},
-    }
+    env = capture_environment(
+        environ={
+            "GITHUB_ACTIONS": "true",
+            "ImageOS": "ubuntu24",
+            "ImageVersion": "20260401.1",
+            "RUNNER_OS": "Linux",
+            "RUNNER_ARCH": "X64",
+        }
+    )
     metrics = tuple(
         {
             "wall_s": wall_med + 0.0001 * i,
@@ -107,7 +105,10 @@ def test_compact_record_is_idempotent_and_reduces_size() -> None:
     assert isinstance(env, dict)
     assert "packages" not in env
     assert "memory" not in env
-    assert env["cpu"] == {"model": "AMD EPYC 7763"}
+    assert isinstance(env["cpu"], dict)
+    assert set(env["cpu"]) == {"model"}
+    assert isinstance(env["ci"], dict)
+    assert env["ci"]["ImageOS"] == "ubuntu24"
 
     full_bytes = len(json.dumps(full, separators=(",", ":")).encode("utf-8"))
     comp_bytes = len(json.dumps(once, separators=(",", ":")).encode("utf-8"))
@@ -169,7 +170,6 @@ def test_compact_history_dedup_retention_archive_and_csv(tmp_path: Path) -> None
     assert csv_rows[0]["compacted"] == "true"
     assert csv_rows[1]["compacted"] == "true"
     assert csv_rows[2]["compacted"] == "false"
-    assert csv_rows[2]["cpu_model"] == "AMD EPYC 7763"
     assert csv_rows[2]["runner_image"] == "ubuntu24:20260401.1"
 
 

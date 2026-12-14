@@ -249,13 +249,22 @@ def _compact_environment(env: JSONValue) -> JSONValue:
     if not isinstance(env, Mapping):
         return env
     compact: dict[str, JSONValue] = {}
-    for key in ("format", "schema_version", "git", "runner"):
-        if key in env:
-            compact[key] = env[key]
+    if "git" in env:
+        compact["git"] = env["git"]
     cpu = env.get("cpu")
     if isinstance(cpu, Mapping) and "model" in cpu:
         cpu_compact: dict[str, JSONValue] = {"model": cpu["model"]}
         compact["cpu"] = cpu_compact
+    ci = env.get("ci")
+    if isinstance(ci, Mapping):
+        ci_compact: dict[str, JSONValue] = {
+            k: ci[k]
+            for k in ("ImageOS", "ImageVersion", "RUNNER_OS", "RUNNER_ARCH", "GITHUB_RUN_ID")
+            if k in ci
+        }
+        compact["ci"] = ci_compact
+    if "runner" in env:
+        compact["runner"] = env["runner"]
     return compact
 
 
@@ -291,9 +300,7 @@ def _deduplicate_records(
         if rid in by_id:
             duplicates += 1
             # Conserva el registro sin compactar si existe frente a una copia compactada.
-            if _is_compacted(by_id[rid]) and not _is_compacted(rec):
-                by_id[rid] = rec
-            elif _is_compacted(by_id[rid]) == _is_compacted(rec):
+            if _is_compacted(by_id[rid]) or not _is_compacted(rec):
                 by_id[rid] = rec
         else:
             by_id[rid] = rec
@@ -319,8 +326,10 @@ def _csv_row_from_record(record: Mapping[str, JSONValue]) -> dict[str, str]:
 
     env = record.get("environment")
     env_map = env if isinstance(env, Mapping) else {}
-    os_name = _nested_str(env_map, "runner", "image_os")
-    ver = _nested_str(env_map, "runner", "image_version")
+    os_name = _nested_str(env_map, "ci", "ImageOS") or _nested_str(env_map, "runner", "image_os")
+    ver = _nested_str(env_map, "ci", "ImageVersion") or _nested_str(
+        env_map, "runner", "image_version"
+    )
     runner_image = f"{os_name}:{ver}".strip(":")
 
     def _num(key: str) -> str:
@@ -355,10 +364,11 @@ def export_summary_csv(
     output_csv.parent.mkdir(parents=True, exist_ok=True)
     tmp = output_csv.with_name(f".{output_csv.name}.tmp.{os.getpid()}")
     with tmp.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=SUMMARY_CSV_COLUMNS)
-        writer.writeheader()
+        writer = csv.writer(fh)
+        writer.writerow(SUMMARY_CSV_COLUMNS)
         for rec in records:
-            writer.writerow(_csv_row_from_record(rec))
+            row = _csv_row_from_record(rec)
+            writer.writerow([row[col] for col in SUMMARY_CSV_COLUMNS])
     os.replace(tmp, output_csv)
     return len(records)
 
@@ -372,12 +382,9 @@ def _write_archive_year(
     existing = read_jsonl(target)
     merged, _ = _deduplicate_records([*existing, *new_records])
     raw = b"".join(_encode_jsonl_line(rec) for rec in merged)
-    archive_dir.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f".{target.name}.tmp.{os.getpid()}")
-    with gzip.open(tmp, "wb", mtime=0) as gz:
-        gz.write(raw)
-    os.replace(tmp, target)
-    return target.stat().st_size
+    compressed = gzip.compress(raw, mtime=0)
+    _atomic_write_bytes(target, compressed)
+    return len(compressed)
 
 
 def _partition_and_compact(
