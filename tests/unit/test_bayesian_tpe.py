@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from umbral.__main__ import main as cli_main
+from umbral.__main__ import build_parser
+from umbral.cli import dispatch as cli_dispatch
 from umbral.core.contracts import Verdict
 from umbral.optimization.bayesian import (
     TPEOptions,
@@ -223,7 +224,8 @@ def test_tpe_options_validation_and_cli_strategy_tpe(tmp_path: Path) -> None:
         "--out",
         str(out_dir),
     ]
-    rc = cli_main(argv, out=out_buf, err=err_buf)
+    args = build_parser().parse_args(argv)
+    rc = cli_dispatch(args, out=out_buf, err=err_buf)
     assert rc == 0, err_buf.getvalue()
     summary = json.loads(out_buf.getvalue())
     assert summary["strategy"] == "tpe"
