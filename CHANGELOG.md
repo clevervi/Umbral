@@ -4,6 +4,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 
 ## [Sin publicar]
 
+### Corregido
+- **Integridad científica en `autotune.yml` y `umbral tune` (auditoría P0):** eliminados el evaluador sintético y los estadísticos fijos (`p_value=0.01`, `cliffs_delta=-0.5`) de [`umbral.automation.proposals`](src/umbral/automation/proposals.py). Ahora `autotune.yml` instala el extra real del motor (`qsim` o `tn`), mide tiempos/memoria/fidelidad reales con `build_real_simulator_evaluator` y ejecuta una comparación A/B intercalada real (`compare_callables`, Mann-Whitney U + IC bootstrap + delta de Cliff), abriendo propuesta únicamente cuando el veredicto real es `improved`. `umbral tune` usa el evaluador real por defecto (saliendo con código 5 si falta el motor) y exige `--synthetic-demo` explícito para demostraciones sintéticas.
+
 ## [0.1.0] - 2026-12-14
 
 ### Añadido

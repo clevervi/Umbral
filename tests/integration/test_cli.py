@@ -222,10 +222,22 @@ def test_cli_report_generates_md_csv_and_json_from_run_output(tmp_path: Path) ->
 
 def test_cli_tune_random_search_persists_trials_and_summary(tmp_path: Path) -> None:
     tune_dir = tmp_path / "tune_out"
-    proc = _cli("tune", "qsim", "--trials", "5", "--seed", "49", "--out", str(tune_dir))
+    proc = _cli(
+        "tune",
+        "qsim",
+        "--engine",
+        "reference",
+        "--trials",
+        "5",
+        "--seed",
+        "49",
+        "--out",
+        str(tune_dir),
+    )
     assert proc.returncode == EXIT_OK, proc.stderr
     summary = json.loads(proc.stdout)
     assert summary["strategy"] == "random_search"
+    assert summary["evaluation_mode"] == "real_simulator"
     assert summary["trials_completed"] == 5
     assert summary["feasible_trials"] == 5
     assert summary["best_trial"] is not None

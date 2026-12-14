@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Final, TextIO, cast
 
 from umbral import __version__
+from umbral.automation.proposals import build_real_simulator_evaluator
 from umbral.benchmarking import (
     DEFAULT_REPETITIONS,
     DEFAULT_WARMUP,
@@ -789,7 +790,24 @@ def _cmd_tune(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         err.write(f"error: {exc}\n")
         return EXIT_USAGE
 
-    evaluator = _synthetic_space_evaluator(space)
+    if args.synthetic_demo:
+        evaluator = _synthetic_space_evaluator(space)
+        eval_mode = "synthetic_demo"
+    else:
+        try:
+            evaluator = build_real_simulator_evaluator(
+                space,
+                engine_name=args.engine,
+                repetitions=2,
+            )
+        except EngineUnavailableError as exc:
+            err.write(f"skipped: {exc} (usa --engine reference o --synthetic-demo)\n")
+            return EXIT_SKIPPED
+        except (ValueError, TypeError) as exc:
+            err.write(f"error: {exc}\n")
+            return EXIT_USAGE
+        eval_mode = "real_simulator"
+
     if args.strategy == "tpe":
         run = tpe_search(space, evaluator, options=TPEOptions(search=opts))
     elif args.strategy == "nsga2":
@@ -803,6 +821,9 @@ def _cmd_tune(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     else:
         run = random_search(space, evaluator, options=opts)
     payload = run.to_dict()
+    payload["evaluation_mode"] = eval_mode
+    if eval_mode == "synthetic_demo":
+        payload["evidence_class"] = "synthetic_demo"
     if args.out is not None:
         out_dir = Path(args.out)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -828,6 +849,17 @@ def _add_tune_parser(subcommands: Any) -> None:
         choices=("random", "tpe", "nsga2"),
         default="random",
         help="Estrategia de búsqueda (por defecto random).",
+    )
+    tune_p.add_argument(
+        "--engine",
+        choices=("auto", "reference", "qsim", "tn"),
+        default="auto",
+        help="Motor de simulación real para evaluar candidatos (por defecto auto).",
+    )
+    tune_p.add_argument(
+        "--synthetic-demo",
+        action="store_true",
+        help="Usa evaluador sintético explícito de demostración (nunca evidencia real).",
     )
     tune_p.add_argument("--trials", type=int, default=10, help="Presupuesto máximo de ensayos.")
     tune_p.add_argument(

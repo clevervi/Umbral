@@ -247,10 +247,12 @@ def test_nsga2_options_validation_and_cli_strategy(tmp_path: Path) -> None:
     argv = [
         "tune",
         "tn",
+        "--engine",
+        "reference",
         "--strategy",
         "nsga2",
         "--trials",
-        "16",
+        "8",
         "--seed",
         "5",
         "--out",
@@ -260,6 +262,7 @@ def test_nsga2_options_validation_and_cli_strategy(tmp_path: Path) -> None:
     assert rc == 0, err_buf.getvalue()
     summary = json.loads(out_buf.getvalue())
     assert summary["strategy"] == "nsga2"
-    assert summary["trials_completed"] == 16
+    assert summary["evaluation_mode"] == "real_simulator"
+    assert summary["trials_completed"] == 8
     assert (out_dir / "trials.jsonl").exists()
     assert (out_dir / "pareto-front.json").exists()

@@ -12,13 +12,30 @@ import difflib
 import json
 import os
 import re
-from collections.abc import Mapping, Sequence
+import statistics
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from umbral.automation.issues import sanitize_mentions
-from umbral.core.contracts import JSONValue, Verdict
+from umbral.benchmarking.compare import CompareConfig, compare_callables
+from umbral.benchmarking.runner import measure_once_callable
+from umbral.core.contracts import (
+    EngineAdapter,
+    EngineOptions,
+    EngineOutput,
+    JSONValue,
+    Params,
+    Verdict,
+)
+from umbral.core.registry import default_registry as default_experiment_registry
+from umbral.engines.base import EngineUnavailableError
+from umbral.engines.ir import Circuit
+from umbral.engines.qsim import QsimEngine
+from umbral.engines.reference import ReferenceEngine
+from umbral.engines.tn import TensorNetworkEngine
+from umbral.optimization.bayesian import TPEOptions, tpe_search
 from umbral.optimization.harness import Budget, CandidateEvaluator, SearchOptions, random_search
 from umbral.optimization.space import (
     ParamValue,
@@ -33,6 +50,7 @@ __all__ = [
     "MAX_DIFF_BYTES",
     "DisallowedDiffError",
     "ProposalEvidence",
+    "build_real_simulator_evaluator",
     "main",
     "parse_unified_diff_paths",
     "render_proposal_pr_body",
@@ -251,24 +269,105 @@ def _load_space(target: str) -> SearchSpace:
     return loads_search_space_toml(text)
 
 
-def _synthetic_evaluator(space: SearchSpace) -> CandidateEvaluator:
+def _resolve_target_engine(space: SearchSpace, engine_name: str | None) -> str:
+    if engine_name and engine_name != "auto":
+        return engine_name
+    for candidate_name in ("qsim", "tn", "reference"):
+        if space.name == candidate_name or space.name.startswith(f"{candidate_name}-"):
+            return candidate_name
+    return "reference"
+
+
+def _instantiate_tuned_engine(
+    engine_name: str,
+    candidate: Mapping[str, ParamValue],
+) -> tuple[EngineAdapter, EngineOptions]:
+    if engine_name == "qsim":
+        threads = int(candidate.get("cpu_threads", 2))
+        fused = int(candidate.get("max_fused_gate_size", 2))
+        eng = QsimEngine(cpu_threads=threads, max_fused_gate_size=fused)
+        if not eng.available():
+            raise EngineUnavailableError("qsim", "extra 'qsim' no instalado (umbral[qsim])")
+        return eng, EngineOptions(method="statevector", precision="complex64")
+    if engine_name == "tn":
+        opt = str(candidate.get("optimizer", "auto"))
+        bond_raw = candidate.get("max_bond", 16)
+        bond = int(bond_raw) if isinstance(bond_raw, (int, float)) else 16
+        tn_eng = TensorNetworkEngine(optimizer=opt, max_bond=bond)
+        if not tn_eng.available():
+            raise EngineUnavailableError("tn", "extra 'tn' no instalado (umbral[tn])")
+        return tn_eng, EngineOptions(method="mps", precision="complex128")
+    if engine_name == "reference":
+        return ReferenceEngine(), EngineOptions(method="statevector", precision="complex128")
+    raise ValueError(f"motor no soportado para tuning real: {engine_name!r}")
+
+
+def _benchmark_workload(engine_name: str) -> tuple[str, Params]:
+    if engine_name == "tn":
+        return (
+            "tensor_networks.v1",
+            {"family": "layered_random", "num_qubits": 6, "depth": 4, "seed": 0},
+        )
+    return ("grover.v1", {"num_qubits": 8, "marked": [42], "iterations": 12})
+
+
+def _build_arm_callable(
+    engine_name: str,
+    candidate: Mapping[str, ParamValue],
+    circuit: Circuit,
+    seed: int,
+) -> tuple[Callable[[], EngineOutput], EngineAdapter]:
+    eng, opts = _instantiate_tuned_engine(engine_name, candidate)
+
+    def _run_once() -> EngineOutput:
+        return eng.run(circuit, opts, seed)
+
+    return _run_once, eng
+
+
+def build_real_simulator_evaluator(
+    space: SearchSpace,
+    *,
+    engine_name: str | None = None,
+    repetitions: int = 3,
+) -> CandidateEvaluator:
+    """Construye un evaluador real en simulador (nunca métricas sintéticas ni QPU)."""
+    resolved = _resolve_target_engine(space, engine_name)
+    # Comprobar disponibilidad antes de iniciar ensayos.
+    _instantiate_tuned_engine(resolved, space.default_candidate())
+    exp_id, exp_params = _benchmark_workload(resolved)
+    exp = default_experiment_registry(include_entry_points=False).get(exp_id)
+    circuit = exp.build(exp_params)
+    if not isinstance(circuit, Circuit):
+        raise TypeError(f"el experimento {exp_id!r} no devolvió un Circuit IR")
+
     def _eval(cand: Mapping[str, ParamValue], seed: int) -> tuple[dict[str, float], Verdict]:
-        del seed
-        cost = 0.0
-        for p in space.parameters:
-            v = cand[p.name]
-            if isinstance(v, bool):
-                cost += 0.0 if v else 0.2
-            elif isinstance(v, (int, float)):
-                cost += abs(float(v) - 4.0) * 1e-3
-            else:
-                cost += 0.005 if v == "greedy" else 0.02
-        metrics = {
-            "wall_s_median": 0.01 + cost,
-            "peak_rss_bytes_median": 32_000_000.0 + cost * 500.0,
-            "fidelity_median": 0.999,
+        fn, eng = _build_arm_callable(resolved, cand, circuit, seed)
+        # Warmup + mediciones reales de wall_s y peak_rss_bytes.
+        last_output = fn()
+        verdict = exp.validate(exp_params, last_output)
+        if verdict.status != "pass":
+            return {"wall_s_median": 0.0, "peak_rss_bytes_median": 0.0}, verdict
+
+        walls: list[float] = []
+        rss_vals: list[float] = []
+        for _ in range(max(1, repetitions)):
+            sample = measure_once_callable(fn)
+            walls.append(sample["wall_s"])
+            rss_vals.append(sample["peak_rss_bytes"])
+
+        fidelity = 1.0
+        if isinstance(eng, TensorNetworkEngine) and eng.last_mps_report is not None:
+            fidelity = eng.last_mps_report.estimated_fidelity
+        elif verdict.max_error is not None:
+            fidelity = max(0.0, min(1.0, 1.0 - verdict.max_error))
+
+        metrics: dict[str, float] = {
+            "wall_s_median": statistics.median(walls),
+            "peak_rss_bytes_median": statistics.median(rss_vals),
+            "fidelity_median": fidelity,
         }
-        return metrics, Verdict("pass", "evaluación de búsqueda en simulador")
+        return metrics, verdict
 
     return _eval
 
@@ -304,14 +403,23 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         return 0
 
     space = _load_space(args.space)
-    evaluator = _synthetic_evaluator(space)
-    opts = SearchOptions(
+    resolved_engine = _resolve_target_engine(space, args.engine or None)
+    evaluator = build_real_simulator_evaluator(space, engine_name=resolved_engine, repetitions=3)
+    search_opts = SearchOptions(
         budget=Budget(max_trials=args.trials),
         seed=args.seed,
         out_jsonl=out_dir / "trials.jsonl",
     )
-    run = random_search(space, evaluator, options=opts)
+    run = (
+        tpe_search(space, evaluator, options=TPEOptions(search=search_opts))
+        if args.trials >= 10
+        else random_search(space, evaluator, options=search_opts)
+    )
     if run.best_trial is None:
+        _atomic_write(
+            out_dir / "pr-body.md",
+            f"Sin candidatos factibles para `{space.name}` ({resolved_engine}).\n",
+        )
         _atomic_write(
             out_dir / "proposal-meta.json",
             json.dumps({"has_proposal": False, "reason": "sin candidatos factibles"}) + "\n",
@@ -320,33 +428,55 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         return 0
 
     best_cand = run.best_trial.evaluation.candidate
+    base_cand = space.default_candidate()
+    exp_id, exp_params = _benchmark_workload(resolved_engine)
+    exp = default_experiment_registry(include_entry_points=False).get(exp_id)
+    circuit = exp.build(exp_params)
+    if not isinstance(circuit, Circuit):
+        raise TypeError(f"el experimento {exp_id!r} no devolvió un Circuit IR")
+
+    base_fn, _ = _build_arm_callable(resolved_engine, base_cand, circuit, args.seed)
+    cand_fn, _ = _build_arm_callable(resolved_engine, best_cand, circuit, args.seed)
+    ab_res = compare_callables(
+        base_fn,
+        cand_fn,
+        metric="wall_s",
+        config=CompareConfig(
+            warmup=1,
+            repetitions=max(3, args.ab_repetitions),
+            alpha=0.05,
+            min_effect=0.05,
+            order="paired_balanced",
+            root_seed=args.seed,
+        ),
+    )
+    rep = ab_res.report
+    rel_ci = (
+        None
+        if rep.relative_ci_low is None or rep.relative_ci_high is None
+        else (rep.relative_ci_low, rep.relative_ci_high)
+    )
+
     toml_text = render_tuning_toml(
         space, best_cand, root_seed=args.seed, base_commit=args.base_commit
     )
     repo_target = Path(args.repo_dir) / space.target_path
     old_text = repo_target.read_text(encoding="utf-8") if repo_target.is_file() else None
     diff_text = render_unified_diff(space.target_path, old_text, toml_text)
-    has_diff = bool(diff_text.strip())
-    if has_diff:
+    has_proposal = bool(diff_text.strip()) and rep.verdict == "improved"
+    if has_proposal:
         validate_diff_text(diff_text)
         _atomic_write(out_dir / "proposal.diff", diff_text)
 
-    base_score = run.trials[0].evaluation.scalar_score if run.trials else None
-    best_score = run.best_trial.evaluation.scalar_score
-    rel = (
-        (best_score - base_score) / abs(base_score)
-        if base_score is not None and best_score is not None and base_score != 0.0
-        else None
-    )
     evidence = ProposalEvidence(
         space_name=space.name,
         target_path=space.target_path,
         candidate=best_cand,
-        verdict="improved" if (rel is not None and rel <= -0.05) else "inconclusive",
-        p_value=0.01 if (rel is not None and rel <= -0.05) else 1.0,
-        relative_change=rel,
-        relative_ci=None,
-        cliffs_delta=-0.5 if (rel is not None and rel <= -0.05) else 0.0,
+        verdict=rep.verdict,
+        p_value=rep.p_value,
+        relative_change=rep.relative_change,
+        relative_ci=rel_ci,
+        cliffs_delta=rep.cliffs_delta,
         root_seed=args.seed,
         base_commit=args.base_commit,
         run_url=args.run_url,
@@ -355,10 +485,13 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     )
     _atomic_write(out_dir / "pr-body.md", render_proposal_pr_body(evidence))
     meta: dict[str, JSONValue] = {
-        "has_proposal": has_diff,
+        "has_proposal": has_proposal,
         "space_name": space.name,
+        "engine_name": resolved_engine,
         "target_path": space.target_path,
-        "verdict": evidence.verdict,
+        "verdict": rep.verdict,
+        "p_value": rep.p_value,
+        "cliffs_delta": rep.cliffs_delta,
         "trials_completed": len(run.trials),
     }
     _atomic_write(out_dir / "proposal-meta.json", json.dumps(meta, sort_keys=True) + "\n")
@@ -382,7 +515,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     gen = sub.add_parser("generate")
     gen.add_argument("--space", default="qsim")
+    gen.add_argument("--engine", default="")
     gen.add_argument("--trials", type=int, default=10)
+    gen.add_argument("--ab-repetitions", type=int, default=10)
     gen.add_argument("--seed", type=int, default=0)
     gen.add_argument("--repo-dir", default=".")
     gen.add_argument("--base-commit", default="")

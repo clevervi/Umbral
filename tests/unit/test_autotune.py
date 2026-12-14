@@ -97,7 +97,8 @@ def test_render_proposal_pr_body_contains_required_evidence_and_no_mentions() ->
 def test_autotune_cli_accepts_valid_and_aborts_on_disallowed_diff(tmp_path: Path) -> None:
     script = str(ROOT / "scripts" / "autotune_proposal.py")
 
-    # 1. Propuesta válida dentro de allowlist -> verify-diff sale con 0.
+    # 1. Generación real en simulador (motor reference): calcula Mann-Whitney U real sin
+    # valores hardcodeados y no propone PR si la comparación A/B es inconclusa.
     ok_dir = tmp_path / "ok"
     p_gen = subprocess.run(
         [
@@ -106,7 +107,11 @@ def test_autotune_cli_accepts_valid_and_aborts_on_disallowed_diff(tmp_path: Path
             "generate",
             "--space",
             "qsim",
+            "--engine",
+            "reference",
             "--trials",
+            "4",
+            "--ab-repetitions",
             "5",
             "--seed",
             "57",
@@ -122,9 +127,24 @@ def test_autotune_cli_accepts_valid_and_aborts_on_disallowed_diff(tmp_path: Path
         check=False,
     )
     assert p_gen.returncode == 0, p_gen.stderr
-    assert (ok_dir / "proposal.diff").is_file()
+    meta = json.loads(p_gen.stdout)
+    assert meta["engine_name"] == "reference"
+    assert meta["verdict"] in ("improved", "inconclusive", "regressed")
+    assert 0.0 <= float(meta["p_value"]) <= 1.0
+    assert (ok_dir / "trials.jsonl").is_file()
+    assert (ok_dir / "pr-body.md").is_file()
+    assert (ok_dir / "proposal-meta.json").is_file()
+
+    # Verificar explícitamente verify-diff sobre un diff allowlisted válido.
+    valid_diff = render_unified_diff(
+        "benchmarks/tuning/qsim.toml",
+        None,
+        '[tuning]\nspace = "qsim"\n',
+    )
+    valid_diff_path = ok_dir / "valid-allowlisted.diff"
+    valid_diff_path.write_text(valid_diff, encoding="utf-8")
     p_ver = subprocess.run(
-        [sys.executable, script, "verify-diff", "--diff", str(ok_dir / "proposal.diff")],
+        [sys.executable, script, "verify-diff", "--diff", str(valid_diff_path)],
         capture_output=True,
         text=True,
         check=False,
