@@ -149,7 +149,8 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: $/.github/workflows/report-regression.yml
+    # actionlint 1.7.12 aún exige './' para workflows reutilizables locales.
+    uses: ./.github/workflows/report-regression.yml # zizmor: ignore[self-repository]
     with:
       workflow_name: "nightly"
       kind: "failure"
