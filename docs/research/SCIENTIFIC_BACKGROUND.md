@@ -1,6 +1,6 @@
 # Fundamentos científicos
 
-Fecha de consulta: **2026-12-10**. Cada afirmación se clasifica según la taxonomía de evidencia de [METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia). En este documento todo es **publicado** (literatura) salvo que se indique otra cosa; UMBRAL aún no ha reproducido nada.
+Fecha de consulta bibliográfica: **2026-12-10**. Cada afirmación se clasifica según la taxonomía de evidencia de [METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia). Este documento recoge únicamente la línea base **publicada** (literatura); los experimentos propios de UMBRAL (9 ejecuciones físicas `hardware_measured` y 5 familias en simulación) se documentan en [ejecuciones en QPU](hardware-runs.md) y en sus notas respectivas.
 
 ## 1. Algoritmos
 

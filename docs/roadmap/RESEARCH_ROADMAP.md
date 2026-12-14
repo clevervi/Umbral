@@ -90,11 +90,11 @@ El camino crítico anterior (optimización de simuladores: #37 → #48 → #49 �
 
 Con [#15](https://github.com/clevervi/Umbral/issues/15), [#47](https://github.com/clevervi/Umbral/issues/47), [#91](https://github.com/clevervi/Umbral/issues/91), [#92](https://github.com/clevervi/Umbral/issues/92) y [#63](https://github.com/clevervi/Umbral/issues/63) completadas ([amenaza cuántica a Bitcoin](../research/bitcoin-quantum-threat.md), [brecha hasta secp256k1](../research/secp256k1-gap.md), [ejecución 8](../research/hardware-runs.md#ejecución-8-ecdlp-de-juguete-con-etiquetas-compactas-en-ibm_marrakesh), [ejecución 9](../research/hardware-runs.md#ejecución-9-piezas-de-aritmética-reversible-en-ibm_marrakesh)), queda cerrada la cadena inicial del camino crítico hardware-first (`#82 → … → #92 → #63`).
 
-Siguientes tareas abiertas en la línea **hardware-first** (M10 y QEC, ver estado y criterios de aceptación en cada Issue):
+Siguientes tareas abiertas (ver estado y criterios de aceptación en cada Issue):
 
-- **M10 (hardware y ruido):** [#140](https://github.com/clevervi/Umbral/issues/140) (entregas pendientes de auditoría del modelo de ruido y QEC), [#99](https://github.com/clevervi/Umbral/issues/99), [#100](https://github.com/clevervi/Umbral/issues/100) y [#103](https://github.com/clevervi/Umbral/issues/103).
-- **Paso hacia QEC con calibración real:** [#34](https://github.com/clevervi/Umbral/issues/34) (adaptador Stim) → [#42](https://github.com/clevervi/Umbral/issues/42).
-- **Otras tareas abiertas sin dependencias pendientes (M0–M2):** [#11](https://github.com/clevervi/Umbral/issues/11), [#12](https://github.com/clevervi/Umbral/issues/12), [#21](https://github.com/clevervi/Umbral/issues/21), [#22](https://github.com/clevervi/Umbral/issues/22) y [#27](https://github.com/clevervi/Umbral/issues/27).
+- **M0 (caracterización empírica de runners y bibliotecas PQC):** [#11](https://github.com/clevervi/Umbral/issues/11) (≥ 5 corridas de `probe.yml` en días distintos), [#12](https://github.com/clevervi/Umbral/issues/12) (`install-matrix.yml`), [#13](https://github.com/clevervi/Umbral/issues/13) (techo de qubits), [#16](https://github.com/clevervi/Umbral/issues/16) (bibliotecas PQC) y [#17](https://github.com/clevervi/Umbral/issues/17) (ruido en runners).
+- **M1 / M3 / M4 / M9 pendientes:** [#21](https://github.com/clevervi/Umbral/issues/21) (GitHub Project), [#36](https://github.com/clevervi/Umbral/issues/36) (viabilidad CUDA-Q CPU), [#42](https://github.com/clevervi/Umbral/issues/42) (QEC código de repetición y surface code sobre `stim` + decodificador) y [#62](https://github.com/clevervi/Umbral/issues/62) (benchmarks PQC ML-DSA / SLH-DSA).
+- **M10 (hardware y ruido, bajo autorización explícita):** [#140](https://github.com/clevervi/Umbral/issues/140) (entregas pendientes P2b, P2c y P7 de auditoría del modelo de ruido y QEC).
 
 ## 4. Issues por milestone
 
