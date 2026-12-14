@@ -66,10 +66,12 @@ from umbral.optimization import (
     ParamValue,
     SearchOptions,
     SearchSpace,
+    TPEOptions,
     builtin_engine_spaces,
     loads_search_space_json,
     loads_search_space_toml,
     random_search,
+    tpe_search,
 )
 from umbral.reporting import (
     ReportInputError,
@@ -785,7 +787,11 @@ def _cmd_tune(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         err.write(f"error: {exc}\n")
         return EXIT_USAGE
 
-    run = random_search(space, _synthetic_space_evaluator(space), options=opts)
+    evaluator = _synthetic_space_evaluator(space)
+    if args.strategy == "tpe":
+        run = tpe_search(space, evaluator, options=TPEOptions(search=opts))
+    else:
+        run = random_search(space, evaluator, options=opts)
     payload = run.to_dict()
     if args.out is not None:
         out_dir = Path(args.out)
@@ -809,7 +815,7 @@ def _add_tune_parser(subcommands: Any) -> None:
     )
     tune_p.add_argument(
         "--strategy",
-        choices=("random",),
+        choices=("random", "tpe"),
         default="random",
         help="Estrategia de búsqueda (por defecto random).",
     )

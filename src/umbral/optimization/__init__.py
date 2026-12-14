@@ -1,4 +1,4 @@
-"""Optimización controlada de configuraciones allowlisted (#48, #49, #52, #53, UMBRAL-0014).
+"""Optimización controlada de configuraciones allowlisted (#48, #49, #50, #52, #53, UMBRAL-0014).
 
 Depende únicamente de :mod:`umbral.core` y :mod:`umbral.benchmarking` (``ARCHITECTURE.md`` §2).
 """
@@ -13,6 +13,15 @@ from umbral.optimization.adaptive import (
     render_adaptation_report,
     render_selection_rules_toml,
 )
+from umbral.optimization.bayesian import (
+    DEFAULT_GAMMA,
+    DEFAULT_N_EI_CANDIDATES,
+    DEFAULT_STARTUP_TRIALS,
+    OptimizerComparison,
+    TPEOptions,
+    compare_tpe_vs_random,
+    tpe_search,
+)
 from umbral.optimization.harness import (
     TRIAL_SCHEMA_VERSION,
     Budget,
@@ -25,6 +34,7 @@ from umbral.optimization.harness import (
     load_trials_jsonl,
     random_search,
     save_trials_jsonl,
+    select_best_and_pareto,
 )
 from umbral.optimization.knowledge import (
     KNOWLEDGE_SCHEMA_VERSION,
@@ -67,7 +77,10 @@ from umbral.optimization.space import (
 __all__ = [
     "ALLOWED_TARGET_FILES",
     "ALLOWED_TARGET_PREFIXES",
+    "DEFAULT_GAMMA",
     "DEFAULT_MIN_RELATIVE_GAIN",
+    "DEFAULT_N_EI_CANDIDATES",
+    "DEFAULT_STARTUP_TRIALS",
     "KNOWLEDGE_SCHEMA_VERSION",
     "MIN_INDEPENDENT_RUNS",
     "SELECTION_RULES_PATH",
@@ -93,6 +106,7 @@ __all__ = [
     "ObjectiveSpec",
     "ObjectiveTerm",
     "OptimizationRun",
+    "OptimizerComparison",
     "ParamSpec",
     "ParamValue",
     "RuleAdaptationProposal",
@@ -101,8 +115,10 @@ __all__ = [
     "SearchOptions",
     "SearchSpace",
     "StopReason",
+    "TPEOptions",
     "TrialRecord",
     "builtin_engine_spaces",
+    "compare_tpe_vs_random",
     "evaluate_candidate",
     "load_trials_jsonl",
     "loads_search_space_json",
@@ -115,6 +131,8 @@ __all__ = [
     "save_trials_jsonl",
     "search_space_from_dict",
     "search_space_from_tunable_parameters",
+    "select_best_and_pareto",
     "select_pareto_front",
+    "tpe_search",
     "validate_target_path",
 ]
