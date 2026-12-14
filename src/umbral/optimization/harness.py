@@ -45,6 +45,7 @@ __all__ = [
     "load_trials_jsonl",
     "random_search",
     "save_trials_jsonl",
+    "select_best_and_pareto",
 ]
 
 TRIAL_SCHEMA_VERSION: Final = 1
@@ -257,9 +258,10 @@ def load_trials_jsonl(path: Path) -> list[dict[str, JSONValue]]:
     return rows
 
 
-def _select_best_and_pareto(
+def select_best_and_pareto(
     trials: Sequence[TrialRecord],
 ) -> tuple[TrialRecord | None, tuple[TrialRecord, ...]]:
+    """Extrae el mejor ensayo factible y el frente de Pareto no dominado."""
     evals = [t.evaluation for t in trials]
     by_eval_id = {id(t.evaluation): t for t in trials}
     ranked = rank_evaluations(evals)
@@ -306,7 +308,7 @@ def random_search(
     if opts.out_jsonl is not None:
         save_trials_jsonl(trials, opts.out_jsonl)
 
-    best, pareto = _select_best_and_pareto(trials)
+    best, pareto = select_best_and_pareto(trials)
     return OptimizationRun(
         space_name=space.name,
         target_path=space.target_path,
