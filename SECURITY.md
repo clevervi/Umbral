@@ -10,7 +10,7 @@ UMBRAL es software de investigación. **No** proporciona criptografía apta para
 
 ## Principios de seguridad de la automatización
 
-Detalle y justificación en [UMBRAL-0005](docs/decisions/UMBRAL-0005-github-actions-y-permisos.md), [UMBRAL-0012](docs/decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md) y [ARCHITECTURE §7](docs/architecture/ARCHITECTURE.md#7-automatización-github-actions-y-permisos).
+Detalle y justificación en [UMBRAL-0005](docs/decisions/UMBRAL-0005-github-actions-y-permisos.md), [UMBRAL-0012](docs/decisions/UMBRAL-0012-hardware-fisico-como-objetivo.md), [ARCHITECTURE §7](docs/architecture/ARCHITECTURE.md#7-automatización-github-actions-y-permisos) y el [modelo de amenazas de la automatización](docs/architecture/threat-model.md).
 
 1. **Una única credencial personal, aislada.** Todo funciona con `GITHUB_TOKEN` salvo el workflow manual `qpu.yml`, que usa la API key de IBM Quantum (`IBM_QUANTUM_API_KEY`) y el CRN de la instancia (`IBM_QUANTUM_INSTANCE`) como secretos del Environment protegido `ibm-quantum-open` (solo rama `main`, revisor obligatorio). Nunca se escriben en código, configuración, logs, resultados ni artefactos; el código los enmascara en `repr` y mensajes de error y registra el CRN solo como huella SHA-256 truncada. No se requieren PAT.
 2. **Permisos mínimos.** `permissions: {}` o `contents: read` a nivel de workflow; escrituras solo en el job que las necesita.
