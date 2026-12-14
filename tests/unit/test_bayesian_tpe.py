@@ -122,7 +122,12 @@ def test_tpe_is_deterministic_and_persists_jsonl(tmp_path: Path) -> None:
         space,
         _synthetic_mixed_eval,
         options=TPEOptions(
-            search=SearchOptions(budget=Budget(max_trials=20), seed=42, out_jsonl=out1),
+            search=SearchOptions(
+                budget=Budget(max_trials=20),
+                seed=42,
+                out_jsonl=out1,
+                clock=lambda: 0.0,
+            ),
             startup_trials=6,
         ),
     )
@@ -130,7 +135,12 @@ def test_tpe_is_deterministic_and_persists_jsonl(tmp_path: Path) -> None:
         space,
         _synthetic_mixed_eval,
         options=TPEOptions(
-            search=SearchOptions(budget=Budget(max_trials=20), seed=42, out_jsonl=out2),
+            search=SearchOptions(
+                budget=Budget(max_trials=20),
+                seed=42,
+                out_jsonl=out2,
+                clock=lambda: 0.0,
+            ),
             startup_trials=6,
         ),
     )
