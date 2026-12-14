@@ -1,6 +1,6 @@
 [project]
 name = "umbral"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Laboratorio reproducible de investigación en simulación cuántica, criptografía y optimización computacional."
 readme = "README.md"
 license = "Apache-2.0"
@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 # NumPy solo fuera de umbral.core (IR, unitarios, motor de referencia #30).
 dependencies = ["jsonschema>=4.26.0", "numpy>=2.5"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",

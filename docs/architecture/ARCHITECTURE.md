@@ -279,7 +279,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | `benchmark.yml` | manual (`base`, `head`, `experiment`, `engine`, `repetitions`, `order` por `env:`) | `{}` → `contents: read` | 120 min, artefactos ≤ 25 MiB y 14 días | [#56](https://github.com/clevervi/Umbral/issues/56) |
 | `autotune.yml` | semanal (`41 3 * * 1`) + manual (`space`, `trials`, `seed`, `open_pr`) | `{}` → `search`: `contents: read`; `publish`: `contents: write`, `pull-requests: write` (sin auto-merge, solo simuladores) | 150 + 30 min; `verify-diff` aborta fuera de allowlist | [#57](https://github.com/clevervi/Umbral/issues/57) |
 | `report.yml` | semanal (`17 6 * * 0`) + manual (`deploy` bool) | `{}` → `build`: `contents: read`; `deploy`: `pages: write`, `id-token: write` | 20 + 10 min, sitio `< 50 MiB`, link checker | [#61](https://github.com/clevervi/Umbral/issues/61) |
-| `release.yml` | tag `v*` | `contents: write` (solo job de release) | 30 min | [#65](https://github.com/clevervi/Umbral/issues/65) |
+| `release.yml` | tag `v*` + `workflow_dispatch` (dry-run) | `{}` → `build-and-verify`: `contents: read`; `publish`: `contents: write` (solo tag `v*`, sin PyPI) | 20 + 10 min; wheel verificado en venv limpio + SBOM CycloneDX + `SHA256SUMS.txt` | [#65](https://github.com/clevervi/Umbral/issues/65) |
 | `qpu.yml` | solo manual (acción, experimento de una lista cerrada, shots 256/512/1024, confirmación literal) | `{}` → `contents: read`; secretos solo en el job `qpu` con Environment `ibm-quantum-open` | 10 min de preparación, 60 min de QPU; concurrency `qpu` sin cancelar; artefactos 30 días | [#86](https://github.com/clevervi/Umbral/issues/86) |
 
 ### Orquestación sin PAT
