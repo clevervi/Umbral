@@ -140,7 +140,7 @@ def _run_arm_worker(
         "shots": cfg.options.shots,
         "seed": seed,
     }
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 - intérprete aislado del brazo en ArmEndpoint
         [str(endpoint.python), "-m", "umbral.benchmarking._worker"],
         cwd=endpoint.repo_dir,
         input=json.dumps(payload, ensure_ascii=False),
