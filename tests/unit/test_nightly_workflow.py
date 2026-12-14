@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+
+from umbral.core.config import validate_parameters
+from umbral.core.registry import default_registry
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "nightly.yml"
@@ -50,3 +54,14 @@ def test_nightly_workflow_never_interpolates_inputs_in_run_blocks() -> None:
                 in_run = False
             else:
                 assert "${{ inputs." not in line, f"línea {idx}: interpolación directa en run:"
+
+
+def test_nightly_workflow_inline_params_validate_against_schemas() -> None:
+    """Los --params explícitos de nightly.yml deben pasar validate_parameters."""
+    reg = default_registry()
+    matches = re.findall(r"umbral bench (\S+) \\\n\s+--params '([^']+)'", CODE)
+    assert len(matches) == 2
+    for exp_id, raw_json in matches:
+        exp = reg.get(exp_id)
+        validated = validate_parameters(exp, json.loads(raw_json))
+        assert validated

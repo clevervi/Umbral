@@ -78,7 +78,7 @@ jobs:
           UMBRAL_REPETITIONS: ${{ inputs.repetitions || '3' }}
         run: |
           mkdir -p out/results out/report
-          for exp in grover.v1 discrete_log.v1 ecdlp_toy.v1 shor_order.v1; do
+          for exp in grover.v1 shor_order.v1; do
             uv run --locked umbral bench "$exp" \
               --case 0 \
               --engine reference \
@@ -87,6 +87,20 @@ jobs:
               --repetitions "$UMBRAL_REPETITIONS" \
               --out out/results
           done
+          uv run --locked umbral bench discrete_log.v1 \
+            --params '{"p":3,"g":2,"h":2,"exponent_qubits":1}' \
+            --engine reference \
+            --seed "$UMBRAL_SEED" \
+            --warmup 1 \
+            --repetitions "$UMBRAL_REPETITIONS" \
+            --out out/results
+          uv run --locked umbral bench ecdlp_toy.v1 \
+            --params '{"p":5,"a":1,"b":2,"gx":1,"gy":2,"qx":4,"qy":0,"exponent_qubits":2}' \
+            --engine reference \
+            --seed "$UMBRAL_SEED" \
+            --warmup 1 \
+            --repetitions "$UMBRAL_REPETITIONS" \
+            --out out/results
           uv run --locked umbral report out/results \
             --format all \
             --plots \
