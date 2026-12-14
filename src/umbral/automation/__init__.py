@@ -1,4 +1,4 @@
-"""Utilidades de automatización controlada de UMBRAL (#58, UMBRAL-0005, UMBRAL-0007)."""
+"""Utilidades de automatización controlada de UMBRAL (#57, #58, UMBRAL-0005, UMBRAL-0007)."""
 
 from umbral.automation.issues import (
     DEFAULT_LABELS,
@@ -16,20 +16,38 @@ from umbral.automation.issues import (
     report_regression,
     sanitize_mentions,
 )
+from umbral.automation.proposals import (
+    MAX_DIFF_BYTES,
+    DisallowedDiffError,
+    ProposalEvidence,
+    parse_unified_diff_paths,
+    render_proposal_pr_body,
+    render_tuning_toml,
+    render_unified_diff,
+    validate_diff_text,
+)
 
 __all__ = [
     "DEFAULT_LABELS",
     "FINGERPRINT_PREFIX",
+    "MAX_DIFF_BYTES",
+    "DisallowedDiffError",
     "ExistingIssue",
     "GhCliIssueClient",
     "GitHubIssueClient",
     "InMemoryIssueClient",
+    "ProposalEvidence",
     "RegressionAction",
     "RegressionEvent",
     "compute_fingerprint",
+    "parse_unified_diff_paths",
     "render_issue_body",
     "render_issue_title",
+    "render_proposal_pr_body",
     "render_recurrence_comment",
+    "render_tuning_toml",
+    "render_unified_diff",
     "report_regression",
     "sanitize_mentions",
+    "validate_diff_text",
 ]

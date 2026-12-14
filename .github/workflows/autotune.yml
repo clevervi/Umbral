@@ -1,0 +1,187 @@
+# Búsqueda controlada de optimizaciones y PR de propuesta sin auto-merge (#57, UMBRAL-0007).
+# Solo simuladores clásicos: NUNCA ejecuta en QPU física (UMBRAL-0012).
+# Separación estricta de privilegios (UMBRAL-0005):
+#   - job search: contents: read (busca y produce únicamente un diff + evidencia como artefacto).
+#   - job publish: contents: write + pull-requests: write (valida el diff contra la allowlist antes
+#     de tocar git o abrir un PR; nunca auto-aprueba, nunca fusiona y nunca escribe en main).
+name: autotune
+
+on:
+  schedule:
+    # Semanal (lunes 03:41 UTC, minuto no redondo).
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      space:
+        description: "Espacio de búsqueda allowlisted (qsim o tn)"
+        type: choice
+        required: true
+        default: "qsim"
+        options:
+          - "qsim"
+          - "tn"
+      trials:
+        description: "Presupuesto de ensayos de búsqueda (1..100)"
+        type: string
+        required: false
+        default: "10"
+      seed:
+        description: "Semilla raíz uint64"
+        type: string
+        required: false
+        default: "0"
+      open_pr:
+        description: "Abrir PR de propuesta si el diff pasa la allowlist (requiere ajuste G13)"
+        type: boolean
+        required: false
+        default: false
+      simulate_disallowed_diff:
+        description: "Simular un diff fuera de la allowlist para verificar que publish aborta (#57)"
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: autotune-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  search:
+    name: Búsqueda allowlisted (solo lectura)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Validar entradas del workflow
+        env:
+          UMBRAL_SPACE: ${{ inputs.space || 'qsim' }}
+          UMBRAL_TRIALS: ${{ inputs.trials || '10' }}
+          UMBRAL_SEED: ${{ inputs.seed || '0' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          if os.environ["UMBRAL_SPACE"] not in {"qsim", "tn"}:
+              sys.exit("espacio no permitido")
+          for name, lo, hi in (("UMBRAL_TRIALS", 1, 100), ("UMBRAL_SEED", 0, (1 << 64) - 1)):
+              raw = os.environ[name].strip()
+              if not raw.isdigit() or not (lo <= int(raw) <= hi):
+                  sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {raw!r}")
+          print("Entradas de autotune validadas.")
+          PY
+
+      - name: Instalar entorno bloqueado
+        run: uv sync --locked
+
+      - name: Ejecutar búsqueda y generar propuesta
+        env:
+          UMBRAL_SPACE: ${{ inputs.space || 'qsim' }}
+          UMBRAL_TRIALS: ${{ inputs.trials || '10' }}
+          UMBRAL_SEED: ${{ inputs.seed || '0' }}
+          UMBRAL_SIM_BAD: ${{ inputs.simulate_disallowed_diff == true }}
+          UMBRAL_RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          UMBRAL_COMMIT: "${{ github.sha }}"
+        run: |
+          EXTRA=()
+          if [ "$UMBRAL_SIM_BAD" = "true" ]; then
+            EXTRA+=(--simulate-disallowed-diff)
+          fi
+          uv run --locked python scripts/autotune_proposal.py generate \
+            --space "$UMBRAL_SPACE" \
+            --trials "$UMBRAL_TRIALS" \
+            --seed "$UMBRAL_SEED" \
+            --repo-dir . \
+            --base-commit "$UMBRAL_COMMIT" \
+            --run-url "$UMBRAL_RUN_URL" \
+            --out-dir proposal_out \
+            "${EXTRA[@]}"
+          cat proposal_out/pr-body.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: autotune-proposal-${{ github.run_id }}
+          path: proposal_out/
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    name: Validar allowlist y publicar PR sin auto-merge
+    needs: search
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: autotune-proposal-${{ github.run_id }}
+          path: proposal_in
+
+      - name: Instalar entorno bloqueado
+        run: uv sync --locked
+
+      - name: Verificar allowlist del diff (aborta ante cualquier ruta no permitida)
+        run: |
+          if [ ! -f proposal_in/proposal.diff ]; then
+            echo "Sin cambios propuestos en esta ejecución."
+            exit 0
+          fi
+          uv run --locked python scripts/autotune_proposal.py verify-diff \
+            --diff proposal_in/proposal.diff
+
+      - name: Aplicar diff en rama de propuesta y abrir PR (sin auto-merge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UMBRAL_SPACE: ${{ inputs.space || 'qsim' }}
+          UMBRAL_OPEN_PR: ${{ inputs.open_pr == true }}
+          UMBRAL_RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ ! -f proposal_in/proposal.diff ]; then
+            echo "Sin proposal.diff; nada que publicar."
+            exit 0
+          fi
+          git apply --check proposal_in/proposal.diff
+          if [ "$UMBRAL_OPEN_PR" != "true" ]; then
+            echo "Diff validado y aplicable (open_pr=false; sin creación de PR)."
+            exit 0
+          fi
+          BRANCH="autotune/${UMBRAL_SPACE}-${UMBRAL_RUN_ID}"
+          git checkout -b "$BRANCH"
+          git apply proposal_in/proposal.diff
+          git add -- benchmarks/tuning experiments src/umbral/engines/selection_rules.toml 2>/dev/null || true
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(autotune): propuesta de ajuste para ${UMBRAL_SPACE} (run ${UMBRAL_RUN_ID})"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+            push origin "$BRANCH"
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(autotune): propuesta allowlisted para ${UMBRAL_SPACE}" \
+            --body-file proposal_in/pr-body.md
