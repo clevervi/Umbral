@@ -274,7 +274,7 @@ Cambios respecto a la propuesta inicial: los JSON Schema viven en `src/umbral/co
 | `install-matrix.yml` | manual | `contents: read` | 30 min | [#12](https://github.com/clevervi/Umbral/issues/12) |
 | `research.yml` | manual (`experiment`, `engine`, `mode`, `case`, `seed`, `repetitions` por `env:`) | `{}` → `contents: read` | 60 min, artefactos ≤ 25 MiB y 14 días | [#54](https://github.com/clevervi/Umbral/issues/54) |
 | `nightly.yml` | cron moderado + manual | `contents: read`; job de Issue `issues: write` | 30 min | [#55](https://github.com/clevervi/Umbral/issues/55) |
-| `benchmark.yml` | manual (`base`, `head`) | `contents: read` | 120 min | [#56](https://github.com/clevervi/Umbral/issues/56) |
+| `benchmark.yml` | manual (`base`, `head`, `experiment`, `engine`, `repetitions`, `order` por `env:`) | `{}` → `contents: read` | 120 min, artefactos ≤ 25 MiB y 14 días | [#56](https://github.com/clevervi/Umbral/issues/56) |
 | `autotune.yml` | manual + cron semanal | búsqueda: `contents: read`; publicación: `contents: write`, `pull-requests: write` | 180 min | [#57](https://github.com/clevervi/Umbral/issues/57) |
 | `report.yml` | semanal + manual | build: `contents: read`; deploy: `pages: write`, `id-token: write` | 30 min | [#61](https://github.com/clevervi/Umbral/issues/61) |
 | `release.yml` | tag `v*` | `contents: write` (solo job de release) | 30 min | [#65](https://github.com/clevervi/Umbral/issues/65) |
