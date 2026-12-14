@@ -149,7 +149,7 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: ./.github/workflows/report-regression.yml
+    uses: $/.github/workflows/report-regression.yml
     with:
       workflow_name: "nightly"
       kind: "failure"

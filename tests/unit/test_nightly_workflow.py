@@ -32,10 +32,10 @@ def test_nightly_workflow_schedule_recovery_permissions_and_bounds() -> None:
 
 def test_nightly_workflow_pins_all_actions_by_full_sha() -> None:
     uses_lines = re.findall(r"^\s*-?\s*uses:\s*([^\s#]+)", CODE, flags=re.MULTILINE)
-    external = [ref for ref in uses_lines if not ref.startswith("./.github/workflows/")]
-    local = [ref for ref in uses_lines if ref.startswith("./.github/workflows/")]
+    external = [ref for ref in uses_lines if not ref.startswith("$/.github/workflows/")]
+    local = [ref for ref in uses_lines if ref.startswith("$/.github/workflows/")]
     assert len(external) == 3
-    assert local == ["./.github/workflows/report-regression.yml"]
+    assert local == ["$/.github/workflows/report-regression.yml"]
     for ref in external:
         assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", ref), f"Action sin SHA completo: {ref}"
 
