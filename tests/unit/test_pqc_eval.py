@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pqc_eval
 import pytest
+
+import pqc_eval
 
 ROOT = Path(__file__).resolve().parents[2]
 KATS_PATH = ROOT / "tests" / "data" / "pqc_nist_kats.json"

@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -96,7 +96,7 @@ def load_kat_vectors(path: Path) -> list[dict[str, object]]:
     if not isinstance(raw_vectors, list) or not raw_vectors:
         raise ValueError(f"Sin vectores válidos en {path}")
     vectors: list[dict[str, object]] = []
-    for item in raw_vectors:
+    for item in cast("list[object]", raw_vectors):
         if not isinstance(item, dict):
             raise ValueError("Vector KAT no es un objeto JSON")
         vectors.append(cast("dict[str, object]", item))
@@ -611,14 +611,16 @@ def run_cell(
     )
     (outdir / f"probe-{candidate}-{python}.log").write_text(probe_log, encoding="utf-8")
     result["probe_wall_s"] = round(probe_s, 3)
+    if probe_json.is_file():
+        probe_data = cast("dict[str, object]", json.loads(probe_json.read_text(encoding="utf-8")))
+        result["probe"] = probe_data
+        result["status"] = probe_data.get("status", "fail")
     if code != 0 or not probe_json.is_file():
         result["stage"] = "probe"
         result["log_tail"] = probe_log[-LOG_TAIL:]
+        shutil.rmtree(venv, ignore_errors=True)
         return result
 
-    probe_data = cast("dict[str, object]", json.loads(probe_json.read_text(encoding="utf-8")))
-    result["probe"] = probe_data
-    result["status"] = probe_data.get("status", "fail")
     result["stage"] = "done"
     shutil.rmtree(venv, ignore_errors=True)
     return result
@@ -671,7 +673,7 @@ def run_interop_cell(python: str, outdir: Path, timeout: float = 300.0) -> dict[
 
 
 def render_markdown_summary(
-    cells: list[Mapping[str, object]], interops: list[Mapping[str, object]]
+    cells: Sequence[Mapping[str, object]], interops: Sequence[Mapping[str, object]]
 ) -> str:
     """Construye una tabla Markdown compacta con resultados de celdas e interoperabilidad."""
     lines = [
@@ -746,6 +748,9 @@ def main(argv: list[str] | None = None) -> int:
         out = args.outdir / f"cell-{args.candidate}-{args.python}.json"
         out.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         print(f"{args.candidate}/{args.python}: {res['status']} ({res['stage']})")
+        probe = res.get("probe")
+        if probe is not None and res["status"] != "ok":
+            print(json.dumps(probe, indent=2), file=sys.stderr)
         return 0 if res["status"] == "ok" else 1
     if args.cmd == "probe":
         res = probe_candidate(args.candidate, args.kats)
