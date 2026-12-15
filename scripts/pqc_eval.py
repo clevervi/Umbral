@@ -312,9 +312,7 @@ def _probe_cryptography(kats: list[dict[str, object]]) -> dict[str, object]:
     ec_sig = cast("bytes", ec_sk.sign(SAMPLE_MSG, ec.ECDSA(hashes.SHA256())))
     ec_pub = ec_sk.public_key()
     ec_pub.verify(ec_sig, SAMPLE_MSG, ec.ECDSA(hashes.SHA256()))
-    ec_ok = _check_raises(
-        ec_pub.verify, flip_byte(ec_sig), SAMPLE_MSG, ec.ECDSA(hashes.SHA256())
-    )
+    ec_ok = _check_raises(ec_pub.verify, flip_byte(ec_sig), SAMPLE_MSG, ec.ECDSA(hashes.SHA256()))
 
     kat_results = _run_cryptography_kats(kats, classes)
     applicable_kats = [k for k in kat_results if k["passed"] is not None]
@@ -527,9 +525,7 @@ def probe_interop() -> dict[str, object]:
             sig1 = sign(sk1, SAMPLE_MSG, ctx)
             c_pub = pub_cls.from_public_bytes(pk1)
             c_pub.verify(sig1, SAMPLE_MSG, context=ctx)
-            dir1_rej = _check_raises(
-                c_pub.verify, flip_byte(sig1), SAMPLE_MSG, context=ctx
-            )
+            dir1_rej = _check_raises(c_pub.verify, flip_byte(sig1), SAMPLE_MSG, context=ctx)
 
             c_sk = priv_cls.generate()
             pk2 = c_sk.public_key().public_bytes_raw()
@@ -616,6 +612,127 @@ def run_cell(
         result["probe"] = probe_data
         result["status"] = probe_data.get("status", "fail")
     if code != 0 or not probe_json.is_file():
+        result["stage"] = "probe"
+        result["log_tail"] = probe_log[-LOG_TAIL:]
+        shutil.rmtree(venv, ignore_errors=True)
+        return result
+
+    result["stage"] = "done"
+    shutil.rmtree(venv, ignore_errors=True)
+    return result
+
+
+def probe_selected(kats_path: Path) -> dict[str, object]:
+    """Verifica el stack elegido por UMBRAL-0016: cryptography (FIPS 204) + pqcrypto (FIPS 205)."""
+    kats = load_kat_vectors(kats_path)
+    fips204_kats = [v for v in kats if str(v["standard"]) == "FIPS 204"]
+    fips205_kats = [v for v in kats if str(v["standard"]) == "FIPS 205"]
+
+    crypto_res = _probe_cryptography(fips204_kats)
+    slh_sigs: list[dict[str, object]] = []
+    for name, mod_path in PQCRYPTO_SIGN_MODULES.items():
+        if not name.startswith("SLH-DSA"):
+            continue
+        mod = importlib.import_module(mod_path)
+        keygen = cast("Callable[[], tuple[bytes, bytes]]", mod.keygen)
+        sign = cast("Callable[..., bytes]", mod.sign)
+        verify = cast("Callable[..., None]", mod.verify)
+        pk, sk = keygen()
+        sig = sign(sk, SAMPLE_MSG, SAMPLE_CTX)
+        verify(pk, SAMPLE_MSG, sig, SAMPLE_CTX)
+        slh_sigs.append(
+            {
+                "parameter_set": name,
+                "pk_bytes": len(pk),
+                "sk_bytes": len(sk),
+                "sig_bytes": len(sig),
+                "roundtrip_ok": True,
+                "tamper_sig_rejected": _check_raises(
+                    verify, pk, SAMPLE_MSG, flip_byte(sig), SAMPLE_CTX
+                ),
+                "tamper_msg_rejected": _check_raises(
+                    verify, pk, flip_byte(SAMPLE_MSG), sig, SAMPLE_CTX
+                ),
+                "tamper_ctx_rejected": _check_raises(
+                    verify, pk, SAMPLE_MSG, sig, flip_byte(SAMPLE_CTX)
+                ),
+            }
+        )
+    slh_kats = _run_pqcrypto_kats(fips205_kats)
+    interop_res = probe_interop()
+
+    slh_ok = all(
+        bool(r["roundtrip_ok"])
+        and bool(r["tamper_sig_rejected"])
+        and bool(r["tamper_msg_rejected"])
+        and bool(r["tamper_ctx_rejected"])
+        for r in slh_sigs
+    ) and all(bool(k["passed"]) for k in slh_kats)
+    all_ok = crypto_res["status"] == "ok" and slh_ok and interop_res["status"] == "ok"
+    return {
+        "status": "ok" if all_ok else "fail",
+        "cryptography": crypto_res,
+        "pqcrypto_slh_dsa": {
+            "status": "ok" if slh_ok else "fail",
+            "metadata": _dist_metadata("pqcrypto"),
+            "slh_dsa_sets": [str(s["parameter_set"]) for s in slh_sigs],
+            "signatures": slh_sigs,
+            "kats": slh_kats,
+        },
+        "interop": interop_res,
+    }
+
+
+def run_selected_cell(
+    python: str, outdir: Path, kats_path: Path, timeout: float = 300.0
+) -> dict[str, object]:
+    """Instala el stack seleccionado (cryptography + pqcrypto) y verifica 10/10 KATs + interop."""
+    uv = shutil.which("uv")
+    if uv is None:
+        raise SystemExit("uv no está en PATH")
+    outdir.mkdir(parents=True, exist_ok=True)
+    venv = outdir / f".venv-selected-{python}"
+    shutil.rmtree(venv, ignore_errors=True)
+    result: dict[str, object] = {"python_requested": python, "status": "fail", "stage": "venv"}
+
+    code, log, _ = _run(
+        [uv, "venv", "--no-config", "--quiet", "--python", python, str(venv)], timeout
+    )
+    if code != 0:
+        result["log_tail"] = log[-LOG_TAIL:]
+        return result
+
+    py = _venv_python(venv)
+    specs = [*CANDIDATE_SPECS["cryptography"], *CANDIDATE_SPECS["pqcrypto"]]
+    code, install_log, install_s = _run(
+        [uv, "pip", "install", "--python", str(py), "--no-cache", *specs], timeout
+    )
+    result["install_s"] = round(install_s, 3)
+    if code != 0:
+        result["stage"] = "install"
+        result["log_tail"] = install_log[-LOG_TAIL:]
+        return result
+
+    result["venv_bytes_after_install"] = _dir_size(venv)
+    out_json = outdir / f"selected-probe-{python}.json"
+    code, probe_log, probe_s = _run(
+        [
+            str(py),
+            str(HERE / "pqc_eval.py"),
+            "selected-probe",
+            "--kats",
+            str(kats_path),
+            "--output",
+            str(out_json),
+        ],
+        timeout,
+    )
+    result["probe_wall_s"] = round(probe_s, 3)
+    if out_json.is_file():
+        data = cast("dict[str, object]", json.loads(out_json.read_text(encoding="utf-8")))
+        result["selected"] = data
+        result["status"] = data.get("status", "fail")
+    if code != 0 or not out_json.is_file():
         result["stage"] = "probe"
         result["log_tail"] = probe_log[-LOG_TAIL:]
         shutil.rmtree(venv, ignore_errors=True)
@@ -735,48 +852,63 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ip = sub.add_parser("interop-probe")
     p_ip.add_argument("--output", type=Path, required=True)
 
+    p_sel = sub.add_parser("selected")
+    p_sel.add_argument("python")
+    p_sel.add_argument("--outdir", type=Path, required=True)
+    p_sel.add_argument("--kats", type=Path, default=DEFAULT_KATS_PATH)
+
+    p_sp = sub.add_parser("selected-probe")
+    p_sp.add_argument("--kats", type=Path, default=DEFAULT_KATS_PATH)
+    p_sp.add_argument("--output", type=Path, required=True)
+
     p_rep = sub.add_parser("report")
     p_rep.add_argument("results_dir", type=Path)
     p_rep.add_argument("--output", type=Path, required=True)
     return parser
 
 
+def _write_json(path: Path, payload: Mapping[str, object]) -> int:
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return 0 if payload.get("status") == "ok" else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
+    if args.cmd == "report":
+        cells = [
+            cast("dict[str, object]", json.loads(p.read_text(encoding="utf-8")))
+            for p in sorted(args.results_dir.rglob("cell-*.json"))
+        ]
+        interops = [
+            cast("dict[str, object]", json.loads(p.read_text(encoding="utf-8")))
+            for p in sorted(args.results_dir.rglob("interop-*.json"))
+            if not p.name.startswith("interop-probe-")
+        ]
+        args.output.write_text(render_markdown_summary(cells, interops), encoding="utf-8")
+        return 0
+
     if args.cmd == "cell":
         res = run_cell(args.candidate, args.python, args.outdir, args.kats)
         out = args.outdir / f"cell-{args.candidate}-{args.python}.json"
-        out.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         print(f"{args.candidate}/{args.python}: {res['status']} ({res['stage']})")
         probe = res.get("probe")
         if probe is not None and res["status"] != "ok":
             print(json.dumps(probe, indent=2), file=sys.stderr)
-        return 0 if res["status"] == "ok" else 1
-    if args.cmd == "probe":
-        res = probe_candidate(args.candidate, args.kats)
-        args.output.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
-        return 0 if res["status"] == "ok" else 1
-    if args.cmd == "interop":
+    elif args.cmd == "probe":
+        res, out = probe_candidate(args.candidate, args.kats), args.output
+    elif args.cmd == "interop":
         res = run_interop_cell(args.python, args.outdir)
         out = args.outdir / f"interop-{args.python}.json"
-        out.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
         print(f"interop/{args.python}: {res['status']} ({res['stage']})")
-        return 0 if res["status"] == "ok" else 1
-    if args.cmd == "interop-probe":
-        res = probe_interop()
-        args.output.write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
-        return 0 if res["status"] == "ok" else 1
-    cells = [
-        cast("dict[str, object]", json.loads(p.read_text(encoding="utf-8")))
-        for p in sorted(args.results_dir.rglob("cell-*.json"))
-    ]
-    interops = [
-        cast("dict[str, object]", json.loads(p.read_text(encoding="utf-8")))
-        for p in sorted(args.results_dir.rglob("interop-*.json"))
-        if not p.name.startswith("interop-probe-")
-    ]
-    args.output.write_text(render_markdown_summary(cells, interops), encoding="utf-8")
-    return 0
+    elif args.cmd == "interop-probe":
+        res, out = probe_interop(), args.output
+    elif args.cmd == "selected":
+        res = run_selected_cell(args.python, args.outdir, args.kats)
+        out = args.outdir / f"selected-{args.python}.json"
+        print(f"selected/{args.python}: {res['status']} ({res['stage']})")
+    else:
+        res, out = probe_selected(args.kats), args.output
+    return _write_json(out, res)
 
 
 if __name__ == "__main__":

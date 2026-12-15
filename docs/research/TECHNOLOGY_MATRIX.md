@@ -40,12 +40,13 @@ Memoria = 2ⁿ × bytes por amplitud: complex128 = 16 B, complex64 = 8 B. n = 28
 
 ## 3. Criptografía post-cuántica
 
-| Biblioteca (versión) | Licencia | ML-DSA (FIPS 204) | SLH-DSA (FIPS 205) | Notas | Decisión |
+| Biblioteca (versión verificada) | Licencia | ML-DSA (FIPS 204) | SLH-DSA (FIPS 205) | Notas (Verif. en [run 49440507016](https://github.com/clevervi/Umbral/actions/runs/49440507016)) | Decisión |
 |---|---|---|---|---|---|
-| liboqs-python 0.16.0.2 | MIT | Sí (Doc) | Sí (Doc; nombres internos SPHINCS+) | Instala/compila liboqs coincidente con su versión; `PYOQS_VERSION` permite fijarla | Candidata principal |
-| pyca/cryptography 51.0.1 | Apache-2.0 / BSD | Sí desde v48 (fuente secundaria: Trail of Bits) | No confirmado | Dependencia muy mantenida | Candidata para ML-DSA |
+| `pyca/cryptography` 51.0.1 | Apache-2.0 OR BSD-3-Clause | **Sí (Verif.)** — 3/3 + 6/6 KATs NIST ACVP | **No (Verif.)** — ausente en 51.0.1 | Wheels `abi3` (0,3–0,6 s), OpenSSL 3.5+ y ECDSA `secp256k1` clásico | **Adoptada** para ML-DSA, ML-KEM y secp256k1 ([UMBRAL-0016](../decisions/UMBRAL-0016-biblioteca-pqc.md)) |
+| `pqcrypto` 1.0.0 | Apache-2.0 | Sí (Verif., con bug upstream en `\|ctx\| ≥ 254` en `backbone-ml-dsa 0.2.0`) | **Sí (Verif.)** — 12/12 + 4/4 KATs NIST ACVP | Wheels `abi3` Rust PyO3 (0,2–0,4 s, 2,7 MiB); 6/6 interop ML-DSA con `cryptography`; no auditada para producción | **Adoptada** para SLH-DSA en benchmarks ([#62](https://github.com/clevervi/Umbral/issues/62), [UMBRAL-0016](../decisions/UMBRAL-0016-biblioteca-pqc.md)) |
+| `liboqs-python` 0.17.0 | MIT | Sí (requiere build C) | Sí (requiere build C) | Compila `liboqs` desde GitHub en `import oqs` (`git clone --branch=0.17.0`, **467,7 s** en runner) fuera de `.venv` y `uv.lock` | **Descartada** en CI ([UMBRAL-0016](../decisions/UMBRAL-0016-biblioteca-pqc.md)) |
 
-Decisión en [#16](https://github.com/clevervi/Umbral/issues/16). FN-DSA (FIPS 206) seguía en borrador según el foro pqc-forum de NIST consultado; HQC seleccionado en 2025 para KEM, con borrador previsto.
+Decisión cerrada en [#16](https://github.com/clevervi/Umbral/issues/16) ([UMBRAL-0016](../decisions/UMBRAL-0016-biblioteca-pqc.md), 2026-12-15). FN-DSA (FIPS 206) sigue sin versión final publicada por NIST y queda fuera de alcance hasta su estandarización definitiva.
 
 ## 4. Infraestructura gratuita (GitHub Actions)
 
