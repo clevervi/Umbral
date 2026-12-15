@@ -18,6 +18,8 @@ Las decisiones arquitectónicas se registran como `UMBRAL-NNNN-titulo-corto.md` 
 | [UMBRAL-0012](UMBRAL-0012-hardware-fisico-como-objetivo.md) | Hardware cuántico físico como objetivo principal | Aceptada |
 | [UMBRAL-0013](UMBRAL-0013-almacenamiento-baselines-e-historial.md) | Almacenamiento de baselines e historial de resultados sin coste | Aceptada |
 | [UMBRAL-0014](UMBRAL-0014-espacio-de-busqueda-y-objetivos.md) | Espacio de búsqueda declarativo, allowlist y objetivos con corrección obligatoria | Aceptada |
+| [UMBRAL-0015](UMBRAL-0015-optimizacion-bayesiana-tpe-nativa.md) | Optimización bayesiana (TPE) nativa solo con biblioteca estándar | Aceptada |
+| [UMBRAL-0016](UMBRAL-0016-biblioteca-pqc.md) | Selección de bibliotecas PQC para ML-DSA (FIPS 204) y SLH-DSA (FIPS 205) | Aceptada |
 
 ## Plantilla
 
