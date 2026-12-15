@@ -29,6 +29,8 @@ stim = ["stim>=1.16.0"]
 tn = ["quimb>=1.16.0", "cotengra>=0.8.4"]
 # Hardware físico (UMBRAL-0012): solo el workflow manual qpu.yml lo usa con credenciales.
 ibm = ["qiskit>=2.6.3", "qiskit-ibm-runtime>=0.52.1"]
+# Criptografía poscuántica (UMBRAL-0016, #62): ML-DSA/ECDSA vía cryptography, SLH-DSA vía pqcrypto.
+pqc = ["cryptography>=51.0.1", "pqcrypto>=1.0.0"]
 
 [project.urls]
 Repository = "https://github.com/clevervi/Umbral"
