@@ -16,7 +16,7 @@ Para tomar la decisión sobre evidencia empírica directa y no sobre documentaci
 |---|---|---|---|---|---|---|---|---|---|
 | **`cryptography` 51.0.1** (OpenSSL 3.5+ en wheels `abi3`) | Apache-2.0 OR BSD-3-Clause | 0,60 s / 0,32 s | 0,014 s / 0,014 s | 15,7 MiB | 3/3 (`44/65/87`) | **0/12** (ausente) | Sí | **6/6** (FIPS 204) | Pasa `ML-DSA-44 tc_id=3` (`ctx=255 B`); biblioteca madura y auditada; sin SLH-DSA en 51.0.1. |
 | **`pqcrypto` 1.0.0** (Rust PyO3/maturin, wheels `abi3`) | Apache-2.0 | 0,41 s / 0,19 s | 0,008 s / 0,007 s | 2,7 MiB | 3/3 (`44/65/87`) | **12/12** (`SHA2`/`SHAKE` × `128/192/256` × `s/f`) | No | **9/10** (**4/4** FIPS 205, 5/6 FIPS 204) | Pasa 15/15 round-trip + rechazo de alteración e interoperabilidad 6/6 con `cryptography`; **bug upstream confirmado** en `backbone-ml-dsa 0.2.0` (`src/sign.rs` rechaza `prefix.len() > 255` tras añadir 2 bytes de cabecera, fallando contextos legales FIPS 204 de 254–255 B). |
-| **`liboqs-python` 0.17.0** (wrapper `ctypes` de `liboqs` C) | MIT | 0,47 s / 0,17 s (solo wrapper) | **467,7 s (~7,8 min)** compilación C al importar | 0,1 MiB en venv + instalación fuera de venv en `~/_oqs` | Sí (requiere build) | Sí (`SLH_DSA_PURE_*`; `sign()` lanzó `RuntimeError`) | No | Falló en sondeo (`probe_wall_s=467,7 s`) | En el primer `import oqs` ejecuta `git clone --branch=0.17.0` desde GitHub (tag mutable fuera de `uv.lock`) y compila `liboqs` con `cmake --build --parallel 4`, violando reproducibilidad sin red y el modelo de cadena de suministro ([threat-model T4](../architecture/threat-model.md)). |
+| **`liboqs-python` 0.17.0** (wrapper `ctypes` de `liboqs` C) | MIT | 0,47 s / 0,17 s (solo wrapper) | **467,7 s (~7,8 min)** compilación C al importar | 0,1 MiB en venv + instalación fuera de venv en `~/_oqs` | No verificado (Doc: sí, requiere build) | No verificado (el primer `sign()` lanzó `RuntimeError: Can not sign message`) | No | No ejecutados (el sondeo abortó tras 467,7 s) | En el primer `import oqs` ejecuta `git clone --branch=0.17.0` desde GitHub (tag mutable fuera de `uv.lock`) y compila `liboqs` con `cmake --build --parallel 4`, violando reproducibilidad sin red y el modelo de cadena de suministro ([threat-model T4](../architecture/threat-model.md)). |
 
 **Prueba cruzada de interoperabilidad ML-DSA (`pqcrypto 1.0.0` ↔ `cryptography 51.0.1`):** 6/6 verificaciones bidireccionales en verde tanto en Python 3.12 como en 3.14 (`ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87`, con `context=b""` y `context=b"umbral-r06-ctx"`, más rechazo de firma alterada en 1 bit).
 
@@ -54,7 +54,7 @@ Se adopta la **opción 4** para los experimentos y benchmarks PQC de UMBRAL (`#6
 | FIPS 205 | `SLH-DSA-SHAKE-192f` | `pqcrypto` | 48 | 96 | 35 664 | Round-trip + tamper |
 | FIPS 205 | `SLH-DSA-SHAKE-256s` | `pqcrypto` | 64 | 128 | 29 792 | Round-trip + tamper |
 | FIPS 205 | `SLH-DSA-SHAKE-256f` | `pqcrypto` | 64 | 128 | 49 856 | Round-trip + tamper |
-| Clásico (ref.) | `ECDSA secp256k1` (SHA-256) | `cryptography` | 33 / 65 | 32 | 70–72 (DER) | Round-trip + tamper |
+| Clásico (ref.) | `ECDSA secp256k1` (SHA-256) | `cryptography` | — | — | — | Round-trip + tamper (tamaños se medirán en #62) |
 
 *Nota sobre FN-DSA (FIPS 206):* sigue sin versión final publicada por NIST y `pqcrypto 1.0.0` retiró su módulo experimental; queda fuera de alcance hasta su estandarización definitiva.
 

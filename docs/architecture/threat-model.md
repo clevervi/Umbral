@@ -97,7 +97,7 @@ Todo PR que cree o modifique un archivo en `.github/workflows/` o en `src/umbral
 ## 5. Registro de revisión manual
 
 - **Fecha de revisión:** 2026-12-14.
-- **Alcance auditado:** los 12 workflows presentes en `.github/workflows/` (`autotune.yml`, `benchmark.yml`, `ci.yml`, `conformance.yml`, `install-matrix.yml`, `nightly.yml`, `probe.yml`, `qpu.yml`, `report-regression.yml`, `report.yml`, `research.yml`, `security.yml`), junto con `src/umbral/automation/issues.py`, `src/umbral/automation/proposals.py` y `src/umbral/optimization/space.py`.
+- **Alcance auditado:** los 12 workflows presentes en `.github/workflows/` (`autotune.yml`, `benchmark.yml`, `ci.yml`, `conformance.yml`, `install-matrix.yml`, `nightly.yml`, `probe.yml`, `qpu.yml`, `report-regression.yml`, `report.yml`, `research.yml`, `security.yml`); `pqc-eval.yml` (solo lectura) se añadió el 2026-12-15 en #16 y lo cubre `tests/unit/test_threat_model.py`, junto con `src/umbral/automation/issues.py`, `src/umbral/automation/proposals.py` y `src/umbral/optimization/space.py`.
 - **Hallazgos críticos/altos/medios:** 0.
 - **Hallazgos bajos detectados por `zizmor --persona=pedantic` y remediados en #64:** 5 avisos `undocumented-permissions` (`autotune.yml`, `nightly.yml`, `report-regression.yml`, `report.yml`, `security.yml`) corregidos con justificación en línea junto a cada permiso elevado.
 - **Endurecimiento aplicado en esta revisión (#64):**

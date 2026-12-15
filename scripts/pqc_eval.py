@@ -800,9 +800,7 @@ def render_markdown_summary(
         "| Venv (MiB) | ML-DSA | SLH-DSA | KATs |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    ordered = sorted(
-        cells, key=lambda x: (str(x.get("candidate")), str(x.get("python_requested")))
-    )
+    ordered = sorted(cells, key=lambda x: (str(x.get("candidate")), str(x.get("python_requested"))))
     for c in ordered:
         probe = cast("Mapping[str, object]", c.get("probe") or {})
         ml = cast("list[object]", probe.get("ml_dsa_sets") or [])
@@ -818,9 +816,7 @@ def render_markdown_summary(
             f"{len(ml)} | {len(slh)} | {kat_ok}/{kat_app} |"
         )
     if interops:
-        lines.extend(
-            ["", "### Interoperabilidad cruzada ML-DSA (`pqcrypto` ↔ `cryptography`)", ""]
-        )
+        lines.extend(["", "### Interoperabilidad cruzada ML-DSA (`pqcrypto` ↔ `cryptography`)", ""])
         for it in sorted(interops, key=lambda x: str(x.get("python_requested"))):
             lines.append(
                 f"- Python {it.get('python_requested')}: **{it.get('status')}** "
