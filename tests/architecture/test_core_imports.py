@@ -34,6 +34,8 @@ ENGINE_PACKAGES = frozenset(
         "cudaq",
         "numpy",
         "qiskit_ibm_runtime",
+        "cryptography",
+        "pqcrypto",
     }
 )
 

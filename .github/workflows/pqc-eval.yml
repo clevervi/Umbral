@@ -14,6 +14,8 @@ on:
   pull_request:
     paths:
       - "scripts/pqc_eval.py"
+      - "src/umbral/research/pqc.py"
+      - "tests/correctness/test_pqc.py"
       - "tests/data/pqc_nist_kats.json"
       - ".github/workflows/pqc-eval.yml"
 
@@ -55,6 +57,50 @@ jobs:
         with:
           name: pqc-selected-${{ matrix.python }}
           path: results/selected-*.json
+          retention-days: 14
+          if-no-files-found: warn
+
+  benchmark:
+    name: Benchmarks PQC (#62) / Python 3.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Resolver lock e instalar extra pqc
+        run: |
+          uv lock
+          uv sync --extra pqc
+
+      - name: Pruebas de corrección PQC (16 esquemas + 10 KATs NIST)
+        run: uv run pytest tests/correctness/test_pqc.py -ra
+
+      - name: Medir benchmarks PQC (ML-DSA, SLH-DSA, ECDSA secp256k1)
+        run: |
+          uv run python -m umbral.research.pqc \
+            --output-json results/pqc-benchmark.json \
+            --output-md results/pqc-benchmark.md
+          cat results/pqc-benchmark.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir artefactos de benchmark PQC y lock actualizado
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pqc-benchmark-results
+          path: |
+            results/pqc-benchmark.json
+            results/pqc-benchmark.md
+            uv.lock
           retention-days: 14
           if-no-files-found: warn
 
