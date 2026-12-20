@@ -178,6 +178,8 @@ class CrossingBracket:
     p_high: float
     ci_separated: bool
     metric: QecMetric
+    ci_separated_low: bool = False
+    ci_separated_high: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -187,6 +189,8 @@ class CrossingBracket:
             "p_low": self.p_low,
             "p_high": self.p_high,
             "ci_separated": self.ci_separated,
+            "ci_separated_low": self.ci_separated_low,
+            "ci_separated_high": self.ci_separated_high,
             "metric": self.metric,
         }
 
@@ -270,7 +274,12 @@ def wilson_ci(successes: int, trials: int, *, z: float = WILSON_Z_95) -> tuple[f
 
 
 def per_round_error_rate(logical_error_rate: float, rounds: int) -> float | None:
-    """Convierte error lógico total en ``rounds`` rondas a tasa por ronda ``epsilon_L``."""
+    """Convierte error lógico total en ``rounds`` rondas a tasa por ronda ``epsilon_L``.
+
+    Asume errores lógicos estacionarios e i.i.d. por ronda, sin efectos de borde temporal ni
+    correlaciones entre rondas. Con ``rounds = d`` pequeño, los efectos de borde pueden desplazar
+    el cruce de ``epsilon_L`` respecto al cruce de ``p_L`` y al umbral asintótico.
+    """
     if isinstance(rounds, bool) or rounds < 1:
         raise ValueError(f"rounds debe ser entero >= 1; recibido {rounds!r}")
     if not math.isfinite(logical_error_rate) or not 0.0 <= logical_error_rate <= 1.0:
@@ -437,6 +446,54 @@ def _metric_triple(pt: QecPointResult, metric: QecMetric) -> tuple[float, float,
     return pt.per_round_error_rate, pt.per_round_ci95_low, pt.per_round_ci95_high
 
 
+_DistSeries = Mapping[float, tuple[float, float, float]]
+
+
+def _find_pair_crossings(
+    code: CodeKind,
+    dists: tuple[int, int],
+    maps: tuple[_DistSeries, _DistSeries],
+    metric: QecMetric,
+) -> list[CrossingBracket]:
+    d_low, d_high = dists
+    map_low, map_high = maps
+    common_ps = sorted(set(map_low) & set(map_high))
+    brackets: list[CrossingBracket] = []
+    idx = 0
+    while idx < len(common_ps) - 1:
+        p1 = common_ps[idx]
+        v_lo_1, lo_1, _hi_1 = map_low[p1]
+        v_hi_1, _lo_h1, hi_h1 = map_high[p1]
+        if v_hi_1 >= v_lo_1:
+            idx += 1
+            continue
+        nxt = idx + 1
+        while nxt < len(common_ps) and map_high[common_ps[nxt]][0] == map_low[common_ps[nxt]][0]:
+            nxt += 1
+        if nxt < len(common_ps):
+            p2 = common_ps[nxt]
+            v_lo_2, _lo_2, hi_2 = map_low[p2]
+            v_hi_2, lo_h2, _hi_h2 = map_high[p2]
+            if v_hi_2 > v_lo_2:
+                sep_low = hi_h1 < lo_1
+                sep_high = hi_2 < lo_h2
+                brackets.append(
+                    CrossingBracket(
+                        code=code,
+                        low_distance=d_low,
+                        high_distance=d_high,
+                        p_low=p1,
+                        p_high=p2,
+                        ci_separated=sep_low and sep_high,
+                        metric=metric,
+                        ci_separated_low=sep_low,
+                        ci_separated_high=sep_high,
+                    )
+                )
+        idx = nxt
+    return brackets
+
+
 def find_crossing_brackets(
     points: Sequence[QecPointResult],
     *,
@@ -455,26 +512,9 @@ def find_crossing_brackets(
     sorted_dists = sorted(by_dist)
     brackets: list[CrossingBracket] = []
     for d_low, d_high in itertools.pairwise(sorted_dists):
-        common_ps = sorted(set(by_dist[d_low]) & set(by_dist[d_high]))
-        for p1, p2 in itertools.pairwise(common_ps):
-            v_lo_1, lo_1, _hi_1 = by_dist[d_low][p1]
-            v_hi_1, _lo_h1, hi_h1 = by_dist[d_high][p1]
-            v_lo_2, _lo_2, hi_2 = by_dist[d_low][p2]
-            v_hi_2, lo_h2, _hi_h2 = by_dist[d_high][p2]
-            if v_hi_1 < v_lo_1 and v_hi_2 > v_lo_2:
-                sep_left = hi_h1 < lo_1
-                sep_right = hi_2 < lo_h2
-                brackets.append(
-                    CrossingBracket(
-                        code=code,
-                        low_distance=d_low,
-                        high_distance=d_high,
-                        p_low=p1,
-                        p_high=p2,
-                        ci_separated=sep_left and sep_right,
-                        metric=metric,
-                    )
-                )
+        brackets.extend(
+            _find_pair_crossings(code, (d_low, d_high), (by_dist[d_low], by_dist[d_high]), metric)
+        )
     return tuple(brackets)
 
 
@@ -497,8 +537,9 @@ def render_qec_svg(
         val, lo, hi = triple
         if val <= 0.0:
             continue
-        floor = 0.5 / float(pt.shots)
-        y_low = max(floor, min(lo, val))
+        floor = min(val * 0.5, 0.5 / float(pt.shots))
+        y_low = lo if lo > 0.0 else floor
+        y_low = min(y_low, val)
         y_high = max(val, hi)
         grouped.setdefault(pt.distance, []).append(
             DataPoint(
@@ -539,6 +580,16 @@ def _fmt_rate_ci(val: float | None, lo: float | None, hi: float | None) -> str:
     return f"{val:.5f} [{lo:.5f}, {hi:.5f}]"
 
 
+def _ci_sep_label(c: CrossingBracket) -> str:
+    if c.ci_separated_low and c.ci_separated_high:
+        return "IC 95 % disjuntos en ambos extremos"
+    if c.ci_separated_low:
+        return "IC 95 % disjuntos solo en p_low"
+    if c.ci_separated_high:
+        return "IC 95 % disjuntos solo en p_high"
+    return "IC 95 % solapados en ambos extremos"
+
+
 def _append_code_section(lines: list[str], report: QecSweepReport, code: CodeKind) -> None:
     pts = [p for p in report.points if p.code == code]
     if not pts:
@@ -566,7 +617,7 @@ def _append_code_section(lines: list[str], report: QecSweepReport, code: CodeKin
         metric_name = crosses[0].metric
         lines.append(f"Intervalos empiricos de cruce (`{metric_name}`):")
         for c in crosses:
-            sep = "IC 95 % disjuntos" if c.ci_separated else "IC 95 % solapados"
+            sep = _ci_sep_label(c)
             lines.append(
                 f"- `d={c.low_distance}` vs `d={c.high_distance}`: "
                 f"`p in [{c.p_low:.4f}, {c.p_high:.4f}]` ({sep})"

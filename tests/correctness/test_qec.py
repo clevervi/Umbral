@@ -5,10 +5,14 @@ Se salta automáticamente si falta el extra opcional ``qec`` (``stim`` + ``pymat
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
+from umbral.engines.stim import sample_detectors
 from umbral.research.qec import (
+    CircuitNoiseModel,
     CodeKind,
+    build_memory_circuit,
     evaluate_qec_point,
     find_crossing_brackets,
     run_qec_sweep,
@@ -51,17 +55,22 @@ def test_seed_reproducibility_and_distinct_seeds() -> None:
         shots=5_000,
         seed=12345,
     )
-    c = evaluate_qec_point(
+    assert a.logical_errors == b.logical_errors
+    assert a.logical_error_rate == b.logical_error_rate
+
+    # Comparación directa a nivel de muestras para evitar colisiones accidentales en el conteo.
+    circuit = build_memory_circuit(
         "surface_rotated_memory_z",
         distance=3,
         rounds=3,
-        physical_error_rate=0.006,
-        shots=5_000,
-        seed=99999,
+        noise=CircuitNoiseModel(p=0.006),
     )
-    assert a.logical_errors == b.logical_errors
-    assert a.logical_error_rate == b.logical_error_rate
-    assert a.logical_errors != c.logical_errors
+    s1 = sample_detectors(circuit, shots=512, seed=12345)
+    s2 = sample_detectors(circuit, shots=512, seed=12345)
+    s3 = sample_detectors(circuit, shots=512, seed=99999)
+    assert np.array_equal(s1.detection_events, s2.detection_events)
+    assert np.array_equal(s1.observable_flips, s2.observable_flips)
+    assert not np.array_equal(s1.detection_events, s3.detection_events)
 
 
 def test_repetition_code_suppresses_errors_below_threshold_and_crosses() -> None:

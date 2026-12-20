@@ -21,7 +21,7 @@
   - `d = 1`: circuito base de memoria sin codificación (1 qubit: `R`, `X_ERROR(p)`, `rounds` rondas con `DEPOLARIZE1(p)`, `X_ERROR(p)`, `M`, `OBSERVABLE_INCLUDE`), omitiendo todas las instrucciones de error cuando `p = 0`.
   - `d in {3, 5, 7}`: generados por `stim.Circuit.generated` con tareas `repetition_code:memory` y `surface_code:rotated_memory_z`, usando `rounds = d`.
 - **Muestreo y decodificación:** muestreo reproducible mediante [`umbral.engines.stim.sample_detectors`](../../src/umbral/engines/stim.py) (`#34`), modelo de error de detectores con `decompose_errors=True` y decodificación por lotes MWPM (`pymatching.Matching.from_detector_error_model(dem).decode_batch(...)`).
-- **Incertidumbre:** intervalos de confianza de Wilson al 95 % (`z = 1,95996398...`) sobre la proporción binomial `errores_logicos / shots`. La tasa por ronda se reporta de forma auxiliar como `epsilon_L = 0,5 * (1 - (1 - 2 * p_L)^(1 / rounds))` para `p_L < 0,5`.
+- **Incertidumbre:** intervalos de confianza de Wilson al 95 % (`z = 1,95996398...`) sobre la proporción binomial `errores_logicos / shots`. La tasa por ronda se reporta de forma auxiliar como `epsilon_L = 0,5 * (1 - (1 - 2 * p_L)^(1 / rounds))` para `p_L < 0,5`, **bajo los supuestos** de errores lógicos estacionarios e i.i.d. por ronda, sin efectos de borde temporal ni correlaciones entre rondas (supuestos que se desvían ligeramente cuando `rounds = d` es pequeño).
 
 ---
 
@@ -76,7 +76,7 @@ En ambos códigos, las distancias 1 y 3 sin ruido producen exactamente `0` error
 | 7 | 7 | 0,1500 | 24 049 / 50 000 | 0,48098 [0,47660, 0,48536] | 0,18657 [0,17715, 0,19807] | 39303 |
 
 **Intervalos empíricos de cruce (`p_L`):**
-- `d = 3` vs `d = 5`: `p ∈ [0,0500, 0,0600]` (IC 95 % solapados en `p = 0,0600`).
+- `d = 3` vs `d = 5`: `p ∈ [0,0500, 0,0600]` (IC 95 % disjuntos en `p = 0,0500`; solapados en `p = 0,0600`).
 - `d = 5` vs `d = 7`: `p ∈ [0,0500, 0,0600]` (IC 95 % disjuntos en ambos extremos).
 
 ---
@@ -110,17 +110,19 @@ En ambos códigos, las distancias 1 y 3 sin ruido producen exactamente `0` error
 | 7 | 7 | 0,0150 | 13 414 / 50 000 | 0,26828 [0,26441, 0,27218] | 0,05202 [0,05096, 0,05311] | 70222 |
 
 **Intervalos empíricos de cruce (`p_L`):**
-- `d = 3` vs `d = 5`: `p ∈ [0,0060, 0,0080]` (IC 95 % solapados en `p = 0,0060`).
-- `d = 5` vs `d = 7`: `p ∈ [0,0060, 0,0080]` (IC 95 % solapados en ambos extremos).
+- `d = 3` vs `d = 5`: `p ∈ [0,0060, 0,0080]` (IC 95 % solapados en `p = 0,0060`; disjuntos en `p = 0,0080`).
+- `d = 5` vs `d = 7`: `p ∈ [0,0060, 0,0080]` (IC 95 % disjuntos en `p = 0,0060`: `[0,02180, 0,02443]` vs `[0,01865, 0,02110]`; solapados en `p = 0,0080`: `[0,04846, 0,05229]` vs `[0,05125, 0,05518]`).
 
 ---
 
 ## 5. Comparación cualitativa con literatura y limitaciones
 
-- **Coherencia cualitativa con la literatura:** para *surface code* bajo ruido depolarizante de circuito uniforme con decodificador MWPM, los cruces observados en `p ∈ [0,0060, 0,0080]` son coherentes cualitativamente con el régimen de umbral reportado en Fowler et al. (2012) y benchmarks de Stim/PyMatching (Gidney 2021; Higgott y Gidney 2023). Bajo umbral (`p = 0,0020`), aumentar la distancia de `d = 3` a `d = 7` reduce `p_L` de `0,00276` a `0,00028` (~10×). En el código de repetición (solo sensible a errores tipo X), la supresión es aún más pronunciada bajo umbral (`p = 0,0050`: `0,00170 → 0,00020 → 0,00006`) y el cruce aparece en `p ∈ [0,0500, 0,0600]`.
-- **Limitaciones explícitas (no se afirma un umbral puntual nuevo):**
-  1. **Tamaño finito:** solo se barren distancias `d ∈ {3, 5, 7}` con `rounds = d`; los efectos de borde temporal desplazan ligeramente la intersección de pares adyacentes y hacen que `epsilon_L(p_L, d)` no siempre coincida con el cruce de `p_L`.
-  2. **Solapamiento estadístico:** con `50 000` shots por punto, los IC Wilson 95 % se solapan en los extremos de `d=3/5` y `d=5/7` del *surface code*; para acotar un umbral cuantitativo fino se requerirían distancias mayores (`d ≥ 9–17`), más shots y un ajuste de *finite-size scaling*.
+- **Coherencia cualitativa con la literatura:** los cruces empíricos de `p_L` observados para `surface_code:rotated_memory_z` (`p ∈ [0,0060, 0,0080]`, `d ∈ {3, 5, 7}`) son consistentes cualitativamente con el régimen de circuito depolarizante uniforme decodificado por MWPM, teniendo en cuenta diferencias exactas de familia de código y modelo de ruido frente a Fowler et al. (2012, *surface code* no rotado bajo ruido de circuito estándar) y benchmarks modernos de Stim/PyMatching (Gidney 2021; Higgott y Gidney 2023, que también evalúan modelos tipo SI1000). Bajo umbral (`p = 0,0020`), pasar de `d = 3` a `d = 7` reduce `p_L` de `0,00276` a `0,00028` (~10×). En el código de repetición (solo sensible a errores tipo X), `p_L` cae de `0,00170` a `0,00006` en `p = 0,0050` y el cruce de `p_L` ocurre en `p ∈ [0,0500, 0,0600]`.
+- **No confundir cruces empíricos con umbrales asintóticos:** en un barrido con `rounds = d`, la distancia mayor acumula más rondas de error en la probabilidad total `p_L`, desplazando su cruce hacia valores de `p` más bajos que el umbral asintótico por ronda. A la inversa, los efectos de borde temporal desplazan el cruce de `epsilon_L` (por ejemplo, en la tabla del *surface code* de §4, `epsilon_L` cruza entre `p = 0,0100` y `p = 0,0150`: `d=3` vs `5` en `[0,0100, 0,0120]` y `d=5` vs `7` en `[0,0120, 0,0150]`).
+- **Reproducibilidad cruzada verificada:** dos ejecuciones independientes en GitHub Actions ([`#50628515905`](https://github.com/clevervi/Umbral/actions/runs/50628515905) y [`#50629830643`](https://github.com/clevervi/Umbral/actions/runs/50629830643)) produjeron conteos de errores lógicos e intervalos de cruce bit a bit idénticos.
+- **Limitaciones explícitas:**
+  1. **Tamaño finito:** solo se barren distancias `d ∈ {3, 5, 7}` con `rounds = d`; para acotar un umbral asintótico cuantitativo se requerirían distancias mayores (`d ≥ 9–17`), más rondas (para suprimir bordes temporales), más shots y un ajuste de *finite-size scaling*.
+  2. **Solapamiento estadístico:** con `50 000` shots por punto, los IC Wilson 95 % se solapan en uno de los extremos en tres de los cuatro cruces registrados.
   3. **Ruido idealizado:** el modelo depolarizante uniforme no captura *leakage*, *crosstalk* correlacionado, asimetría T1/T2 ni deriva temporal de un procesador físico.
 
 ---

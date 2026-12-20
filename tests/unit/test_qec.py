@@ -144,3 +144,49 @@ def test_render_svg_and_markdown_preserve_provenance() -> None:
     assert "pymatching==2.4.0" in md
     assert "p in [0.0040, 0.0120]" in md
     assert "simulated" in md
+
+
+def test_find_crossing_brackets_handles_exact_tie_and_onesided_ci() -> None:
+    pts_tie = (
+        _pt(3, 0.004, 1500),
+        _pt(5, 0.004, 900),
+        _pt(3, 0.008, 2000),
+        _pt(5, 0.008, 2000),
+        _pt(3, 0.012, 2600),
+        _pt(5, 0.012, 3300),
+    )
+    crosses_tie = find_crossing_brackets(pts_tie, code="surface_rotated_memory_z")
+    assert len(crosses_tie) == 1
+    assert crosses_tie[0].p_low == 0.004
+    assert crosses_tie[0].p_high == 0.012
+    assert crosses_tie[0].ci_separated is True
+
+    # Separación solo en p_low (disjuntos) y solapamiento en p_high.
+    pts_one = (
+        _pt(3, 0.006, 1154, shots=50_000),
+        _pt(5, 0.006, 992, shots=50_000),
+        _pt(3, 0.008, 2517, shots=50_000),
+        _pt(5, 0.008, 2659, shots=50_000),
+    )
+    crosses_one = find_crossing_brackets(pts_one, code="surface_rotated_memory_z")
+    assert len(crosses_one) == 1
+    assert crosses_one[0].ci_separated_low is True
+    assert crosses_one[0].ci_separated_high is False
+    assert crosses_one[0].ci_separated is False
+
+
+def test_render_qec_svg_per_round_low_count_does_not_fail() -> None:
+    pts = (
+        _pt(7, 0.005, 3, shots=50_000, code="repetition_memory"),
+        _pt(7, 0.010, 10, shots=50_000, code="repetition_memory"),
+    )
+    svg = render_qec_svg(
+        pts,
+        code="repetition_memory",
+        title="Repetition per-round low-count",
+        run_id="qec-low-count",
+        metric="per_round_error_rate",
+    )
+    root = ET.fromstring(svg)  # noqa: S314 - SVG generado localmente en memoria
+    assert root.tag.endswith("svg")
+    assert "qec-low-count" in svg
