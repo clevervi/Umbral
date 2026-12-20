@@ -77,22 +77,20 @@ jobs:
           python-version: "3.12"
           enable-cache: false
 
-      - name: Resolver lock e instalar extra pqc
-        run: |
-          uv lock
-          uv sync --extra pqc
+      - name: Instalar extra pqc desde lock
+        run: uv sync --locked --extra pqc
 
       - name: Pruebas de corrección PQC (16 esquemas + 10 KATs NIST)
-        run: uv run pytest tests/correctness/test_pqc.py -ra
+        run: uv run --locked pytest tests/correctness/test_pqc.py -ra
 
       - name: Medir benchmarks PQC (ML-DSA, SLH-DSA, ECDSA secp256k1)
         run: |
-          uv run python -m umbral.research.pqc \
+          uv run --locked python -m umbral.research.pqc \
             --output-json results/pqc-benchmark.json \
             --output-md results/pqc-benchmark.md
           cat results/pqc-benchmark.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Subir artefactos de benchmark PQC y lock actualizado
+      - name: Subir artefactos de benchmark PQC
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -100,7 +98,6 @@ jobs:
           path: |
             results/pqc-benchmark.json
             results/pqc-benchmark.md
-            uv.lock
           retention-days: 14
           if-no-files-found: warn
 
