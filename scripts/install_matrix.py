@@ -162,7 +162,7 @@ def report(results: list[dict[str, Any]], run_url: str | None = None) -> str:
         )
     numpy_lines = _numpy_summary(rows)
     if numpy_lines:
-        lines += ["", "### Versiones de NumPy resueltas", "", *numpy_lines]
+        lines += ["", "### Versiones de NumPy en entornos aislados", "", *numpy_lines]
     licenses = _non_osi_licenses(rows)
     if licenses:
         lines += ["", "### Licencias no OSI declaradas por dependencias", ""]
@@ -175,8 +175,8 @@ def report(results: list[dict[str, Any]], run_url: str | None = None) -> str:
 
 
 def _numpy_summary(rows: list[dict[str, Any]]) -> list[str]:
-    by_py_ver: dict[tuple[str, str], set[str]] = {}
-    versions_by_py: dict[str, set[str]] = {}
+    """Resume NumPy por Python en entornos aislados sin equiparar diferencias a conflictos."""
+    versions_by_py: dict[str, dict[str, set[str]]] = {}
     for r in rows:
         smoke: dict[str, Any] = r.get("smoke") or {}
         dists: list[dict[str, str | None]] = smoke.get("distributions", [])
@@ -185,16 +185,21 @@ def _numpy_summary(rows: list[dict[str, Any]]) -> list[str]:
             name = (dist.get("name") or "").lower()
             ver = dist.get("version") or ""
             if name == "numpy" and ver:
-                by_py_ver.setdefault((py, ver), set()).add(str(r["engine"]))
-                versions_by_py.setdefault(py, set()).add(ver)
-    out = [
-        f"- Python {py}: `numpy=={ver}` ({', '.join(sorted(engines))})"
-        for (py, ver), engines in sorted(by_py_ver.items())
-    ]
-    conflicts = sorted(py for py, vers in versions_by_py.items() if len(vers) > 1)
-    if conflicts:
+                versions_by_py.setdefault(py, {}).setdefault(ver, set()).add(str(r["engine"]))
+    out: list[str] = []
+    for py, ver_map in sorted(versions_by_py.items()):
+        if len(ver_map) == 1:
+            ver, engines = next(iter(ver_map.items()))
+            out.append(
+                f"- Python {py}: versión compartida entre entornos aislados — "
+                f"`numpy=={ver}` ({', '.join(sorted(engines))})"
+            )
+            continue
+        for ver, engines in sorted(ver_map.items()):
+            out.append(f"- Python {py}: `numpy=={ver}` ({', '.join(sorted(engines))})")
         out.append(
-            f"- Nota: múltiples versiones de NumPy detectadas en Python {', '.join(conflicts)}."
+            f"- Nota: versiones diferentes de NumPy entre entornos aislados en Python {py} "
+            "(no demuestra conflicto real; verificar restricciones o instalación conjunta)."
         )
     return out
 
