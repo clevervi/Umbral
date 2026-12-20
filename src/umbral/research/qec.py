@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.metadata
+import itertools
 import json
 import math
 import os
@@ -87,12 +88,12 @@ DEFAULT_REPETITION_RATES: Final[tuple[float, ...]] = (
     0.01,
     0.02,
     0.04,
+    0.05,
     0.06,
     0.08,
     0.10,
     0.12,
-    0.16,
-    0.20,
+    0.15,
 )
 DEFAULT_SURFACE_DISTANCES: Final[tuple[int, ...]] = (3, 5, 7)
 DEFAULT_SURFACE_RATES: Final[tuple[float, ...]] = (
@@ -341,7 +342,7 @@ def _decode_batch(
     return predicted
 
 
-def evaluate_qec_point(
+def evaluate_qec_point(  # noqa: PLR0913 - parámetros científicos explícitos por punto
     code: CodeKind,
     *,
     distance: int,
@@ -392,7 +393,7 @@ def evaluate_qec_point(
     )
 
 
-def run_qec_sweep(
+def run_qec_sweep(  # noqa: PLR0913 - parámetros científicos explícitos del barrido
     code: CodeKind,
     *,
     distances: Sequence[int],
@@ -442,7 +443,7 @@ def find_crossing_brackets(
     points: Sequence[QecPointResult],
     *,
     code: CodeKind,
-    metric: QecMetric = "per_round_error_rate",
+    metric: QecMetric = "logical_error_rate",
 ) -> tuple[CrossingBracket, ...]:
     """Detecta intervalos ``[p_low, p_high]`` donde se cruzan curvas de distancias adyacentes."""
     by_dist: dict[int, dict[float, tuple[float, float, float]]] = {}
@@ -455,13 +456,13 @@ def find_crossing_brackets(
 
     sorted_dists = sorted(by_dist)
     brackets: list[CrossingBracket] = []
-    for d_low, d_high in zip(sorted_dists, sorted_dists[1:], strict=False):
+    for d_low, d_high in itertools.pairwise(sorted_dists):
         common_ps = sorted(set(by_dist[d_low]) & set(by_dist[d_high]))
-        for p1, p2 in zip(common_ps, common_ps[1:], strict=False):
-            v_lo_1, lo_1, hi_1 = by_dist[d_low][p1]
-            v_hi_1, lo_h1, hi_h1 = by_dist[d_high][p1]
-            v_lo_2, lo_2, hi_2 = by_dist[d_low][p2]
-            v_hi_2, lo_h2, hi_h2 = by_dist[d_high][p2]
+        for p1, p2 in itertools.pairwise(common_ps):
+            v_lo_1, lo_1, _hi_1 = by_dist[d_low][p1]
+            v_hi_1, _lo_h1, hi_h1 = by_dist[d_high][p1]
+            v_lo_2, _lo_2, hi_2 = by_dist[d_low][p2]
+            v_hi_2, lo_h2, _hi_h2 = by_dist[d_high][p2]
             if v_hi_1 < v_lo_1 and v_hi_2 > v_lo_2:
                 sep_left = hi_h1 < lo_1
                 sep_right = hi_2 < lo_h2
@@ -485,7 +486,7 @@ def render_qec_svg(
     code: CodeKind,
     title: str,
     run_id: str,
-    metric: QecMetric = "per_round_error_rate",
+    metric: QecMetric = "logical_error_rate",
 ) -> str:
     """Genera el gráfico SVG log-log reutilizando ``umbral.reporting.plots.plot_qec_curve_svg``."""
     grouped: dict[int, list[DataPoint]] = {}
@@ -566,7 +567,8 @@ def _append_code_section(lines: list[str], report: QecSweepReport, code: CodeKin
     crosses = [c for c in report.crossings if c.code == code]
     lines.append("")
     if crosses:
-        lines.append("Intervalos empiricos de cruce (`epsilon_L`):")
+        metric_name = crosses[0].metric
+        lines.append(f"Intervalos empiricos de cruce (`{metric_name}`):")
         for c in crosses:
             sep = "IC 95 % disjuntos" if c.ci_separated else "IC 95 % solapados"
             lines.append(
