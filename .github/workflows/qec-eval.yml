@@ -1,0 +1,71 @@
+# Evaluación y barridos QEC con Stim + PyMatching (#42, S45).
+# Solo lectura: ejecuta pruebas de corrección (ruido 0 en d=1/3, supresión bajo umbral,
+# reproducibilidad) y genera barridos p_L vs p con IC Wilson 95 % y curvas SVG reproducibles.
+name: qec-eval
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/umbral/research/qec.py"
+      - "tests/correctness/test_qec.py"
+      - ".github/workflows/qec-eval.yml"
+
+permissions: {}
+
+concurrency:
+  group: qec-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qec:
+    name: QEC Stim + PyMatching (#42) / Python 3.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Resolver lock e instalar extra qec
+        run: |
+          uv lock
+          uv sync --extra qec
+
+      - name: Pruebas de corrección QEC (Stim + PyMatching)
+        run: uv run pytest tests/correctness/test_qec.py -ra
+
+      - name: Barridos de repetición y surface code rotado
+        env:
+          QEC_RUN_ID: qec-eval-${{ github.run_id }}
+        run: |
+          uv run python -m umbral.research.qec \
+            --shots 50000 \
+            --zero-noise-shots 10000 \
+            --seed 42 \
+            --output-json results/qec-sweep.json \
+            --output-md results/qec-sweep.md \
+            --output-dir results
+          cat results/qec-sweep.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir artefactos QEC y lock actualizado
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qec-eval-results
+          path: |
+            results/qec-sweep.json
+            results/qec-sweep.md
+            results/qec-repetition-curve.svg
+            results/qec-surface-curve.svg
+            uv.lock
+          retention-days: 14
+          if-no-files-found: warn
