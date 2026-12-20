@@ -425,9 +425,7 @@ def run_qec_sweep(  # noqa: PLR0913 - parámetros científicos explícitos del b
     return tuple(results)
 
 
-def _metric_triple(
-    pt: QecPointResult, metric: QecMetric
-) -> tuple[float, float, float] | None:
+def _metric_triple(pt: QecPointResult, metric: QecMetric) -> tuple[float, float, float] | None:
     if metric == "logical_error_rate":
         return pt.logical_error_rate, pt.ci95_low, pt.ci95_high
     if (
@@ -557,9 +555,7 @@ def _append_code_section(lines: list[str], report: QecSweepReport, code: CodeKin
     )
     for pt in sorted(pts, key=lambda item: (item.distance, item.physical_error_rate)):
         pl_s = _fmt_rate_ci(pt.logical_error_rate, pt.ci95_low, pt.ci95_high)
-        ep_s = _fmt_rate_ci(
-            pt.per_round_error_rate, pt.per_round_ci95_low, pt.per_round_ci95_high
-        )
+        ep_s = _fmt_rate_ci(pt.per_round_error_rate, pt.per_round_ci95_low, pt.per_round_ci95_high)
         lines.append(
             f"| {pt.distance} | {pt.rounds} | {pt.physical_error_rate:.4f} | "
             f"{pt.logical_errors} / {pt.shots} | {pl_s} | {ep_s} | {pt.seed} |"
@@ -732,9 +728,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         (args.output_dir / "qec-repetition-curve.svg").write_text(rep_svg, encoding="utf-8")
         (args.output_dir / "qec-surface-curve.svg").write_text(surf_svg, encoding="utf-8")
 
-    zero_ok = all(
-        p.logical_errors == 0 for p in report.points if p.physical_error_rate == 0.0
-    )
+    zero_ok = all(p.logical_errors == 0 for p in report.points if p.physical_error_rate == 0.0)
     print(
         f"QEC sweep: {len(report.points)} puntos, "
         f"{len(report.crossings)} cruces empiricos, zero_noise_ok={zero_ok}"
