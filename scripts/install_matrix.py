@@ -160,11 +160,65 @@ def report(results: list[dict[str, Any]], run_url: str | None = None) -> str:
             f"| {_num(smoke.get('import_s'), '.2f')} | {_num(smoke.get('max_error'), '.1e')} "
             f"| {detail_text} |"
         )
+    numpy_lines = _numpy_summary(rows)
+    if numpy_lines:
+        lines += ["", "### Versiones de NumPy resueltas", "", *numpy_lines]
     licenses = _non_osi_licenses(rows)
     if licenses:
         lines += ["", "### Licencias no OSI declaradas por dependencias", ""]
         lines += [f"- `{name}`: {lic} (motor: {eng})" for eng, name, lic in licenses]
+    undeclared = _undeclared_engine_licenses(rows)
+    if undeclared:
+        lines += ["", "### Paquetes raíz sin licencia declarada en METADATA", ""]
+        lines += [
+            f"- `{name}`==`{ver}` (motor: {eng})" for eng, name, ver in undeclared
+        ]
     return "\n".join(lines) + "\n"
+
+
+def _numpy_summary(rows: list[dict[str, Any]]) -> list[str]:
+    by_py_ver: dict[tuple[str, str], set[str]] = {}
+    versions_by_py: dict[str, set[str]] = {}
+    for r in rows:
+        smoke: dict[str, Any] = r.get("smoke") or {}
+        dists: list[dict[str, str | None]] = smoke.get("distributions", [])
+        py = str(r["python_requested"])
+        for dist in dists:
+            name = (dist.get("name") or "").lower()
+            ver = dist.get("version") or ""
+            if name == "numpy" and ver:
+                by_py_ver.setdefault((py, ver), set()).add(str(r["engine"]))
+                versions_by_py.setdefault(py, set()).add(ver)
+    out = [
+        f"- Python {py}: `numpy=={ver}` ({', '.join(sorted(engines))})"
+        for (py, ver), engines in sorted(by_py_ver.items())
+    ]
+    conflicts = sorted(py for py, vers in versions_by_py.items() if len(vers) > 1)
+    if conflicts:
+        out.append(
+            f"- Nota: múltiples versiones de NumPy detectadas en Python {', '.join(conflicts)}."
+        )
+    return out
+
+
+def _undeclared_engine_licenses(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    seen: set[tuple[str, str, str]] = set()
+    out: list[tuple[str, str, str]] = []
+    for r in rows:
+        eng = str(r["engine"])
+        specs = r.get("specs") or ENGINE_SPECS.get(eng, ())
+        primary = {str(s).partition("==")[0].lower() for s in specs}
+        smoke: dict[str, Any] = r.get("smoke") or {}
+        dists: list[dict[str, str | None]] = smoke.get("distributions", [])
+        for dist in dists:
+            name = dist.get("name") or ""
+            ver = dist.get("version") or "?"
+            if name.lower() in primary and not dist.get("license"):
+                key = (eng, name, ver)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(key)
+    return out
 
 
 def _non_osi_licenses(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:

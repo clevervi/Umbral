@@ -29,7 +29,7 @@ Para las dependencias de motores:
 | `stim` | stim | stim |
 | `tn` | quimb, cotengra | quimb, cotengra |
 
-- CUDA-Q no tiene extra: según UMBRAL-0004 solo se integra si [#36](https://github.com/clevervi/Umbral/issues/36) demuestra valor en CPU, y en Linux x86-64 arrastra dependencias `nvidia-*` con licencia propietaria (observación local pendiente de confirmar con los artefactos de #12).
+- CUDA-Q no tiene extra: según UMBRAL-0004 solo se integra si [#36](https://github.com/clevervi/Umbral/issues/36) demuestra valor en CPU, y en Linux x86-64 arrastra 12 dependencias `cu*`/`nvidia-*` con licencia propietaria declarada (confirmado en los artefactos de [#12](https://github.com/clevervi/Umbral/issues/12); ver [TECHNOLOGY_MATRIX §5.1](../research/TECHNOLOGY_MATRIX.md#51-matriz-de-instalación-de-motores-12)).
 - Combinaciones probadas en CI: el job `extras` de `install-matrix.yml` instala cada extra por separado desde `uv.lock` (`uv sync --locked --no-dev --extra X`) en un entorno limpio con 3.12 y 3.14 y ejecuta el GHZ de sus motores. No se prueban combinaciones de extras en CI; en local, `--all-extras` resuelve sin conflictos.
 
 ## Justificación
