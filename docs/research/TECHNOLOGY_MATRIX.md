@@ -70,9 +70,13 @@ Esta sección se rellenará con resultados enlazados a runs reales por [#11](htt
 
 Workflow manual [`install-matrix.yml`](../../.github/workflows/install-matrix.yml): matriz `{motor} × {Python 3.12, 3.13, 3.14}` en `ubuntu-latest` (runners estándar gratuitos, sin GPU ni QPU). Cada celda crea un entorno aislado con `uv`, instala el motor con las versiones fijadas de la §1 ([`install_matrix.py`](../../scripts/install_matrix.py)), mide tiempo de instalación, tamaño del entorno en disco y tiempo de import, y ejecuta un GHZ de 3 qubits ([`engine_smoke.py`](../../scripts/engine_smoke.py)) que debe dar `{000: 0.5, 111: 0.5}`. Desde `UMBRAL-0010` incluye además el job `extras`, que instala cada extra declarado en `pyproject.toml` desde `uv.lock` en Python 3.12 y 3.14.
 
-**Tolerancias numéricas diferenciadas (sin relajar `complex128`):**
-- `complex128` (`1e-9`): `cirq`, `cotengra`, `cudaq`, `qiskit`, `qiskit-aer` (`1,1e-16` medido) y `quimb` (`7,2e-16` medido).
-- `complex64` (`1e-6`, precisión de `float32`): `qsimcirq` (`QSimSimulator`) y `stim` (`TableauSimulator.state_vector()`), ambos con error máximo medido `3,0e-08`.
+**Tolerancias numéricas diferenciadas (aclaración formal propuesta, pendiente de aprobación humana):**
+- El criterio original de [#12](https://github.com/clevervi/Umbral/issues/12) fija `1e-9` sin distinguir precisión interna. No se ha modificado silenciosamente el cuerpo del issue.
+- **`complex128` (`1e-9`):** `cirq`, `cotengra`, `cudaq`, `qiskit`, `qiskit-aer` (`1,1e-16` medido) y `quimb` (`7,2e-16` medido).
+- **`complex64` (`1e-6`, precisión de `float32`):** `qsimcirq` (`QSimSimulator`) y `stim` (`TableauSimulator.state_vector()`), ambos con error máximo medido **`3,0e-08`**.
+  - En `quantumlib/qsim` ([`qsimcirq/qsim_simulator.py`](https://github.com/quantumlib/qsim/blob/master/qsimcirq/qsim_simulator.py)), `QSimSimulator` exige estrictamente `np.complex64`/`np.float32` (`raise TypeError("initial_state vector must have dtype np.complex64.")`) y no ofrece modo `complex128` de vector de estado.
+  - En `Stim`, `TableauSimulator.state_vector()` devuelve oficialmente `np.ndarray[np.complex64]` sin parámetro `dtype`.
+  - Convertir el resultado `complex64 → complex128` tras simular no mejora la precisión (`|1/√2|² − 0,5 ≈ −3,0e-08` es inherente a `float32`). No existe alternativa real que cumpla `1e-9` sobre el vector de estado sin falsificar precisión ni abandonar la comprobación de amplitudes/probabilidades del simulador.
 
 #### Evidencia histórica (`2026-12-10`)
 - [Run #48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) (SHA `437a972`, `workflow_dispatch`, antes de incorporar el job `extras`): **24/24 celdas `ok`** (3.12, 3.13 y 3.14). Sus artefactos permanecen disponibles hasta `2026-12-24T11:39:42Z`.
@@ -93,34 +97,43 @@ Workflow manual [`install-matrix.yml`](../../.github/workflows/install-matrix.ym
 
 - **Extras desde `uv.lock` (`#50639054118`):** `qsim`, `aer`, `stim` y `tn` pasaron instalación limpia + GHZ en **Python 3.12 y 3.14** (**8/8 `success`**). Conclusiones de selección de Python y extras aplicadas en [UMBRAL-0010](../decisions/UMBRAL-0010-version-de-python-y-extras.md).
 
-#### Dependencias compartidas y NumPy
-- **Sin conflictos de NumPy:** las 24 celdas resolvieron exactamente `numpy==2.5.5` (`BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`).
-- **Otras dependencias compartidas consistentes:** `scipy==1.18.1` (`cirq`, `qsimcirq`, `qiskit`, `qiskit-aer`, `quimb`, `cudaq`), `sympy==1.14.0` (`cirq`, `qsimcirq`), `autoray==0.11.0` (`cotengra`, `quimb`), `rustworkx==0.18.1` (`qiskit`, `qiskit-aer`).
+#### Dependencias compartidas y NumPy en entornos aislados
+- Cada celda de la matriz instala su motor en un entorno virtual **independiente**. Por ello conviene distinguir tres situaciones:
+  - **Versión compartida entre entornos aislados:** las 24 celdas resolvieron exactamente `numpy==2.5.5` (`BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`).
+  - **Versiones diferentes entre entornos aislados:** si llegaran a aparecer, **no** demuestran un conflicto de dependencias (solo diferencias de resolución independiente).
+  - **Conflicto real:** incompatibilidad dentro de un mismo entorno o restricciones incompatibles del resolvedor. Para los extras adoptados (`qsim`, `aer`, `stim`, `tn`), la coexistencia conjunta se comprueba en `uv.lock` y su instalación limpia por extra en el job `extras` (`8/8 success`).
+- **Otras dependencias compartidas consistentes entre entornos aislados:** `scipy==1.18.1` (`cirq`, `qsimcirq`, `qiskit`, `qiskit-aer`, `quimb`, `cudaq`), `sympy==1.14.0` (`cirq`, `qsimcirq`), `autoray==0.11.0` (`cotengra`, `quimb`), `rustworkx==0.18.1` (`qiskit`, `qiskit-aer`).
 - **Hallazgo real en `qsimcirq` / Python 3.14:** la instalación tardó **33,3 s** (frente a `1,2 s` en 3.12/3.13; `31,3 s` en `#48537576461`) porque el log `install-qsimcirq-3.14.log` confirma compilación desde fuente de la dependencia transitiva `contourpy==1.3.2`.
 - **Diferencia de `cudaq` entre Python `< 3.14` y `≥ 3.14`:** `cuda-quantum-cu13==0.17.0` pide `cupy-cuda13x~=13.6.0` en 3.12/3.13 (resolviendo `13.6.0` + `fastrlock==0.8.4`) y `cupy-cuda13x>=14.0.0` en 3.14 (resolviendo `14.3.0` + `cuda-bindings==13.5.1`, `cuda-core==1.3.1`, `cuda-pathfinder==1.10.1` y `nvmath-python==1.1.0`, todos `Apache-2.0`, elevando el entorno de `2369` a `2517 MiB`).
 
-#### Auditoría de licencias de CUDA-Q y sus 12 dependencias NVIDIA/CUDA (confirmada)
-Verificación directa sobre los artefactos `cell-cudaq-*.json` de `#50639054118`, `install-cudaq-3.12.log` y el `METADATA` oficial en PyPI (2026-12-20):
+#### Auditoría de licencias de CUDA-Q y dependencias (6 categorías verificadas)
+Evidencia consultada el `2026-12-20` sin re-descargar los `1 230,5 MiB` de wheels binarios NVIDIA: artefactos `cell-cudaq-*.json` e `install-cudaq-3.12.log` de `#50639054118`, *sdist* `cudaq-0.17.0.tar.gz` (`36 KiB`), cabeceras PEP 658 `.metadata` en PyPI, `LICENSE`/`NOTICE`/`LICENSES/README.md` de [`NVIDIA/cuda-quantum`](https://github.com/NVIDIA/cuda-quantum) y verificación `HTTP 200` de acuerdos oficiales en `docs.nvidia.com`.
 
-- **Metapaquete raíz `cudaq==0.17.0` (indeterminado en `METADATA`):** se compila desde *sdist* (`Building cudaq==0.17.0`); su JSON en PyPI no declara licencia (`license=None`, `license_expression=None`, sin clasificadores) ni `requires_dist`. En Linux x86-64 instala dinámicamente `cuda-quantum-cu13==0.17.0`, `cudaq-core==0.17.0`, `cudaq-logical==0.2.0` y `cudaq-edem==0.1.0` (todos declarados `Apache-2.0`).
-- **12 paquetes binarios con licencia propietaria declarada en `METADATA`** (descarga conjunta de `1 230,5 MiB` en Linux x86-64 según `install-cudaq-3.12.log`; no se determinan aquí sus EULAs binarios completos más allá del campo de metadatos ni se redistribuyen por UMBRAL):
+1. **Código fuente CUDA-Q (`Apache-2.0`):** el repositorio [`NVIDIA/cuda-quantum`](https://github.com/NVIDIA/cuda-quantum) publica `LICENSE` (`Apache-2.0`) y `NOTICE` (con avisos de terceros como LLVM bajo `Apache-2.0` con excepciones LLVM y Eigen bajo `MPL2`/`BSD`). El *sdist* `cudaq-0.17.0.tar.gz` incluye `LICENSE`, `NOTICE`, `LICENSES/*` y `pyproject.toml` con `license-files`, pero **omite** `License`/`License-Expression` en `PKG-INFO`/`METADATA` (`license=None`) y declara `Requires-Dist` dinámicamente vía `hatch_build.py`.
+2. **Distribución binaria `cuda-quantum-cu13==0.17.0` (y `cudaq-core==0.17.0`, `cudaq-logical==0.2.0`, `cudaq-edem==0.1.0`):** sus cabeceras PEP 658 `METADATA` declaran `License-Expression: Apache-2.0` y empaquetan `LICENSE`, `NOTICE` y los textos de terceros documentados en `LICENSES/README.md`: `LICENSE.LGPLv3` + `LICENSE.GPLv3` (`libgmp`/`libmpfr`, enlazadas dinámicamente por `cudaq-synth`), `LICENSE.nanobind` (`BSD-3-Clause`), `LICENSE.robin-map` (`MIT`), `LICENSE.reflect-cpp` (`MIT`), `LICENSE.yaml-cpp` (`MIT`), `LICENSE.ctre` (`Apache-2.0` con excepciones LLVM) y `LICENSE.enchantum` (`MIT`). En Linux (`sys_platform != "darwin"`), `cuda-quantum-cu13` arrastra además 10 dependencias propietarias directas.
+3. **Componentes `cuQuantum` y `cuTENSOR` (5 paquetes):** `METADATA` PEP 658 declara `License: NVIDIA Proprietary Software` (sin `License-Expression` ni `License-File`). Acuerdos oficiales enlazados (`HTTP 200`): [cuQuantum Software License Agreement](https://docs.nvidia.com/cuda/cuquantum/latest/license.html) y [cuTENSOR Software License Agreement](https://docs.nvidia.com/cuda/cutensor/latest/license.html).
+4. **Dependencias binarias NVIDIA CUDA Toolkit (7 paquetes):** `METADATA` PEP 658 declara `License-Expression: LicenseRef-NVIDIA-Proprietary` y `License-File: LICENSE`. Acuerdo oficial enlazado (`HTTP 200`): [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
 
-| Paquete | Versión | Licencia declarada en `METADATA` | Vínculo desde `cuda-quantum-cu13==0.17.0` |
+| Paquete | Versión | Categoría / licencia declarada en `METADATA` | Vínculo desde `cuda-quantum-cu13==0.17.0` |
 |---|---|---|---|
-| `cudensitymat-cu13` | `0.7.1` | `NVIDIA Proprietary Software` | Directa (`~=0.7.0`) |
-| `custabilizer-cu13` | `0.5.0` | `NVIDIA Proprietary Software` | Directa (`~=0.5.0`) |
-| `custatevec-cu13` | `1.15.1` | `NVIDIA Proprietary Software` | Directa (`~=1.15.0`) |
-| `cutensornet-cu13` | `2.14.0` | `NVIDIA Proprietary Software` | Directa (`~=2.14.0`) |
-| `cutensor-cu13` | `2.9.0` | `NVIDIA Proprietary Software` | Transitiva (`cudensitymat-cu13`, `cutensornet-cu13`) |
-| `nvidia-cublas` | `13.11.0.59` | `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`) |
-| `nvidia-cuda-nvrtc` | `13.5.79` | `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`; también `nvidia-cublas`) |
-| `nvidia-cuda-runtime` | `13.5.76` | `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`; también `nvidia-curand`) |
-| `nvidia-curand` | `10.4.5.76` | `LicenseRef-NVIDIA-Proprietary` | Directa (`~=10.4`) |
-| `nvidia-cusolver` | `12.4.2.4` | `LicenseRef-NVIDIA-Proprietary` | Directa (`~=12.0`) |
-| `nvidia-cusparse` | `12.9.8.2` | `LicenseRef-NVIDIA-Proprietary` | Directa (`~=12.6`; también `nvidia-cusolver`) |
-| `nvidia-nvjitlink` | `13.5.79` | `LicenseRef-NVIDIA-Proprietary` | Transitiva (`nvidia-cusolver`, `nvidia-cusparse`) |
+| `cudensitymat-cu13` | `0.7.1` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=0.7.0`) |
+| `custabilizer-cu13` | `0.5.0` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=0.5.0`) |
+| `custatevec-cu13` | `1.15.1` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=1.15.0`) |
+| `cutensornet-cu13` | `2.14.0` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=2.14.0`) |
+| `cutensor-cu13` | `2.9.0` | cuTENSOR · `NVIDIA Proprietary Software` | Transitiva (`cudensitymat-cu13`, `cutensornet-cu13`) |
+| `nvidia-cublas` | `13.11.0.59` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`) |
+| `nvidia-cuda-nvrtc` | `13.5.79` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`; también `nvidia-cublas`) |
+| `nvidia-cuda-runtime` | `13.5.76` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`; también `nvidia-curand`) |
+| `nvidia-curand` | `10.4.5.76` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=10.4`) |
+| `nvidia-cusolver` | `12.4.2.4` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=12.0`) |
+| `nvidia-cusparse` | `12.9.8.2` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=12.6`; también `nvidia-cusolver`) |
+| `nvidia-nvjitlink` | `13.5.79` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Transitiva (`nvidia-cusolver`, `nvidia-cusparse`) |
 
-- **Implicación operativa (sin redistribución):** UMBRAL **no** empaqueta ni redistribuye esos binarios y mantiene `cudaq` fuera de `uv.lock` y de los extras por defecto; el uso individual queda sujeto a los términos propietarios declarados por NVIDIA y se evaluará en [#36](https://github.com/clevervi/Umbral/issues/36) solo si aporta valor medible en CPU.
+5. **Dependencias de terceros con licencia abierta (de `cell-cudaq-*.json` en `#50639054118`):** `astpretty==3.0.0` (`MIT`), `certifi==2026.11.20` (`MPL-2.0`), `charset-normalizer==3.5.3` (`MIT`), `cupy-cuda13x` (`13.6.0` en 3.12/3.13 y `14.3.0` en 3.14; `MIT`), `fastrlock==0.8.4` (`MIT`, solo 3.12/3.13), `idna==3.22` (`BSD-3-Clause`), `numpy==2.5.5` (`BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`), `requests==2.34.2` (`Apache-2.0`), `scipy==1.18.1` (`BSD`), `urllib3==2.8.0` (`MIT`); y en Python 3.14: `cuda-bindings==13.5.1`, `cuda-core==1.3.1`, `cuda-pathfinder==1.10.1` y `nvmath-python==1.1.0` (todos `Apache-2.0`).
+6. **Elementos `no determinado` (sin conclusiones jurídicas no verificadas):**
+   - Los textos literales de `LICENSE`/`NOTICE` contenidos dentro de los 12 wheels binarios propietarios (`1 230,5 MiB`) **no** se descargaron ni extrajeron en esta revisión.
+   - Las condiciones jurídicas completas de redistribución (incluido *Attachment A* del CUDA Toolkit, cláusulas exactas aplicables a cuQuantum/cuTENSOR) y las obligaciones de cumplimiento `LGPLv3`/`GPLv3` (`libgmp`/`libmpfr`) ante una eventual redistribución binaria permanecen como **`no determinado`** sin revisión legal del texto íntegro.
+   - **Implicación operativa:** ejecutar CUDA-Q en CPU no implica que sus binarios sean libres ni libremente redistribuibles; UMBRAL mantiene `cudaq` fuera de `uv.lock` y de los extras predeterminados, pendiente de la evaluación de viabilidad en [#36](https://github.com/clevervi/Umbral/issues/36).
 
 ## Fuentes
 
