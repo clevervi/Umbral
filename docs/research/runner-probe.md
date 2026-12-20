@@ -1,6 +1,6 @@
 # Sonda de entorno del runner
 
-Issue: [#11](https://github.com/clevervi/Umbral/issues/11) (R01, M0). Estado: **recolección en curso (4 de 5 jornadas `workflow_dispatch` en `main` con x86+ARM; 6 días UTC distintos si se incluyen los 2 runs `pull_request` solo x86)**.
+Issue: [#11](https://github.com/clevervi/Umbral/issues/11) (R01, M0). Estado: **criterio formal de 5 días UTC cumplido (6/5 días UTC distintos registrados)** · métrica adicional de cobertura estricta: **4/5 jornadas `workflow_dispatch` duales x86+ARM en `main`** (issue abierto hasta revisión e integración humana).
 
 ## Objetivo
 
@@ -66,7 +66,7 @@ Ninguna cifra se publica aquí sin enlace al run que la produjo. El criterio de 
 
 ## Conclusiones
 
-Pendientes hasta reunir las 5 jornadas `workflow_dispatch` en `main` en días UTC distintos (actualmente: **4/5**; 6 días UTC distintos si se incluyen los 2 runs `pull_request` solo x86 del 11 y 12 de diciembre). Notas preliminares observadas:
-
+- **Criterio formal de #11 cumplido (`6/5` días UTC distintos):** el issue exige al menos 5 ejecuciones registradas en días UTC distintos, sin restringir el tipo de evento ni exigir cobertura simultánea x86+ARM. Quedan verificados 6 días UTC (`2026-12-10`, `2026-12-11`, `2026-12-12`, `2026-12-14`, `2026-12-15` y `2026-12-20`).
+- **Métrica adicional de cobertura estricta (`4/5`):** cuatro de esos días corresponden a ejecuciones manuales `workflow_dispatch` en `main` con cobertura dual x86+ARM (`10`, `14`, `15` y `20` dic.). No es una condición obligatoria de `#11`; añadir una quinta jornada manual dual sería opcional.
 - En `ubuntu-latest` (x86_64) han aparecido cuatro modelos de CPU distintos (`AMD EPYC 9V74`, `AMD EPYC 9V45`, `AMD EPYC 7763` e `Intel(R) Xeon(R) 6975P-C`), con presencia variable de `AVX-512` (ausente en `7763` y en el `9V74` del 10 dic.) y variación puntual de proveedor/kernel (`7.0.0-1018-aws` el 15 dic. con `15,33 GiB` RAM y `90,17 GiB` libres en `/` frente a Azure), reforzando la necesidad de pruebas A/B intercaladas en el mismo job.
 - En `ubuntu-24.04-arm` (aarch64), las tres primeras jornadas corrieron en `Neoverse-N2` y la del 20 dic. pasó a `Neoverse-V3` (con `SVE2`, imagen `20261213.212.1`), manteniendo un CV del bucle acotado (`0,05 %–0,17 %` frente a `1,01 %–18,28 %` en x86).
