@@ -105,7 +105,9 @@ def test_benchmark_scheme_calibrates_batches_and_verifies_tamper() -> None:
     assert fast_res.sig_bytes == 2420
     assert fast_res.keygen_batch == 5
     assert fast_res.keygen_s.count == 7
-    assert fast_res.keygen_s.ci_low <= fast_res.keygen_s.median <= fast_res.keygen_s.ci_high
+    assert fast_res.keygen_s.median == pytest.approx(0.0002, rel=1e-9)
+    assert fast_res.keygen_s.ci_low == pytest.approx(0.0002, rel=1e-9)
+    assert fast_res.keygen_s.ci_high == pytest.approx(0.0002, rel=1e-9)
 
     slow_spec = PqcSchemeSpec("SLH-DSA-SHA2-256s", "SLH-DSA", "FIPS 205", "pqcrypto", 5, "expanded")
     slow_backend = _FakeBackend(slow_spec, pk_len=64, sk_len=128, sig_len=29792)
