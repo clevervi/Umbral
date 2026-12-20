@@ -170,9 +170,7 @@ def report(results: list[dict[str, Any]], run_url: str | None = None) -> str:
     undeclared = _undeclared_engine_licenses(rows)
     if undeclared:
         lines += ["", "### Paquetes raíz sin licencia declarada en METADATA", ""]
-        lines += [
-            f"- `{name}`==`{ver}` (motor: {eng})" for eng, name, ver in undeclared
-        ]
+        lines += [f"- `{name}`==`{ver}` (motor: {eng})" for eng, name, ver in undeclared]
     return "\n".join(lines) + "\n"
 
 
