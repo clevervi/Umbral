@@ -6,7 +6,7 @@ firma para todos los conjuntos de parámetros elegidos en UMBRAL-0016:
 
 - ``cryptography`` (OpenSSL 3.5+): ``ML-DSA-44``, ``ML-DSA-65``, ``ML-DSA-87`` y la referencia
   clásica ``ECDSA-secp256k1`` (SHA-256, clave pública SEC1 comprimida y firma DER).
-- ``pqcrypto`` (Rust PyO3): los 12 conjuntos ``SLH-DSA`` (``SHA2``/``SHAKE`` × ``128/192/256`` ×
+- ``pqcrypto`` (Rust PyO3): los 12 conjuntos ``SLH-DSA`` (``SHA2``/``SHAKE`` x ``128/192/256`` x
   ``s/f``).
 
 No implementa primitivas criptográficas propias ni realiza afirmaciones de seguridad propias.
@@ -558,7 +558,7 @@ def _detect_cpu_model() -> str:
 
 def _detect_git_sha() -> str:
     try:
-        proc = subprocess.run(  # noqa: S603 - comando fijo sin entrada externa
+        proc = subprocess.run(
             ["git", "rev-parse", "HEAD"],  # noqa: S607
             capture_output=True,
             text=True,
@@ -668,11 +668,11 @@ def render_pqc_markdown(report: PqcBenchmarkReport) -> str:
         sig_col = (
             f"{r.sig_bytes}"
             if r.sig_bytes_min == r.sig_bytes_max
-            else f"{r.sig_bytes} ({r.sig_bytes_min}–{r.sig_bytes_max})"
+            else f"{r.sig_bytes} ({r.sig_bytes_min}-{r.sig_bytes_max})"
         )
-        ratio = f"{r.sig_bytes / base_sig:.1f}×" if base_sig else "—"
+        ratio = f"{r.sig_bytes / base_sig:.1f}x" if base_sig else "—"
         pk_note = f"{r.pk_bytes}" + (
-            f" ({r.pk_bytes / base_pk:.1f}×)" if base_pk and r.spec.family != "ECDSA" else ""
+            f" ({r.pk_bytes / base_pk:.1f}x)" if base_pk and r.spec.family != "ECDSA" else ""
         )
         sk_col = f"{r.sk_bytes} ({r.spec.sk_representation})"
         lines.append(

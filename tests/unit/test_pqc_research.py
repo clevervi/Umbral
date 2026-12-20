@@ -55,14 +55,16 @@ class _FakeBackend:
         return tag.ljust(self._sig_len, b"\x03")[: self._sig_len]
 
     def verify(self, pk: object, message: bytes, signature: bytes) -> None:
-        assert isinstance(pk, tuple) and len(pk) == 2
+        assert isinstance(pk, tuple)
+        assert len(pk) == 2
         _pk_raw, sk = pk
         expected = self.sign(sk, message)
         if not hmac.compare_digest(expected, signature):
             raise ValueError("firma inválida")
 
     def pk_bytes(self, pk: object) -> int:
-        assert isinstance(pk, tuple) and isinstance(pk[0], bytes)
+        assert isinstance(pk, tuple)
+        assert isinstance(pk[0], bytes)
         return len(pk[0])
 
     def sk_bytes(self, sk: object) -> int:
@@ -138,7 +140,7 @@ def test_render_pqc_markdown_and_report_serialization() -> None:
     md = render_pqc_markdown(report)
     assert "ECDSA-secp256k1" in md
     assert "ML-DSA-44" in md
-    assert "34.1×" in md  # 2420 / 71
+    assert "34.1x" in md  # 2420 / 71
     assert "OpenSSL (C/ASM" in md
 
 
