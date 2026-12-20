@@ -133,7 +133,8 @@ def test_pyproject_extras_match_verified_versions() -> None:
     engines = {"qsim", "aer", "stim", "tn"}
     # UMBRAL-0012: ``ibm`` es el SDK de un proveedor de QPU, no un motor; su versión se comprueba
     # en tests/hardware/test_ibm_sdk.py y en el job de CI con el extra instalado.
-    assert set(extras) == engines | {"ibm"}
+    # UMBRAL-0016: ``pqc`` agrupa las bibliotecas poscuánticas de #62; se verifica en pqc-eval.yml.
+    assert set(extras) == engines | {"ibm", "pqc"}
     for extra in engines:
         for req in extras[extra]:
             name, _, lower = req.partition(">=")
