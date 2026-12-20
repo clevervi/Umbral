@@ -182,8 +182,7 @@ def test_report_numpy_versions_and_undeclared_licenses() -> None:
         "(no demuestra conflicto real; verificar restricciones o instalación conjunta)."
     ) in text
     assert (
-        "- Python 3.13: versión compartida entre entornos aislados — "
-        "`numpy==2.5.5` (qiskit, stim)"
+        "- Python 3.13: versión compartida entre entornos aislados — `numpy==2.5.5` (qiskit, stim)"
     ) in text
     assert "versiones diferentes de NumPy entre entornos aislados en Python 3.13" not in text
     assert "### Paquetes raíz sin licencia declarada en METADATA" in text
