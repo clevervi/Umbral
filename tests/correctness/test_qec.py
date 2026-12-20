@@ -78,7 +78,7 @@ def test_repetition_code_suppresses_errors_below_threshold_and_crosses() -> None
     crosses = find_crossing_brackets(pts, code="repetition_memory")
     summary = [(p.distance, p.physical_error_rate, p.logical_error_rate) for p in pts]
     assert len(crosses) >= 1, f"sin cruce en repeticion: {summary}"
-    assert any(0.01 <= c.p_low and c.p_high <= 0.15 for c in crosses)
+    assert any(c.p_low >= 0.01 and c.p_high <= 0.15 for c in crosses)
 
 
 def test_rotated_surface_code_suppresses_errors_below_threshold_and_crosses() -> None:
@@ -94,4 +94,4 @@ def test_rotated_surface_code_suppresses_errors_below_threshold_and_crosses() ->
 
     crosses = find_crossing_brackets(pts, code="surface_rotated_memory_z")
     assert len(crosses) >= 1
-    assert any(0.002 <= c.p_low and c.p_high <= 0.015 for c in crosses)
+    assert any(c.p_low >= 0.002 and c.p_high <= 0.015 for c in crosses)

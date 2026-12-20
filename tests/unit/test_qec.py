@@ -122,7 +122,7 @@ def test_render_svg_and_markdown_preserve_provenance() -> None:
         title="Surface code test",
         run_id="qec-unit-test",
     )
-    root = ET.fromstring(svg)
+    root = ET.fromstring(svg)  # noqa: S314 - SVG generado localmente por la propia función
     assert root.tag.endswith("svg")
     assert "qec-unit-test" in svg
     assert "simulated" in svg
