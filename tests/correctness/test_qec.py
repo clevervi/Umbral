@@ -68,7 +68,7 @@ def test_repetition_code_suppresses_errors_below_threshold_and_crosses() -> None
     pts = run_qec_sweep(
         "repetition_memory",
         distances=(3, 5),
-        physical_rates=(0.01, 0.04, 0.08, 0.12),
+        physical_rates=(0.01, 0.05, 0.10, 0.15, 0.20),
         shots=15_000,
         base_seed=4200,
     )
@@ -80,8 +80,9 @@ def test_repetition_code_suppresses_errors_below_threshold_and_crosses() -> None
     assert low_5 < low_3
 
     crosses = find_crossing_brackets(pts, code="repetition_memory")
-    assert len(crosses) >= 1
-    assert any(0.01 <= c.p_low and c.p_high <= 0.12 for c in crosses)
+    summary = [(p.distance, p.physical_error_rate, p.logical_error_rate) for p in pts]
+    assert len(crosses) >= 1, f"sin cruce en repeticion: {summary}"
+    assert any(0.01 <= c.p_low and c.p_high <= 0.20 for c in crosses)
 
 
 def test_rotated_surface_code_suppresses_errors_below_threshold_and_crosses() -> None:

@@ -91,6 +91,8 @@ DEFAULT_REPETITION_RATES: Final[tuple[float, ...]] = (
     0.08,
     0.10,
     0.12,
+    0.16,
+    0.20,
 )
 DEFAULT_SURFACE_DISTANCES: Final[tuple[int, ...]] = (3, 5, 7)
 DEFAULT_SURFACE_RATES: Final[tuple[float, ...]] = (
