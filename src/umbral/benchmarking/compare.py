@@ -677,7 +677,7 @@ def _count_abs_ties(values: Sequence[float]) -> int:
     return sum(cnt - 1 for cnt in seen.values() if cnt > 1)
 
 
-def _sign_flip_exact_extreme(
+def _sign_flip_exact_extreme(  # noqa: PLR0913 - helper interno
     diffs: Sequence[float],
     nonzero_indices: Sequence[int],
     nonzero_vals: Sequence[float],
