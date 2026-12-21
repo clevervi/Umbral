@@ -681,6 +681,7 @@ def _sign_flip_exact_extreme(  # noqa: PLR0913 - helper interno
     diffs: Sequence[float],
     nonzero_indices: Sequence[int],
     nonzero_vals: Sequence[float],
+    *,
     statistic: SignFlipStatistic,
     threshold: float,
     sum_threshold: float,
@@ -708,6 +709,7 @@ def _sign_flip_mc_extreme(  # noqa: PLR0913 - helper interno
     diffs: Sequence[float],
     nonzero_indices: Sequence[int],
     nonzero_vals: Sequence[float],
+    *,
     statistic: SignFlipStatistic,
     threshold: float,
     sum_threshold: float,
@@ -793,7 +795,12 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
     if n_nonzero <= max_exact_n:
         total = 1 << n_nonzero
         extreme = _sign_flip_exact_extreme(
-            diffs, nonzero_indices, nonzero_vals, statistic, threshold, sum_threshold
+            diffs,
+            nonzero_indices,
+            nonzero_vals,
+            statistic=statistic,
+            threshold=threshold,
+            sum_threshold=sum_threshold,
         )
         return PairedSignFlipResult(
             n_pairs=n_pairs,
@@ -812,11 +819,11 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
         diffs,
         nonzero_indices,
         nonzero_vals,
-        statistic,
-        threshold,
-        sum_threshold,
-        permutations,
-        seed,
+        statistic=statistic,
+        threshold=threshold,
+        sum_threshold=sum_threshold,
+        permutations=permutations,
+        seed=seed,
     )
     return PairedSignFlipResult(
         n_pairs=n_pairs,
