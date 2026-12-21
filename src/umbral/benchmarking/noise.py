@@ -1460,11 +1460,13 @@ def _mde_mc_summary(
         if point is None and float(pt[val_key]) >= target_power:
             point = eff
         ci = pt.get(ci_key)
-        if isinstance(ci, list) and len(ci) == 2:
-            if opt is None and float(ci[1]) >= target_power:
-                opt = eff
-            if cons is None and float(ci[0]) >= target_power:
-                cons = eff
+        if isinstance(ci, list):
+            ci_vals = cast("list[float]", ci)
+            if len(ci_vals) == 2:
+                if opt is None and float(ci_vals[1]) >= target_power:
+                    opt = eff
+                if cons is None and float(ci_vals[0]) >= target_power:
+                    cons = eff
     return {
         "point": point,
         "mc_optimistic": opt,
@@ -1721,7 +1723,7 @@ def estimate_power_and_mde(
         "Modelo generador log-normal en ln(wall_s) con repeticiones intra-job independientes.",
         "La potencia pareada se simula desde sigma_paired_log (sin término de bloque cancelado).",
         "direct_median_mc simula la mediana muestral de reps_per_job repeticiones por job.",
-        "El factor pi/2 en asymptotic_eff_job_sd_log / asymptotic_normal_approx corresponde a la "
+        "El factor π/2 en asymptotic_eff_job_sd_log / asymptotic_normal_approx corresponde a la "
         "aproximación asintótica de la varianza de la mediana bajo normalidad logarítmica.",
         "mc_ci95 refleja únicamente incertidumbre Monte Carlo (no la incertidumbre muestral de "
         "sigma_inter_log, sigma_intra_log ni sigma_paired_log).",
@@ -1918,7 +1920,7 @@ def _capture_window_utc(jobs: Sequence[Mapping[str, JSONValue]]) -> dict[str, JS
 
 
 def _resolve_expected_indices(
-    expected_jobs: int | None, expected_job_indices: Sequence[int] | None
+    expected_jobs: object, expected_job_indices: Sequence[object] | None
 ) -> list[int] | None:
     if expected_job_indices is not None:
         cleaned: list[int] = []
@@ -2046,6 +2048,7 @@ def _record_job_index(  # noqa: PLR0913 - protección de unicidad de índices
     run_id: str | None,
     job_idx: int,
     job_id: str,
+    *,
     exp_indices: list[int] | None,
     seen_run_idx: dict[tuple[str, int], str],
     seen_plain_idx: dict[int, str],
@@ -2136,7 +2139,14 @@ def _validate_campaign_jobs(  # noqa: PLR0913 - validación integral de campaña
         )
         _check_provenance_value("ImageOS", img_os, seen_img_os, job_id)
         _check_provenance_value("ImageVersion", img_ver, seen_img_ver, job_id)
-        _record_job_index(run_id, job_idx, job_id, exp_indices, seen_run_idx, seen_plain_idx)
+        _record_job_index(
+            run_id,
+            job_idx,
+            job_id,
+            exp_indices=exp_indices,
+            seen_run_idx=seen_run_idx,
+            seen_plain_idx=seen_plain_idx,
+        )
         received_indices.append(job_idx)
 
         arch = _architecture_of(job, job_id)
@@ -2398,11 +2408,11 @@ def _stratify_by_workload_class(
 def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregación R07
     groups: Sequence[Sequence[float]],
     paired_jobs: Sequence[tuple[list[float], list[float]]],
+    *,
     order_lists: Sequence[Sequence[PairOrderLabel]],
     warm_jobs: Sequence[Sequence[Sequence[float]]],
     precomputed_aa: Sequence[tuple[Any, Any]],
     stratum_key: str,
-    *,
     reps_per_job: int,
     root_seed: int,
     cluster_resamples: int,
@@ -2558,10 +2568,10 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
         s_inf = _build_group_inference(
             bkt["groups"],
             bkt["paired_jobs"],
-            bkt["order_lists"],
-            bkt["warm_jobs"],
-            bkt["precomputed_aa"],
-            f"{workload_name}:{s_key}",
+            order_lists=bkt["order_lists"],
+            warm_jobs=bkt["warm_jobs"],
+            precomputed_aa=bkt["precomputed_aa"],
+            stratum_key=f"{workload_name}:{s_key}",
             reps_per_job=reps_arm,
             root_seed=root_seed,
             cluster_resamples=cluster_resamples,
@@ -3140,32 +3150,33 @@ def _render_provenance_lines(prov: object) -> list[str]:
 def _fmt_aa_cell(block: object, key: str) -> str:
     if not isinstance(block, Mapping):
         return "-"
-    st = block.get("status")
-    return f"`{st}` ({_fmt_pct(block.get(key))})" if st == "estimable" else "`not_estimable`"
+    blk = cast("Mapping[str, Any]", block)
+    st = blk.get("status")
+    return f"`{st}` ({_fmt_pct(blk.get(key))})" if st == "estimable" else "`not_estimable`"
 
 
 def _render_diagnostics_row(name: str, s_key: str, sd: Mapping[str, Any]) -> str:
     pcs = sd.get("paired_contrast_summary")
-    sp_val = pcs.get("sigma_paired_log") if isinstance(pcs, Mapping) else None
+    pcs_m = cast("Mapping[str, Any]", pcs) if isinstance(pcs, Mapping) else None
+    sp_val = pcs_m.get("sigma_paired_log") if pcs_m is not None else None
     aa = sd.get("aa_calibration")
-    sf_s = (
-        _fmt_aa_cell(aa.get("in_job_paired_sign_flip"), "fpr")
-        if isinstance(aa, Mapping)
-        else "-"
-    )
+    aa_m = cast("Mapping[str, Any]", aa) if isinstance(aa, Mapping) else None
+    sf_s = _fmt_aa_cell(aa_m.get("in_job_paired_sign_flip"), "fpr") if aa_m is not None else "-"
     mw_s = (
-        _fmt_aa_cell(aa.get("job_level_independent_partitions"), "empirical_fpr")
-        if isinstance(aa, Mapping)
+        _fmt_aa_cell(aa_m.get("job_level_independent_partitions"), "empirical_fpr")
+        if aa_m is not None
         else "-"
     )
     pm = sd.get("power_mde")
+    pm_m = cast("Mapping[str, Any]", pm) if isinstance(pm, Mapping) else None
+    pd_raw = pm_m.get("paired_design") if pm_m is not None else None
     min_k = (
-        str(cast("Mapping[str, Any]", pm["paired_design"]).get("min_k_for_5pct"))
-        if isinstance(pm, Mapping) and isinstance(pm.get("paired_design"), Mapping)
+        str(cast("Mapping[str, Any]", pd_raw).get("min_k_for_5pct"))
+        if isinstance(pd_raw, Mapping)
         else "-"
     )
     dg = sd.get("intra_job_diagnostics")
-    dg_m = cast("Mapping[str, Any]", dg) if isinstance(dg, Mapping) else {}
+    dg_m: Mapping[str, Any] = cast("Mapping[str, Any]", dg) if isinstance(dg, Mapping) else {}
     td = cast("Mapping[str, Any]", dg_m.get("temporal_drift", {}))
     ac = cast("Mapping[str, Any]", dg_m.get("lag1_autocorrelation", {}))
     od = cast("Mapping[str, Any]", dg_m.get("order_and_carryover", {}))

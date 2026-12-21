@@ -127,7 +127,7 @@ def _default_cpu_cache_for_class(mem_class: str) -> dict[str, JSONValue]:
     }
 
 
-def _build_synthetic_env(  # noqa: PLR0913 - helper de test sintético
+def _build_synthetic_env(
     *,
     cpu_model: str,
     cpu_model_override: object,
@@ -730,17 +730,31 @@ def test_strict_integrity_rejects_bad_checks_arch_params_and_duplicates() -> Non
     )
 
     bad_check = _make_synthetic_job(
-        "bad-chk", dict.fromkeys(WORKLOAD_NAMES, raw[1]), check_ok=False
+        "bad-chk",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        run_id="99",
+        job_index=1,
+        check_ok=False,
     )
     with pytest.raises(ValueError, match=r"check_ok"):
         analyze_noise_campaign([good, bad_check])
 
-    no_cs = _make_synthetic_job("no-cs", dict.fromkeys(WORKLOAD_NAMES, raw[1]), checksum=None)
+    no_cs = _make_synthetic_job(
+        "no-cs",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        run_id="99",
+        job_index=1,
+        checksum=None,
+    )
     with pytest.raises(ValueError, match=r"checksum"):
         analyze_noise_campaign([good, no_cs])
 
     arm_job = _make_synthetic_job(
-        "arm-0", dict.fromkeys(WORKLOAD_NAMES, raw[1]), architecture="arm64"
+        "arm-0",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        run_id="99",
+        job_index=1,
+        architecture="arm64",
     )
     with pytest.raises(ValueError, match=r"arquitectura incompatible"):
         analyze_noise_campaign([good, arm_job])
@@ -748,6 +762,8 @@ def test_strict_integrity_rejects_bad_checks_arch_params_and_duplicates() -> Non
     bad_param = _make_synthetic_job(
         "bad-p",
         dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        run_id="99",
+        job_index=1,
         metadata_overrides={"mem_stream_triad": {"passes": 5}},
     )
     with pytest.raises(ValueError, match=r"passes"):
