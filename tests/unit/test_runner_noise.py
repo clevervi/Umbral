@@ -117,7 +117,9 @@ def test_01_recovers_known_intra_job_cv() -> None:
     jobs = [
         _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(8)
     ]
-    res = analyze_noise_campaign(jobs, root_seed=101, cluster_resamples=100)
+    res = analyze_noise_campaign(
+        jobs, root_seed=101, cluster_resamples=100, run_power_analysis=False
+    )
     wb: Any = res["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
     assert wb["intra_job_cv_median"] == pytest.approx(true_sigma, abs=0.012)
     assert wb["intra_job_cv_robust_median"] == pytest.approx(true_sigma, abs=0.012)
@@ -132,7 +134,9 @@ def test_02_recovers_known_inter_job_cv() -> None:
         _make_synthetic_job(f"job-{i:03d}", dict.fromkeys(WORKLOAD_NAMES, raw[i]))
         for i in range(160)
     ]
-    res = analyze_noise_campaign(jobs, root_seed=102, cluster_resamples=100)
+    res = analyze_noise_campaign(
+        jobs, root_seed=102, cluster_resamples=100, run_power_analysis=False
+    )
     wb: Any = res["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
     assert wb["inter_job_cv"] == pytest.approx(true_inter, abs=0.03)
 
@@ -224,9 +228,15 @@ def test_08_reproducibility_with_fixed_seed() -> None:
     jobs = [
         _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(4)
     ]
-    r1 = analyze_noise_campaign(jobs, root_seed=17, cluster_resamples=120)
-    r2 = analyze_noise_campaign(jobs, root_seed=17, cluster_resamples=120)
-    r3 = analyze_noise_campaign(jobs, root_seed=18, cluster_resamples=120)
+    r1 = analyze_noise_campaign(
+        jobs, root_seed=17, cluster_resamples=120, run_power_analysis=False
+    )
+    r2 = analyze_noise_campaign(
+        jobs, root_seed=17, cluster_resamples=120, run_power_analysis=False
+    )
+    r3 = analyze_noise_campaign(
+        jobs, root_seed=18, cluster_resamples=120, run_power_analysis=False
+    )
     assert json.dumps(r1, sort_keys=True) == json.dumps(r2, sort_keys=True)
     b1: Any = r1["workloads"]["cpu_scalar_mix"]["cluster_bootstrap_95"]  # type: ignore[index]
     b3: Any = r3["workloads"]["cpu_scalar_mix"]["cluster_bootstrap_95"]  # type: ignore[index]
@@ -349,7 +359,7 @@ def test_workloads_and_cache_parser_smoke(tmp_path: Path) -> None:
     jobs = [
         _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(2)
     ]
-    out = analyze_noise_campaign(jobs, cluster_resamples=40)
+    out = analyze_noise_campaign(jobs, cluster_resamples=40, power_trials=5)
     assert out["schema"] == NOISE_ANALYSIS_SCHEMA
     json.dumps(out, allow_nan=False)
 

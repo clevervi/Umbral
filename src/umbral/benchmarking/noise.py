@@ -938,13 +938,15 @@ def _stratify_by_cpu_model(by_cpu: Mapping[str, Sequence[Sequence[float]]]) -> d
     return stratified
 
 
-def _build_group_inference(
+def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregación R07
     groups: Sequence[Sequence[float]],
     paired_jobs: Sequence[tuple[list[float], list[float]]],
     workload_name: str,
     *,
     root_seed: int,
     cluster_resamples: int,
+    power_trials: int,
+    run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     if len(groups) < 2:
         return {
@@ -962,15 +964,17 @@ def _build_group_inference(
         seed=derive_seed(root_seed, "boot", workload_name),
     )
     aa_cal = analyze_aa_calibration(paired_jobs, seed=derive_seed(root_seed, "aa", workload_name))
-    power = estimate_power_and_mde(
-        sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
-        sigma_intra_log=math.sqrt(vd_log.sigma_intra_sq),
-        config=PowerAnalysisConfig(
-            seed=derive_seed(root_seed, "power", workload_name),
-            trials=200,
-            sign_flip_permutations=200,
-        ),
-    )
+    power: dict[str, JSONValue] | None = None
+    if run_power_analysis:
+        power = estimate_power_and_mde(
+            sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
+            sigma_intra_log=math.sqrt(vd_log.sigma_intra_sq),
+            config=PowerAnalysisConfig(
+                seed=derive_seed(root_seed, "power", workload_name),
+                trials=power_trials,
+                sign_flip_permutations=200,
+            ),
+        )
     return {
         "variance_log": vd_log.to_dict(),
         "variance_linear": vd_lin.to_dict(),
@@ -980,12 +984,14 @@ def _build_group_inference(
     }
 
 
-def _analyze_workload_across_jobs(
+def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de agregación R07
     jobs: Sequence[Mapping[str, JSONValue]],
     workload_name: str,
     *,
     root_seed: int,
     cluster_resamples: int,
+    power_trials: int,
+    run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     groups: list[list[float]] = []
     paired_jobs: list[tuple[list[float], list[float]]] = []
@@ -1030,6 +1036,8 @@ def _analyze_workload_across_jobs(
         workload_name,
         root_seed=root_seed,
         cluster_resamples=cluster_resamples,
+        power_trials=power_trials,
+        run_power_analysis=run_power_analysis,
     )
     return {
         "n_jobs": len(groups),
@@ -1057,6 +1065,8 @@ def analyze_noise_campaign(
     *,
     root_seed: int = 170001,
     cluster_resamples: int = DEFAULT_CLUSTER_RESAMPLES,
+    power_trials: int = 200,
+    run_power_analysis: bool = True,
 ) -> dict[str, JSONValue]:
     """Analiza una colección de jobs independientes R07 (protegido contra pseudorreplicación)."""
     if not jobs:
@@ -1080,7 +1090,12 @@ def analyze_noise_campaign(
     workloads_out: dict[str, JSONValue] = {}
     for name in WORKLOAD_NAMES:
         workloads_out[name] = _analyze_workload_across_jobs(
-            jobs, name, root_seed=root_seed, cluster_resamples=cluster_resamples
+            jobs,
+            name,
+            root_seed=root_seed,
+            cluster_resamples=cluster_resamples,
+            power_trials=power_trials,
+            run_power_analysis=run_power_analysis,
         )
 
     return {
