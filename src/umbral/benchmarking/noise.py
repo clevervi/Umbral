@@ -29,6 +29,7 @@ from typing import Any, Final, Literal, cast
 
 from umbral.benchmarking.compare import (
     DEFAULT_ALPHA,
+    DEFAULT_MIN_EFFECT,
     PairOrderLabel,
     compare_paired_samples,
     mann_whitney_u,
@@ -159,11 +160,12 @@ class PowerAnalysisConfig:
     alpha: float = DEFAULT_ALPHA
     target_power: float = DEFAULT_TARGET_POWER
     effect_grid: tuple[float, ...] = (0.0, 0.01, 0.02, 0.03, 0.05, 0.08, 0.10, 0.15, 0.20)
-    paired_k_grid: tuple[int, ...] = (5, 8, 10, 15, 20, 30)
+    paired_k_grid: tuple[int, ...] = (6, 8, 10, 15, 20, 30)
     independent_j_grid: tuple[int, ...] = (5, 10, 15, 20)
-    trials: int = 300
-    sign_flip_permutations: int = 300
+    trials: int = 500
+    sign_flip_permutations: int = 500
     reps_per_job: int = 20
+    min_effect: float = DEFAULT_MIN_EFFECT
     independent_method: Literal["direct_median_mc", "asymptotic_normal_approx"] = "direct_median_mc"
     seed: int = 170001
 
@@ -181,6 +183,8 @@ class PowerAnalysisConfig:
             )
         if isinstance(self.reps_per_job, bool) or self.reps_per_job < 1:
             raise ValueError(f"reps_per_job debe ser entero >= 1; recibido {self.reps_per_job!r}")
+        if not math.isfinite(self.min_effect) or self.min_effect < 0.0:
+            raise ValueError(f"min_effect debe ser finito y >= 0; recibido {self.min_effect!r}")
         if self.independent_method not in ("direct_median_mc", "asymptotic_normal_approx"):
             raise ValueError(f"independent_method inválido: {self.independent_method!r}")
 
@@ -1118,11 +1122,116 @@ def analyze_aa_calibration(
     }
 
 
-def _find_mde(curve: Sequence[tuple[float, float]], target_power: float) -> float | None:
-    for effect, power in curve:
-        if effect > 0.0 and power >= target_power:
-            return effect
-    return None
+def _summarize_paired_contrasts(
+    paired_jobs: Sequence[tuple[list[float], list[float]]],
+) -> tuple[list[float], dict[str, JSONValue]]:
+    """Calcula la dispersión residual de los contrastes ``d_i = ln(arm_b_i / arm_a_i)``."""
+    diffs = [
+        math.log(b / a)
+        for arm_a, arm_b in paired_jobs
+        for a, b in zip(arm_a, arm_b, strict=True)
+    ]
+    n = len(diffs)
+    if n < 2:
+        return diffs, _not_estimable("se requieren al menos 2 contrastes pareados")
+    mean_d = math.fsum(diffs) / n
+    sd_d = _sample_std(diffs)
+    rms_d = math.sqrt(math.fsum(d * d for d in diffs) / n)
+    ordered = sorted(diffs)
+    iqr_d = percentile(ordered, 0.75) - percentile(ordered, 0.25)
+    inv_sqrt2 = 1.0 / math.sqrt(2.0)
+    sigma_sd = sd_d * inv_sqrt2
+    sigma_rms = rms_d * inv_sqrt2
+    sigma_rob = (iqr_d / ROBUST_IQR_FACTOR) * inv_sqrt2
+    kurt: float | None = None
+    if n >= 4 and sd_d > 0.0:
+        m4 = math.fsum(((d - mean_d) / sd_d) ** 4 for d in diffs) / n
+        kurt = m4 - 3.0
+    return diffs, {
+        "status": "estimable",
+        "n_pairs_total": n,
+        "mean_log_ratio": mean_d,
+        "sd_log_ratio": sd_d,
+        "rms_log_ratio": rms_d,
+        "sigma_paired_sd_log": sigma_sd,
+        "sigma_paired_rms_log": sigma_rms,
+        "sigma_paired_log": max(sigma_sd, sigma_rms),
+        "sigma_paired_robust_log": sigma_rob,
+        "excess_kurtosis": kurt,
+        "heavy_tail_warning": kurt is not None and kurt > 1.0,
+        "definition_note": (
+            "sigma_paired_log = max(SD(d_i), RMS(d_i)) / sqrt(2) con d_i = ln(arm_b_i / arm_a_i). "
+            "SD centrada mide dispersión pura; RMS sin centrar absorbe sesgo residual A/B bajo "
+            "A/A; usar remuestreo empírico cuando excess_kurtosis > 1."
+        ),
+    }
+
+
+def _mc_ci_list(successes: int, total: int) -> list[JSONValue] | None:
+    ci = wilson_ci_95(successes, total)
+    return None if ci is None else [ci[0], ci[1]]
+
+
+def _build_power_point(
+    eff: float,
+    sig_rejects: int,
+    eff_hits: int,
+    both_hits: int,
+    trials: int,
+) -> dict[str, JSONValue]:
+    p_sig = sig_rejects / trials
+    p_eff = eff_hits / trials
+    p_both = both_hits / trials
+    both_ci = wilson_ci_95(both_hits, trials)
+    two_ci: list[JSONValue] | None = (
+        None if both_ci is None else [both_ci[0] ** 2, both_ci[1] ** 2]
+    )
+    return {
+        "effect": eff,
+        "power": p_sig,
+        "mc_ci95": _mc_ci_list(sig_rejects, trials),
+        "prob_min_effect": p_eff,
+        "prob_min_effect_mc_ci95": _mc_ci_list(eff_hits, trials),
+        "prob_run_accept": p_both,
+        "prob_run_accept_mc_ci95": _mc_ci_list(both_hits, trials),
+        "prob_two_independent_runs": p_both * p_both,
+        "prob_two_independent_runs_mc_ci95": two_ci,
+    }
+
+
+def _mde_mc_summary(
+    points: Sequence[Mapping[str, Any]],
+    target_power: float,
+    val_key: str,
+    ci_key: str,
+) -> dict[str, JSONValue]:
+    point: float | None = None
+    opt: float | None = None
+    cons: float | None = None
+    for pt in points:
+        eff = float(pt["effect"])
+        if eff <= 0.0:
+            continue
+        if point is None and float(pt[val_key]) >= target_power:
+            point = eff
+        ci = pt.get(ci_key)
+        if isinstance(ci, list) and len(ci) == 2:
+            if opt is None and float(ci[1]) >= target_power:
+                opt = eff
+            if cons is None and float(ci[0]) >= target_power:
+                cons = eff
+    return {
+        "point": point,
+        "mc_optimistic": opt,
+        "mc_conservative": cons,
+        "mc_step_uncertain": opt != cons,
+    }
+
+
+def _relative_median_effect(base: Sequence[float], cand: Sequence[float]) -> float:
+    b_med = percentile(sorted(base), 0.5)
+    c_med = percentile(sorted(cand), 0.5)
+    return (c_med - b_med) / abs(b_med) if b_med > 0.0 else 0.0
 
 
 def _sample_job_median(
@@ -1143,6 +1252,23 @@ def _sample_job_median(
     return 0.5 * (math.exp(shift + u_job + vals[mid - 1]) + math.exp(shift + u_job + vals[mid]))
 
 
+def _pack_mde_uncertainty(
+    curve_json: Sequence[Mapping[str, Any]], target_power: float
+) -> dict[str, JSONValue]:
+    return {
+        "power": _mde_mc_summary(curve_json, target_power, "power", "mc_ci95"),
+        "single_run_decision": _mde_mc_summary(
+            curve_json, target_power, "prob_run_accept", "prob_run_accept_mc_ci95"
+        ),
+        "two_independent_runs_decision": _mde_mc_summary(
+            curve_json,
+            target_power,
+            "prob_two_independent_runs",
+            "prob_two_independent_runs_mc_ci95",
+        ),
+    }
+
+
 def _simulate_independent_power(
     rng: random.Random,
     *,
@@ -1150,16 +1276,16 @@ def _simulate_independent_power(
     sigma_inter_log: float,
     sigma_intra_log: float,
     asymptotic_eff_job_sd_log: float,
-) -> tuple[dict[str, JSONValue], dict[str, JSONValue]]:
+) -> tuple[dict[str, JSONValue], dict[str, JSONValue], dict[str, JSONValue]]:
     indep_curves: dict[str, JSONValue] = {}
     indep_mde_by_j: dict[str, JSONValue] = {}
+    indep_unc_by_j: dict[str, JSONValue] = {}
     use_direct = cfg.independent_method == "direct_median_mc"
     for j_arm in cfg.independent_j_grid:
-        curve: list[tuple[float, float]] = []
-        curve_json: list[JSONValue] = []
+        curve_json: list[dict[str, Any]] = []
         for eff in cfg.effect_grid:
             shift = math.log1p(eff)
-            rejects = 0
+            sig_rej = eff_hits = both_hits = 0
             for _ in range(cfg.trials):
                 if use_direct:
                     b_jobs = [
@@ -1190,36 +1316,135 @@ def _simulate_independent_power(
                         math.exp(shift + rng.gauss(0.0, asymptotic_eff_job_sd_log))
                         for _ in range(j_arm)
                     ]
-                if mann_whitney_u(b_jobs, c_jobs).p_value < cfg.alpha:
+                is_sig = mann_whitney_u(b_jobs, c_jobs).p_value < cfg.alpha
+                meets_eff = abs(_relative_median_effect(b_jobs, c_jobs)) >= cfg.min_effect
+                sig_rej += int(is_sig)
+                eff_hits += int(meets_eff)
+                both_hits += int(is_sig and meets_eff)
+            curve_json.append(_build_power_point(eff, sig_rej, eff_hits, both_hits, cfg.trials))
+        indep_curves[str(j_arm)] = cast("list[JSONValue]", curve_json)
+        unc = _pack_mde_uncertainty(curve_json, cfg.target_power)
+        indep_mde_by_j[str(j_arm)] = cast("Mapping[str, JSONValue]", unc["power"])["point"]
+        indep_unc_by_j[str(j_arm)] = unc
+    return indep_curves, indep_mde_by_j, indep_unc_by_j
+
+
+def _simulate_paired_power(
+    cfg: PowerAnalysisConfig,
+    paired_arm_sigma_log: float,
+) -> tuple[dict[str, JSONValue], dict[str, JSONValue], dict[str, JSONValue], int | None]:
+    rng = random.Random(derive_seed(cfg.seed, "power_paired"))  # noqa: S311 - reproducible
+    paired_curves: dict[str, JSONValue] = {}
+    paired_mde_by_k: dict[str, JSONValue] = {}
+    paired_unc_by_k: dict[str, JSONValue] = {}
+    min_k_for_5pct: int | None = None
+    for k_pairs in cfg.paired_k_grid:
+        curve_json: list[dict[str, Any]] = []
+        for eff in cfg.effect_grid:
+            shift = math.log1p(eff)
+            sig_rej = eff_hits = both_hits = 0
+            for trial in range(cfg.trials):
+                b_vals = [math.exp(rng.gauss(0.0, paired_arm_sigma_log)) for _ in range(k_pairs)]
+                c_vals = [
+                    math.exp(shift + rng.gauss(0.0, paired_arm_sigma_log)) for _ in range(k_pairs)
+                ]
+                res = paired_sign_flip_test(
+                    b_vals,
+                    c_vals,
+                    log_scale=True,
+                    permutations=cfg.sign_flip_permutations,
+                    seed=derive_seed(cfg.seed, "pw_p", k_pairs, f"{eff:.6f}", trial),
+                )
+                med_log = percentile(
+                    sorted(math.log(c / b) for b, c in zip(b_vals, c_vals, strict=True)), 0.5
+                )
+                is_sig = res.p_value < cfg.alpha
+                meets_eff = abs(math.expm1(med_log)) >= cfg.min_effect
+                sig_rej += int(is_sig)
+                eff_hits += int(meets_eff)
+                both_hits += int(is_sig and meets_eff)
+            pt = _build_power_point(eff, sig_rej, eff_hits, both_hits, cfg.trials)
+            curve_json.append(pt)
+            if eff == 0.05 and float(cast("float", pt["power"])) >= cfg.target_power:
+                min_k_for_5pct = k_pairs if min_k_for_5pct is None else min_k_for_5pct
+        paired_curves[str(k_pairs)] = cast("list[JSONValue]", curve_json)
+        unc = _pack_mde_uncertainty(curve_json, cfg.target_power)
+        paired_mde_by_k[str(k_pairs)] = cast("Mapping[str, JSONValue]", unc["power"])["point"]
+        paired_unc_by_k[str(k_pairs)] = unc
+    return paired_curves, paired_mde_by_k, paired_unc_by_k, min_k_for_5pct
+
+
+def _empirical_paired_sensitivity(
+    cfg: PowerAnalysisConfig,
+    paired_log_ratios: Sequence[float] | None,
+) -> dict[str, JSONValue]:
+    if paired_log_ratios is None or len(paired_log_ratios) < 10:
+        return _not_estimable("se requieren >= 10 contrastes pareados para sensibilidad empírica")
+    mean_d = math.fsum(paired_log_ratios) / len(paired_log_ratios)
+    centered = [d - mean_d for d in paired_log_ratios]
+    if all(d == 0.0 for d in centered):
+        return _not_estimable("residuos pareados nulos")
+    rng = random.Random(derive_seed(cfg.seed, "power_empirical_paired"))  # noqa: S311
+    trials = min(cfg.trials, 300)
+    curves: dict[str, JSONValue] = {}
+    for k_pairs in cfg.paired_k_grid:
+        pts: list[JSONValue] = []
+        for eff in (0.0, 0.05, 0.10):
+            shift = math.log1p(eff)
+            rejects = 0
+            for t in range(trials):
+                res_d = [
+                    (-1.0 if rng.getrandbits(1) else 1.0) * centered[rng.randrange(len(centered))]
+                    for _ in range(k_pairs)
+                ]
+                res = paired_sign_flip_test(
+                    [1.0] * k_pairs,
+                    [math.exp(shift + d) for d in res_d],
+                    log_scale=True,
+                    permutations=cfg.sign_flip_permutations,
+                    seed=derive_seed(cfg.seed, "pw_emp", k_pairs, f"{eff:.6f}", t),
+                )
+                if res.p_value < cfg.alpha:
                     rejects += 1
-            pwr = rejects / cfg.trials
-            curve.append((eff, pwr))
-            curve_json.append({"effect": eff, "power": pwr})
-        indep_curves[str(j_arm)] = curve_json
-        indep_mde_by_j[str(j_arm)] = _find_mde(curve, cfg.target_power)
-    return indep_curves, indep_mde_by_j
+            pts.append(
+                {
+                    "effect": eff,
+                    "power": rejects / trials,
+                    "mc_ci95": _mc_ci_list(rejects, trials),
+                }
+            )
+        curves[str(k_pairs)] = pts
+    return {"status": "estimable", "trials": trials, "curves_by_k": curves}
 
 
 def estimate_power_and_mde(
     *,
     sigma_inter_log: float,
     sigma_intra_log: float,
+    sigma_paired_log: float | None = None,
+    paired_log_ratios: Sequence[float] | None = None,
     config: PowerAnalysisConfig | None = None,
 ) -> dict[str, JSONValue]:
     """Curvas de potencia y MDE separando diseño **emparejado** (``K``) e **independiente**
-    (``J``).
-
-    - Emparejado: usa :func:`paired_sign_flip_test` sobre pares con ruido compartido de bloque.
-    - Independiente: usa :func:`mann_whitney_u` sobre **medianas de jobs independientes**
-      simuladas directamente con ``reps_per_job`` repeticiones (``direct_median_mc``) o mediante
-      la aproximación normal asintótica con factor ``π/2`` (``asymptotic_normal_approx``).
+    (``J``), e incluyendo regla compuesta de ``METHODOLOGY.md`` e incertidumbre Monte Carlo.
     """
     cfg = PowerAnalysisConfig() if config is None else config
     if not math.isfinite(sigma_inter_log) or not math.isfinite(sigma_intra_log):
         raise ValueError("las desviaciones estándar deben ser finitas")
     if sigma_inter_log < 0.0 or sigma_intra_log < 0.0:
         raise ValueError("las desviaciones estándar no pueden ser negativas")
-    if sigma_inter_log == 0.0 and sigma_intra_log == 0.0:
+    if sigma_paired_log is not None and (
+        not math.isfinite(sigma_paired_log) or sigma_paired_log < 0.0
+    ):
+        raise ValueError("sigma_paired_log debe ser finito y >= 0")
+
+    paired_source = (
+        "empirical_paired_contrasts"
+        if sigma_paired_log is not None
+        else "fallback_unblocked_sigma_intra_log"
+    )
+    eff_paired_sigma = sigma_intra_log if sigma_paired_log is None else sigma_paired_log
+    if sigma_inter_log == 0.0 and sigma_intra_log == 0.0 and eff_paired_sigma == 0.0:
         return {
             "status": "not_estimable",
             "reason": (
@@ -1228,82 +1453,68 @@ def estimate_power_and_mde(
             ),
             "reps_per_job": cfg.reps_per_job,
             "independent_method": cfg.independent_method,
+            "paired_sigma_source": paired_source,
         }
 
-    rng = random.Random(derive_seed(cfg.seed, "power_mde"))  # noqa: S311 - simulación reproducible
-    paired_curves: dict[str, JSONValue] = {}
-    paired_mde_by_k: dict[str, JSONValue] = {}
-    min_k_for_5pct: int | None = None
-
-    for k_pairs in cfg.paired_k_grid:
-        curve: list[tuple[float, float]] = []
-        curve_json: list[JSONValue] = []
-        for eff in cfg.effect_grid:
-            shift = math.log1p(eff)
-            rejects = 0
-            for trial in range(cfg.trials):
-                b_vals: list[float] = []
-                c_vals: list[float] = []
-                for _ in range(k_pairs):
-                    block = rng.gauss(0.0, sigma_inter_log * 0.25)
-                    b_vals.append(math.exp(block + rng.gauss(0.0, sigma_intra_log)))
-                    c_vals.append(math.exp(block + shift + rng.gauss(0.0, sigma_intra_log)))
-                res = paired_sign_flip_test(
-                    b_vals,
-                    c_vals,
-                    log_scale=True,
-                    permutations=cfg.sign_flip_permutations,
-                    seed=derive_seed(cfg.seed, "pw_p", k_pairs, trial),
-                )
-                if res.p_value < cfg.alpha:
-                    rejects += 1
-            pwr = rejects / cfg.trials
-            curve.append((eff, pwr))
-            curve_json.append({"effect": eff, "power": pwr})
-            if eff == 0.05 and pwr >= cfg.target_power and min_k_for_5pct is None:
-                min_k_for_5pct = k_pairs
-        paired_curves[str(k_pairs)] = curve_json
-        paired_mde_by_k[str(k_pairs)] = _find_mde(curve, cfg.target_power)
-
+    paired_curves, paired_mde_by_k, paired_unc_by_k, min_k_for_5pct = _simulate_paired_power(
+        cfg, eff_paired_sigma
+    )
+    rng = random.Random(derive_seed(cfg.seed, "power_mde"))  # noqa: S311 - reproducible
     asymptotic_eff_job_sd_log = math.sqrt(
         sigma_inter_log**2 + (math.pi / 2.0) * (sigma_intra_log**2) / cfg.reps_per_job
     )
-    indep_curves, indep_mde_by_j = _simulate_independent_power(
+    indep_curves, indep_mde_by_j, indep_unc_by_j = _simulate_independent_power(
         rng,
         cfg=cfg,
         sigma_inter_log=sigma_inter_log,
         sigma_intra_log=sigma_intra_log,
         asymptotic_eff_job_sd_log=asymptotic_eff_job_sd_log,
     )
+    emp_sens = _empirical_paired_sensitivity(cfg, paired_log_ratios)
+
+    assumptions: list[JSONValue] = [
+        "Modelo generador log-normal en ln(wall_s) con repeticiones intra-job independientes.",
+        "La potencia pareada se simula desde sigma_paired_log (sin término de bloque cancelado).",
+        "direct_median_mc simula la mediana muestral de reps_per_job repeticiones por job.",
+        "El factor pi/2 en asymptotic_eff_job_sd_log / asymptotic_normal_approx corresponde a la "
+        "aproximación asintótica de la varianza de la mediana bajo normalidad logarítmica.",
+        "mc_ci95 refleja únicamente incertidumbre Monte Carlo (no la incertidumbre muestral de "
+        "sigma_inter_log, sigma_intra_log ni sigma_paired_log).",
+        "prob_run_accept = P(p < alpha y |efecto_rel| >= min_effect); "
+        "prob_two_independent_runs = prob_run_accept**2 asume corrección funcional satisfecha.",
+    ]
+    if sigma_paired_log is None:
+        assumptions.append(
+            "ADVERTENCIA: sigma_paired_log no proporcionada; fallback a sigma_intra_log del "
+            "ANOVA no bloqueado (puede sobrestimar ruido si hay deriva intra-job)."
+        )
 
     return {
         "status": "estimable",
         "alpha": cfg.alpha,
         "target_power": cfg.target_power,
+        "min_effect": cfg.min_effect,
         "trials": cfg.trials,
+        "sign_flip_permutations": cfg.sign_flip_permutations,
         "reps_per_job": cfg.reps_per_job,
         "reps_unit": "single_arm_repetitions_per_job (R = K pares por brazo; A/A total = 2*K)",
         "independent_method": cfg.independent_method,
         "asymptotic_eff_job_sd_log": asymptotic_eff_job_sd_log,
         "sigma_inter_log": sigma_inter_log,
         "sigma_intra_log": sigma_intra_log,
-        "assumptions": [
-            "Modelo generador log-normal adimensional en ln(wall_s) con repeticiones "
-            "intra-job independientes.",
-            "En el diseño pareado el ruido compartido de bloque se cancela exactamente; "
-            "usar sigma_intra_log del ANOVA puede ser conservador si existe deriva intra-job.",
-            "direct_median_mc simula explícitamente la mediana muestral de reps_per_job "
-            "repeticiones por job independiente.",
-            "El factor π/2 en asymptotic_eff_job_sd_log / asymptotic_normal_approx corresponde "
-            "a la aproximación asintótica de la varianza de la mediana bajo normalidad en escala "
-            "logarítmica e independencia de las repeticiones.",
-        ],
+        "sigma_paired_log": eff_paired_sigma,
+        "paired_sigma_source": paired_source,
+        "assumptions": assumptions,
         "paired_design": {
             "unit": "pair_within_job (K)",
             "test": "paired_sign_flip_test",
+            "sigma_paired_log": eff_paired_sigma,
+            "sigma_source": paired_source,
             "curves_by_k": paired_curves,
             "mde_by_k": paired_mde_by_k,
+            "mde_uncertainty_by_k": paired_unc_by_k,
             "min_k_for_5pct": min_k_for_5pct,
+            "empirical_residual_sensitivity": emp_sens,
         },
         "independent_design": {
             "unit": "independent_job_median (J_per_arm)",
@@ -1312,6 +1523,7 @@ def estimate_power_and_mde(
             "reps_per_job": cfg.reps_per_job,
             "curves_by_j_per_arm": indep_curves,
             "mde_by_j_per_arm": indep_mde_by_j,
+            "mde_uncertainty_by_j_per_arm": indep_unc_by_j,
         },
     }
 
@@ -1947,6 +2159,7 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
     root_seed: int,
     cluster_resamples: int,
     power_trials: int,
+    power_sign_flip_permutations: int,
     run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     if len(groups) < 2:
@@ -1960,12 +2173,19 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
             "inference_reason": reason,
             "variance_log": na,
             "variance_linear": na,
+            "paired_contrast_summary": na,
             "cluster_bootstrap_95": na,
             "aa_calibration": na,
             "power_mde": na,
         }
     vd_log = decompose_variance(groups, scale="log")
     vd_lin = decompose_variance(groups, scale="linear")
+    paired_diffs, paired_summary = _summarize_paired_contrasts(paired_jobs)
+    sigma_paired_val: float | None = (
+        float(cast("float", paired_summary["sigma_paired_log"]))
+        if paired_summary.get("status") == "estimable"
+        else None
+    )
     boot = cluster_bootstrap_variability(
         groups,
         resamples=cluster_resamples,
@@ -1976,10 +2196,12 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
         power: dict[str, JSONValue] = estimate_power_and_mde(
             sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
             sigma_intra_log=math.sqrt(vd_log.sigma_intra_sq),
+            sigma_paired_log=sigma_paired_val,
+            paired_log_ratios=paired_diffs,
             config=PowerAnalysisConfig(
                 seed=derive_seed(root_seed, "power", stratum_key),
                 trials=power_trials,
-                sign_flip_permutations=200,
+                sign_flip_permutations=power_sign_flip_permutations,
                 reps_per_job=reps_per_job,
             ),
         )
@@ -1992,6 +2214,7 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
         "inference_reason": None,
         "variance_log": vd_log.to_dict(),
         "variance_linear": vd_lin.to_dict(),
+        "paired_contrast_summary": paired_summary,
         "cluster_bootstrap_95": boot,
         "aa_calibration": aa_cal,
         "power_mde": power,
@@ -2059,6 +2282,7 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
     root_seed: int,
     cluster_resamples: int,
     power_trials: int,
+    power_sign_flip_permutations: int,
     run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     strata_out: dict[str, JSONValue] = {}
@@ -2082,6 +2306,7 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
             root_seed=root_seed,
             cluster_resamples=cluster_resamples,
             power_trials=power_trials,
+            power_sign_flip_permutations=power_sign_flip_permutations,
             run_power_analysis=run_power_analysis,
         )
         adequacy = _sample_adequacy(
@@ -2125,6 +2350,7 @@ def _top_level_inference(
                 "inference_reason": only["inference_reason"],
                 "variance_log": only["variance_log"],
                 "variance_linear": only["variance_linear"],
+                "paired_contrast_summary": only["paired_contrast_summary"],
                 "cluster_bootstrap_95": only["cluster_bootstrap_95"],
                 "aa_calibration": only["aa_calibration"],
                 "power_mde": only["power_mde"],
@@ -2144,6 +2370,7 @@ def _top_level_inference(
             "inference_reason": reason,
             "variance_log": na,
             "variance_linear": na,
+            "paired_contrast_summary": na,
             "cluster_bootstrap_95": na,
             "aa_calibration": na,
             "power_mde": na,
@@ -2210,6 +2437,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
     root_seed: int,
     cluster_resamples: int,
     power_trials: int,
+    power_sign_flip_permutations: int,
     run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     groups: list[list[float]] = []
@@ -2298,6 +2526,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         root_seed=root_seed,
         cluster_resamples=cluster_resamples,
         power_trials=power_trials,
+        power_sign_flip_permutations=power_sign_flip_permutations,
         run_power_analysis=run_power_analysis,
     )
     scope, hetero_warning, top_inf = _top_level_inference(strata_out)
@@ -2490,7 +2719,8 @@ def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y pr
     *,
     root_seed: int = 170001,
     cluster_resamples: int = DEFAULT_CLUSTER_RESAMPLES,
-    power_trials: int = 200,
+    power_trials: int = 500,
+    power_sign_flip_permutations: int = 500,
     run_power_analysis: bool = True,
     expected_jobs: int | None = None,
     expected_job_indices: Sequence[int] | None = None,
@@ -2534,6 +2764,7 @@ def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y pr
             root_seed=root_seed,
             cluster_resamples=cluster_resamples,
             power_trials=power_trials,
+            power_sign_flip_permutations=power_sign_flip_permutations,
             run_power_analysis=run_power_analysis,
         )
         workloads_out[name] = wb

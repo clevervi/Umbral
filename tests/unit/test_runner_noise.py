@@ -1620,3 +1620,101 @@ def test_c1_cli_partial_report_and_workflow_completeness_gate(tmp_path: Path) ->
     assert "--expected-run-id" in wf_text
     assert "--allow-partial-report" in wf_text
     assert "Verificar completitud de la campaña R07" in wf_text
+
+
+def test_c2_paired_power_uses_empirical_contrast_dispersion_under_drift() -> None:
+    rng = _rng(601)
+    # Deriva común por bloques ~0.20 en escala log y ruido residual independiente ~0.01.
+    raw = _gen_hierarchical(
+        rng,
+        12,
+        20,
+        sigma_inter_log=0.05,
+        sigma_intra_log=0.01,
+        block_drift_log=0.20,
+    )
+    jobs = [_make_campaign_job(i, raw[i]) for i in range(12)]
+    out = analyze_noise_campaign(
+        jobs,
+        root_seed=601,
+        cluster_resamples=30,
+        power_trials=120,
+        power_sign_flip_permutations=150,
+        run_power_analysis=True,
+    )
+    cpu: Any = out["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    s_intra = math.sqrt(cpu["variance_log"]["sigma_intra_sq"])
+    pcs = cpu["paired_contrast_summary"]
+    s_paired = pcs["sigma_paired_log"]
+    assert s_intra > 0.14
+    assert 0.006 <= s_paired <= 0.018
+    assert s_paired < s_intra * 0.2
+
+    pm = cpu["power_mde"]
+    assert pm["paired_sigma_source"] == "empirical_paired_contrasts"
+    assert pm["sign_flip_permutations"] == 150
+    assert pm["sigma_paired_log"] == pytest.approx(s_paired, rel=1e-12)
+    p20_5 = next(pt for pt in pm["paired_design"]["curves_by_k"]["20"] if pt["effect"] == 0.05)
+    assert p20_5["power"] >= 0.90
+    assert pm["paired_design"]["min_k_for_5pct"] is not None
+    assert pm["paired_design"]["min_k_for_5pct"] <= 10
+    assert pm["paired_design"]["empirical_residual_sensitivity"]["status"] == "estimable"
+
+
+def test_i2_and_methodology_composite_decision_rule_and_mc_ci() -> None:
+    assert PowerAnalysisConfig().trials == 500
+    assert PowerAnalysisConfig().sign_flip_permutations == 500
+    assert 5 not in PowerAnalysisConfig().paired_k_grid
+
+    cfg = PowerAnalysisConfig(
+        effect_grid=(0.0, 0.05, 0.10),
+        paired_k_grid=(8, 12),
+        independent_j_grid=(8,),
+        trials=120,
+        sign_flip_permutations=200,
+        min_effect=0.05,
+        seed=602,
+    )
+    # Fallback explícito cuando sigma_paired_log no se proporciona.
+    out_fb: Any = estimate_power_and_mde(sigma_inter_log=0.04, sigma_intra_log=0.03, config=cfg)
+    assert out_fb["paired_sigma_source"] == "fallback_unblocked_sigma_intra_log"
+    assert any("ADVERTENCIA" in a for a in out_fb["assumptions"])
+    pt = out_fb["paired_design"]["curves_by_k"]["12"][1]
+    assert pt["mc_ci95"][0] <= pt["power"] <= pt["mc_ci95"][1]
+    assert pt["prob_run_accept"] <= pt["power"]
+    assert pt["prob_run_accept"] <= pt["prob_min_effect"]
+    assert pt["prob_two_independent_runs"] == pytest.approx(pt["prob_run_accept"] ** 2, rel=1e-12)
+    unc = out_fb["paired_design"]["mde_uncertainty_by_k"]["12"]["power"]
+    assert isinstance(unc["mc_step_uncertain"], bool)
+
+    # Estabilidad entre dos semillas distintas (las proporciones difieren <= margen MC).
+    cfg2 = PowerAnalysisConfig(
+        effect_grid=(0.0, 0.05, 0.10),
+        paired_k_grid=(8, 12),
+        independent_j_grid=(8,),
+        trials=120,
+        sign_flip_permutations=200,
+        min_effect=0.05,
+        seed=603,
+    )
+    out2: Any = estimate_power_and_mde(
+        sigma_inter_log=0.04, sigma_intra_log=0.03, sigma_paired_log=0.03, config=cfg2
+    )
+    out1: Any = estimate_power_and_mde(
+        sigma_inter_log=0.04, sigma_intra_log=0.03, sigma_paired_log=0.03, config=cfg
+    )
+    p1 = out1["paired_design"]["curves_by_k"]["12"][1]["power"]
+    p2 = out2["paired_design"]["curves_by_k"]["12"][1]["power"]
+    assert abs(p1 - p2) <= 0.20
+
+    # Sensibilidad frente a colas pesadas con residuos empíricos.
+    heavy = [0.005 if i % 10 != 0 else 0.12 for i in range(40)]
+    heavy = [d if i % 2 == 0 else -d for i, d in enumerate(heavy)]
+    out_h: Any = estimate_power_and_mde(
+        sigma_inter_log=0.02,
+        sigma_intra_log=0.02,
+        sigma_paired_log=0.02,
+        paired_log_ratios=heavy,
+        config=cfg,
+    )
+    assert out_h["paired_design"]["empirical_residual_sensitivity"]["status"] == "estimable"

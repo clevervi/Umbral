@@ -52,6 +52,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ana.add_argument("--out-dir", type=Path, required=True)
     p_ana.add_argument("--root-seed", type=int, default=170001)
     p_ana.add_argument("--cluster-resamples", type=int, default=2_000)
+    p_ana.add_argument("--power-trials", type=int, default=500)
+    p_ana.add_argument("--power-sign-flip-permutations", type=int, default=500)
     p_ana.add_argument("--expected-jobs", type=int, default=None)
     p_ana.add_argument("--expected-run-id", default=None)
     p_ana.add_argument("--expected-run-attempt", default=None)
@@ -105,6 +107,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             jobs,
             root_seed=args.root_seed,
             cluster_resamples=args.cluster_resamples,
+            power_trials=args.power_trials,
+            power_sign_flip_permutations=args.power_sign_flip_permutations,
             expected_jobs=args.expected_jobs,
             expected_run_id=args.expected_run_id,
             expected_run_attempt=args.expected_run_attempt,
