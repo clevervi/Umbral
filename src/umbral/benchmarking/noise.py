@@ -251,9 +251,13 @@ def classify_memory_workload(
 ) -> str:
     """Clasifica honestamente el workload de memoria frente a la LLC verificada."""
     llc = cache_info.get("llc_bytes")
-    if isinstance(llc, int) and not isinstance(llc, bool) and llc > 0:
-        if working_set_bytes > llc:
-            return "main-memory-exceeding-llc"
+    if (
+        isinstance(llc, int)
+        and not isinstance(llc, bool)
+        and llc > 0
+        and working_set_bytes > llc
+    ):
+        return "main-memory-exceeding-llc"
     return "streaming-memory workload"
 
 
@@ -721,7 +725,7 @@ def _extract_pairs(
         if not math.isfinite(float(wb)) or float(wb) <= 0.0:
             raise ValueError(f"{job_id}/{workload_name}: wall_s no válido en arm_b par {p_idx}")
         indices.append(p_idx)
-        orders.append(cast("PairOrderLabel", order))
+        orders.append(order)
         arm_a_vals.append(float(wa))
         arm_b_vals.append(float(wb))
 
@@ -929,6 +933,60 @@ def _cpu_model_of(job: Mapping[str, JSONValue]) -> str:
     return "unknown"
 
 
+def _stratify_by_cpu_model(by_cpu: Mapping[str, Sequence[Sequence[float]]]) -> dict[str, JSONValue]:
+    stratified: dict[str, JSONValue] = {}
+    for model, model_groups in sorted(by_cpu.items()):
+        model_meds = [percentile(sorted(g), 0.5) for g in model_groups]
+        stratified[model] = {
+            "n_jobs": len(model_groups),
+            "median_of_medians_s": percentile(sorted(model_meds), 0.5),
+            "inter_job_cv": _cv_stats(model_meds)["cv"] if len(model_meds) >= 2 else None,
+        }
+    return stratified
+
+
+def _build_group_inference(
+    groups: Sequence[Sequence[float]],
+    paired_jobs: Sequence[tuple[list[float], list[float]]],
+    workload_name: str,
+    *,
+    root_seed: int,
+    cluster_resamples: int,
+) -> dict[str, JSONValue]:
+    if len(groups) < 2:
+        return {
+            "variance_log": None,
+            "variance_linear": None,
+            "cluster_bootstrap_95": None,
+            "aa_calibration": None,
+            "power_mde": None,
+        }
+    vd_log = decompose_variance(groups, scale="log")
+    vd_lin = decompose_variance(groups, scale="linear")
+    boot = cluster_bootstrap_variability(
+        groups,
+        resamples=cluster_resamples,
+        seed=derive_seed(root_seed, "boot", workload_name),
+    )
+    aa_cal = analyze_aa_calibration(paired_jobs, seed=derive_seed(root_seed, "aa", workload_name))
+    power = estimate_power_and_mde(
+        sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
+        sigma_intra_log=math.sqrt(vd_log.sigma_intra_sq),
+        config=PowerAnalysisConfig(
+            seed=derive_seed(root_seed, "power", workload_name),
+            trials=200,
+            sign_flip_permutations=200,
+        ),
+    )
+    return {
+        "variance_log": vd_log.to_dict(),
+        "variance_linear": vd_lin.to_dict(),
+        "cluster_bootstrap_95": boot,
+        "aa_calibration": aa_cal,
+        "power_mde": power,
+    }
+
+
 def _analyze_workload_across_jobs(
     jobs: Sequence[Mapping[str, JSONValue]],
     workload_name: str,
@@ -960,41 +1018,27 @@ def _analyze_workload_across_jobs(
             intra_cvs.append(st["cv"])
         if st["cv_robust"] is not None:
             intra_rob_cvs.append(st["cv_robust"])
-        med = float(cast("float", st["median"]))
-        job_medians.append(med)
+        job_medians.append(float(cast("float", st["median"])))
         groups.append(combined)
         paired_jobs.append((arm_a, arm_b))
-
-        cpu_model = _cpu_model_of(job)
-        by_cpu.setdefault(cpu_model, []).append(combined)
+        by_cpu.setdefault(_cpu_model_of(job), []).append(combined)
 
         pair_rep = compare_paired_samples(
-            arm_a,
-            arm_b,
-            pair_indices=p_idx,
-            pair_orders=p_ord,
-            metric="wall_s",
-            log_scale=True,
+            arm_a, arm_b, pair_indices=p_idx, pair_orders=p_ord, metric="wall_s", log_scale=True
         )
         paired_reports.append(
-            {
-                "job_id": job_id,
-                "verdict": pair_rep.verdict,
-                "p": pair_rep.sign_flip.p_value,
-            }
+            {"job_id": job_id, "verdict": pair_rep.verdict, "p": pair_rep.sign_flip.p_value}
         )
 
     inter_stats = _cv_stats(job_medians) if len(job_medians) >= 2 else None
-    stratified: dict[str, JSONValue] = {}
-    for model, model_groups in sorted(by_cpu.items()):
-        model_meds = [percentile(sorted(g), 0.5) for g in model_groups]
-        stratified[model] = {
-            "n_jobs": len(model_groups),
-            "median_of_medians_s": percentile(sorted(model_meds), 0.5),
-            "inter_job_cv": _cv_stats(model_meds)["cv"] if len(model_meds) >= 2 else None,
-        }
-
-    base_out: dict[str, JSONValue] = {
+    inference = _build_group_inference(
+        groups,
+        paired_jobs,
+        workload_name,
+        root_seed=root_seed,
+        cluster_resamples=cluster_resamples,
+    )
+    return {
         "n_jobs": len(groups),
         "intra_job_cv_median": percentile(sorted(intra_cvs), 0.5) if intra_cvs else None,
         "intra_job_cv_iqr": (
@@ -1009,43 +1053,10 @@ def _analyze_workload_across_jobs(
         "inter_job_iqr_s": inter_stats["iqr"] if inter_stats is not None else None,
         "inter_job_cv": inter_stats["cv"] if inter_stats is not None else None,
         "inter_job_cv_robust": inter_stats["cv_robust"] if inter_stats is not None else None,
-        "stratified_by_cpu_model": stratified,
+        "stratified_by_cpu_model": _stratify_by_cpu_model(by_cpu),
         "in_job_paired_aa": paired_reports,
+        **inference,
     }
-
-    if len(groups) >= 2:
-        vd_log = decompose_variance(groups, scale="log")
-        vd_lin = decompose_variance(groups, scale="linear")
-        boot = cluster_bootstrap_variability(
-            groups,
-            resamples=cluster_resamples,
-            seed=derive_seed(root_seed, "boot", workload_name),
-        )
-        aa_cal = analyze_aa_calibration(
-            paired_jobs, seed=derive_seed(root_seed, "aa", workload_name)
-        )
-        power = estimate_power_and_mde(
-            sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
-            sigma_intra_log=math.sqrt(vd_log.sigma_intra_sq),
-            config=PowerAnalysisConfig(
-                seed=derive_seed(root_seed, "power", workload_name),
-                trials=200,
-                sign_flip_permutations=200,
-            ),
-        )
-        base_out["variance_log"] = vd_log.to_dict()
-        base_out["variance_linear"] = vd_lin.to_dict()
-        base_out["cluster_bootstrap_95"] = boot
-        base_out["aa_calibration"] = aa_cal
-        base_out["power_mde"] = power
-    else:
-        base_out["variance_log"] = None
-        base_out["variance_linear"] = None
-        base_out["cluster_bootstrap_95"] = None
-        base_out["aa_calibration"] = None
-        base_out["power_mde"] = None
-
-    return base_out
 
 
 def analyze_noise_campaign(
@@ -1111,7 +1122,9 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
         med_s = wb.get("inter_job_median_s")
         inter = wb.get("inter_job_cv")
         vd = wb.get("variance_log")
-        icc = vd.get("icc_1_1") if isinstance(vd, Mapping) else None
+        icc: object = (
+            cast("Mapping[str, Any]", vd).get("icc_1_1") if isinstance(vd, Mapping) else None
+        )
 
         def _pct(val: object) -> str:
             return "-" if not isinstance(val, int | float) else f"{val:.2%}"

@@ -13,6 +13,7 @@ import pytest
 from umbral.benchmarking import (
     BenchmarkRequest,
     CompareConfig,
+    PairOrderLabel,
     compare_callables,
     compare_experiments,
     compare_paired_samples,
@@ -386,9 +387,9 @@ def test_compare_paired_samples_and_randomized_balanced_order() -> None:
 
     # Fuerte deriva de bloque compartida: emparejado detecta mejora exacta de -12 %.
     drift = [1.0 + 0.5 * math.sin(i) for i in range(12)]
-    base = [d for d in drift]
+    base = list(drift)
     cand = [d * 0.88 for d in drift]
-    labels = [
+    labels: list[PairOrderLabel] = [
         "AB" if p == ("baseline", "candidate") else "BA"
         for p in pair_orders(12, "randomized_balanced", 7)
     ]
@@ -404,7 +405,8 @@ def test_compare_paired_samples_and_randomized_balanced_order() -> None:
     )
     assert rep.verdict == "improved"
     assert rep.hl_relative_change == pytest.approx(-0.12, abs=1e-9)
-    assert rep.relative_ci_high is not None and rep.relative_ci_high < -0.05
+    assert rep.relative_ci_high is not None
+    assert rep.relative_ci_high < -0.05
     decoded = json.loads(json.dumps(rep.to_dict(), allow_nan=False))
     assert decoded["interleaved"] is True
     assert decoded["sign_flip"]["method"] == "paired_sign_flip_exact"

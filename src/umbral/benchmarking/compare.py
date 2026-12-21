@@ -893,13 +893,15 @@ def _canonicalize_pairs(
             raise ValueError("pair_orders solo admite 'AB' o 'BA'")
 
     if pair_indices is None:
-        orders_out = None if pair_orders_in is None else tuple(pair_orders_in)
+        orders_out: tuple[PairOrderLabel, ...] | None = (
+            None if pair_orders_in is None else tuple(pair_orders_in)
+        )
         return b_vals, c_vals, tuple(range(n)), orders_out
 
     if len(pair_indices) != n:
         raise ValueError(f"pair_indices tiene longitud {len(pair_indices)}, esperada {n}")
     for idx in pair_indices:
-        if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
+        if isinstance(idx, bool) or idx < 0:
             raise ValueError(f"pair_index inválido: {idx!r}")
     if len(set(pair_indices)) != n:
         raise ValueError("pair_indices contiene índices duplicados")
@@ -911,8 +913,10 @@ def _canonicalize_pairs(
     b_sorted = [b_vals[pos] for pos in order_map]
     c_sorted = [c_vals[pos] for pos in order_map]
     idx_sorted = tuple(pair_indices[pos] for pos in order_map)
-    orders_sorted = (
-        None if pair_orders_in is None else tuple(pair_orders_in[pos] for pos in order_map)
+    orders_sorted: tuple[PairOrderLabel, ...] | None = (
+        None
+        if pair_orders_in is None
+        else tuple(cast("PairOrderLabel", pair_orders_in[pos]) for pos in order_map)
     )
     return b_sorted, c_sorted, idx_sorted, orders_sorted
 
@@ -1057,34 +1061,22 @@ def pair_orders(
     """
     if isinstance(count, bool) or count < 0:
         raise ValueError(f"count debe ser entero >= 0; recibido {count!r}")
+    pair_ab: tuple[Arm, Arm] = ("baseline", "candidate")
+    pair_ba: tuple[Arm, Arm] = ("candidate", "baseline")
     if order == "alternating":
-        return (("baseline", "candidate"),) * count
+        return (pair_ab,) * count
     if order == "paired_balanced":
-        return tuple(
-            ("baseline", "candidate") if i % 2 == 0 else ("candidate", "baseline")
-            for i in range(count)
-        )
+        return tuple(pair_ab if i % 2 == 0 else pair_ba for i in range(count))
     if order == "randomized_balanced":
         order_seed = derive_seed(seed, "ab_order")
         rng = random.Random(order_seed)  # noqa: S311 - aleatorización reproducible
         half = count // 2
-        items: list[tuple[Arm, Arm]] = [
-            ("baseline", "candidate"),
-        ] * half + [("candidate", "baseline")] * half
+        items: list[tuple[Arm, Arm]] = [pair_ab] * half + [pair_ba] * half
         if count % 2 == 1:
-            extra: tuple[Arm, Arm] = (
-                ("baseline", "candidate") if rng.getrandbits(1) else ("candidate", "baseline")
-            )
-            items.append(extra)
+            items.append(pair_ab if rng.getrandbits(1) else pair_ba)
         rng.shuffle(items)
         return tuple(items)
     raise ValueError(f"order no soportado: {order!r}")
-
-
-def _pair_order(pair_index: int, order: InterleaveOrder) -> tuple[Arm, Arm]:
-    if order == "paired_balanced" and pair_index % 2 == 1:
-        return ("candidate", "baseline")
-    return ("baseline", "candidate")
 
 
 def compare_callables(
