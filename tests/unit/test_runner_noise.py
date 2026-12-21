@@ -64,7 +64,7 @@ def _default_workload_metadata(name: str, workload_class: str | None) -> dict[st
     }
 
 
-def _make_synthetic_job(  # noqa: PLR0913 - fixture parametrizada de tests R07
+def _make_synthetic_job(
     job_id: str,
     arm_pairs: dict[str, list[tuple[float, float]]],
     *,

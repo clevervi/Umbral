@@ -21,6 +21,7 @@ import os
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final, Literal, cast
 
@@ -79,7 +80,7 @@ WORKLOAD_NAMES: Final[tuple[str, ...]] = (
 )
 
 # Opción B (dirección operativa provisional): constantes fijas por campaña.
-# Intervalo observado en Smoke #1/#2: ~15–75 ms (objetivo operativo, no requisito de R07).
+# Intervalo observado en Smoke #1/#2: ~15-75 ms (objetivo operativo, no requisito de R07).
 DEFAULT_CPU_ITERATIONS: Final = 160_000
 DEFAULT_MEM_WORKING_SET_BYTES: Final = 128 * 1024 * 1024
 DEFAULT_MEM_PASSES: Final = 8
@@ -725,30 +726,27 @@ def _not_estimable(reason: str) -> dict[str, JSONValue]:
 
 def _validate_arm_sample(
     arm: object,
-    arm_name: str,
-    workload_name: str,
-    job_id: str,
-    p_idx: int,
+    ctx: str,
     *,
     require_timing: bool = True,
 ) -> tuple[float, float]:
-    ctx = f"{job_id}/{workload_name}/par {p_idx}/{arm_name}"
     if not isinstance(arm, Mapping):
         raise ValueError(f"{ctx}: brazo ausente o inválido")
-    if arm.get("check_ok") is not True:
-        raise ValueError(f"{ctx}: check_ok debe ser True; recibido {arm.get('check_ok')!r}")
-    checksum = arm.get("checksum")
+    arm_map = cast("Mapping[str, Any]", arm)
+    if arm_map.get("check_ok") is not True:
+        raise ValueError(f"{ctx}: check_ok debe ser True; recibido {arm_map.get('check_ok')!r}")
+    checksum = arm_map.get("checksum")
     if not isinstance(checksum, str) or not checksum.strip() or checksum in _INVALID_CHECKSUMS:
         raise ValueError(f"{ctx}: checksum ausente o inválido ({checksum!r})")
     if not require_timing:
         return 0.0, 0.0
-    wall = arm.get("wall_s")
+    wall = arm_map.get("wall_s")
     if not isinstance(wall, int | float) or isinstance(wall, bool):
         raise ValueError(f"{ctx}: wall_s inválido {wall!r}")
     wall_f = float(wall)
     if not math.isfinite(wall_f) or wall_f <= 0.0:
         raise ValueError(f"{ctx}: wall_s debe ser finito y > 0; recibido {wall!r}")
-    cpu = arm.get("cpu_s")
+    cpu = arm_map.get("cpu_s")
     if not isinstance(cpu, int | float) or isinstance(cpu, bool):
         raise ValueError(f"{ctx}: cpu_s ausente o inválido {cpu!r}")
     cpu_f = float(cpu)
@@ -771,10 +769,14 @@ def _validate_warmup_samples(
         if not isinstance(item, Mapping):
             raise ValueError(f"{job_id}/{workload_name}: warmup_samples[{idx}] mal formado")
         _validate_arm_sample(
-            item.get("arm_a"), "arm_a", workload_name, job_id, idx, require_timing=False
+            item.get("arm_a"),
+            f"{job_id}/{workload_name}/warmup {idx}/arm_a",
+            require_timing=False,
         )
         _validate_arm_sample(
-            item.get("arm_b"), "arm_b", workload_name, job_id, idx, require_timing=False
+            item.get("arm_b"),
+            f"{job_id}/{workload_name}/warmup {idx}/arm_b",
+            require_timing=False,
         )
 
 
@@ -803,8 +805,12 @@ def _extract_pairs(
             raise ValueError(f"{job_id}/{workload_name}: pair_index inválido {p_idx!r}")
         if order not in ("AB", "BA"):
             raise ValueError(f"{job_id}/{workload_name}: order_in_pair inválido {order!r}")
-        wa, ca = _validate_arm_sample(item.get("arm_a"), "arm_a", workload_name, job_id, p_idx)
-        wb, cb = _validate_arm_sample(item.get("arm_b"), "arm_b", workload_name, job_id, p_idx)
+        wa, ca = _validate_arm_sample(
+            item.get("arm_a"), f"{job_id}/{workload_name}/par {p_idx}/arm_a"
+        )
+        wb, cb = _validate_arm_sample(
+            item.get("arm_b"), f"{job_id}/{workload_name}/par {p_idx}/arm_b"
+        )
         indices.append(p_idx)
         orders.append(order)
         arm_a_wall.append(wa)
@@ -1242,7 +1248,7 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
     iqr = percentile(ordered, 0.75) - percentile(ordered, 0.25)
     zero_count = sum(1 for v in ordered if v == 0.0)
     unique_vals = sorted({round(v, 9) for v in ordered})
-    steps = [b - a for a, b in zip(unique_vals, unique_vals[1:], strict=False) if b - a > 1e-9]
+    steps = [b - a for a, b in pairwise(unique_vals) if b - a > 1e-9]
     min_step = min(steps) if steps else None
 
     quant_s: float | None = None
@@ -1253,7 +1259,7 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
     ):
         quant_s = min_step
 
-    warnings: list[str] = [
+    warnings: list[JSONValue] = [
         "wall_s (time.perf_counter_ns()) es la métrica principal; cpu_s es auxiliar descriptiva."
     ]
     if zero_count > 0:
@@ -1308,7 +1314,7 @@ def _stratify_by_cpu_model(
     stratified: dict[str, JSONValue] = {}
     for model, model_groups in sorted(by_cpu.items()):
         model_meds = [percentile(sorted(g), 0.5) for g in model_groups]
-        wl_classes = sorted(classes_by_cpu[model])
+        wl_classes: list[JSONValue] = [*sorted(classes_by_cpu[model])]
         is_homo = len(wl_classes) == 1
         entry: dict[str, JSONValue] = {
             "n_jobs": len(model_groups),
@@ -1333,7 +1339,7 @@ def _stratify_by_workload_class(
     stratified: dict[str, JSONValue] = {}
     for wl_class, class_groups in sorted(by_class.items()):
         class_meds = [percentile(sorted(g), 0.5) for g in class_groups]
-        cpu_models = sorted(cpus_by_class[wl_class])
+        cpu_models: list[JSONValue] = [*sorted(cpus_by_class[wl_class])]
         is_homo = len(cpu_models) == 1
         entry: dict[str, JSONValue] = {
             "n_jobs": len(class_groups),
@@ -1734,9 +1740,10 @@ def _fmt_ms(val: object) -> str:
 def _fmt_icc(vd: object) -> str:
     if not isinstance(vd, Mapping):
         return "-"
-    if vd.get("status") == "not_estimable":
+    vd_map = cast("Mapping[str, Any]", vd)
+    if vd_map.get("status") == "not_estimable":
         return "not_estimable"
-    icc = vd.get("icc_1_1")
+    icc = vd_map.get("icc_1_1")
     return "-" if not isinstance(icc, int | float) or isinstance(icc, bool) else f"{icc:.3f}"
 
 
@@ -1779,7 +1786,7 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
         strata = wb.get("strata", {})
         if not isinstance(strata, Mapping):
             continue
-        for s_data in strata.values():
+        for s_data in cast("Mapping[str, Any]", strata).values():
             sd = cast("Mapping[str, Any]", s_data)
             lines.append(
                 f"| `{name}` | `{sd.get('cpu_model')}` | `{sd.get('workload_class')}` | "
@@ -1802,11 +1809,12 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
         ct = wb.get("cpu_time", {})
         if not isinstance(ct, Mapping):
             continue
-        zeros = f"{ct.get('zero_count', 0)}/{ct.get('n_samples', 0)}"
-        quant = _fmt_ms(ct.get("detected_quantization_s"))
-        warns = "; ".join(cast("Sequence[str]", ct.get("warnings", ())))
+        ct_map = cast("Mapping[str, Any]", ct)
+        zeros = f"{ct_map.get('zero_count', 0)}/{ct_map.get('n_samples', 0)}"
+        quant = _fmt_ms(ct_map.get("detected_quantization_s"))
+        warns = "; ".join(cast("Sequence[str]", ct_map.get("warnings", ())))
         lines.append(
-            f"| `{name}` | {_fmt_ms(ct.get('median_s'))} | {zeros} | {quant} | {warns} |"
+            f"| `{name}` | {_fmt_ms(ct_map.get('median_s'))} | {zeros} | {quant} | {warns} |"
         )
 
     lines.extend(["", "## 4. Limitaciones"])
