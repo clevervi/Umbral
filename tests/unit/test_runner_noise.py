@@ -1126,7 +1126,7 @@ def test_wall_clock_info_capture_and_backwards_compatibility() -> None:
     assert out_wc["wall_clock_info"]["status"] == "recorded"  # type: ignore[index]
 
 
-def test_llc_provenance_and_incomplete_sysfs(tmp_path: Path) -> None:
+def test_llc_provenance_requires_sysfs_and_clean_reason() -> None:
     ws = 128 * 1024 * 1024
     llc_32m = 32 * 1024 * 1024
 
@@ -1168,6 +1168,10 @@ def test_llc_provenance_and_incomplete_sysfs(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match=r"no-src-llc.*llc-unverified"):
         analyze_noise_campaign([bad_no_src], run_power_analysis=False)
+
+
+def test_capture_cpu_cache_rejects_incomplete_and_instruction_only(tmp_path: Path) -> None:
+    ws = 128 * 1024 * 1024
 
     # Auditoría capture_cpu_cache: index3 incompleto no debe promover L2 como LLC verificada.
     partial = tmp_path / "partial_sysfs"
