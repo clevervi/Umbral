@@ -41,6 +41,7 @@ from umbral.benchmarking.noise import (
     render_noise_markdown,
 )
 from umbral.core.contracts import JSONValue
+from umbral.core.seeding import derive_seed
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "runner-noise.yml"
@@ -139,6 +140,13 @@ def _make_synthetic_job(
     cpu_cache_override: dict[str, JSONValue] | None = None,
     wall_clock: dict[str, JSONValue] | None = None,
     run_id: str | None = None,
+    run_attempt: str | None = None,
+    git_sha: str | None = None,
+    image_os: str = "ubuntu26",
+    image_version: str | None = None,
+    captured_at: str | None = None,
+    root_seed: int = 170001,
+    job_seed_override: int | None = None,
     job_index: int = 0,
     warmup: int = 0,
     repetitions_override: int | None = None,
@@ -201,11 +209,17 @@ def _make_synthetic_job(
             "warmup_samples": warm_samples,
             "paired_samples": paired_samples,
         }
-    ci_blk: dict[str, JSONValue] = {"ImageOS": "ubuntu26"}
+    ci_blk: dict[str, JSONValue] = {"ImageOS": image_os}
+    if image_version is not None:
+        ci_blk["ImageVersion"] = image_version
     if ci_runner_arch is not None:
         ci_blk["RUNNER_ARCH"] = ci_runner_arch
     if run_id is not None:
         ci_blk["GITHUB_RUN_ID"] = run_id
+    if run_attempt is not None:
+        ci_blk["GITHUB_RUN_ATTEMPT"] = run_attempt
+    if git_sha is not None:
+        ci_blk["GITHUB_SHA"] = git_sha
     reps_val = (
         repetitions_override
         if repetitions_override is not None
@@ -221,19 +235,29 @@ def _make_synthetic_job(
         if cpu_model_override == "DEFAULT"
         else ({} if cpu_model_override == "MISSING" else {"model": cpu_model_override})
     )
+    env_blk: dict[str, JSONValue] = {
+        "cpu": cpu_blk,
+        "os": {"machine": architecture},
+        "ci": ci_blk,
+    }
+    if git_sha is not None:
+        env_blk["git"] = {"sha": git_sha}
+    if captured_at is not None:
+        env_blk["captured_at"] = captured_at
+    eff_job_seed = (
+        derive_seed(root_seed, "r07", "job", job_index)
+        if job_seed_override is None
+        else job_seed_override
+    )
     job_out: dict[str, JSONValue] = {
         "schema": NOISE_JOB_SCHEMA,
         "job_id": job_id,
         "job_index": job_index,
-        "root_seed": 170001,
-        "job_seed": 1,
+        "root_seed": root_seed,
+        "job_seed": eff_job_seed,
         "warmup": warmup,
         "repetitions": reps_val,
-        "environment": {
-            "cpu": cpu_blk,
-            "os": {"machine": architecture},
-            "ci": ci_blk,
-        },
+        "environment": env_blk,
         "cpu_cache": (
             cpu_cache_override
             if cpu_cache_override is not None
@@ -1437,3 +1461,162 @@ def test_llc_entries_valid_multilevel_smoke_compatible_and_campaign_rejection() 
     )
     with pytest.raises(ValueError, match=r"mismatch-llc-fake.*llc-unverified"):
         analyze_noise_campaign([fake_mismatch], run_power_analysis=False)
+
+
+def _make_campaign_job(
+    idx: int,
+    pairs: list[tuple[float, float]],
+    *,
+    run_id: str = "500001",
+    run_attempt: str = "1",
+    git_sha: str = "a" * 40,
+    image_version: str = "20261214.36.1",
+    root_seed: int = 170001,
+    job_seed_override: int | None = None,
+) -> dict[str, JSONValue]:
+    return _make_synthetic_job(
+        f"job-{idx:02d}",
+        dict.fromkeys(WORKLOAD_NAMES, pairs),
+        job_index=idx,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        git_sha=git_sha,
+        image_version=image_version,
+        captured_at=f"2026-12-21T12:{idx:02d}:00.000000Z",
+        root_seed=root_seed,
+        job_seed_override=job_seed_override,
+    )
+
+
+def test_c1_campaign_completeness_20_of_20_and_18_of_20_diagnostic() -> None:
+    rng = _rng(501)
+    raw = _gen_hierarchical(rng, 21, 6, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    jobs_20 = [_make_campaign_job(i, raw[i]) for i in range(20)]
+
+    out_ok = analyze_noise_campaign(
+        jobs_20,
+        expected_jobs=20,
+        expected_run_id="500001",
+        expected_run_attempt="1",
+        expected_git_sha="a" * 40,
+        expected_root_seed=170001,
+        measure_result="success",
+        cluster_resamples=20,
+        run_power_analysis=False,
+    )
+    prov_ok: Any = out_ok["campaign_provenance"]
+    assert prov_ok["expected_jobs"] == 20
+    assert prov_ok["received_jobs"] == 20
+    assert prov_ok["missing_job_indices"] == []
+    assert prov_ok["extra_job_indices"] == []
+    assert prov_ok["completeness_status"] == "complete"
+    assert prov_ok["scientific_campaign_valid"] is True
+    assert prov_ok["capture_window_utc"]["start"] == "2026-12-21T12:00:00.000000Z"
+    assert prov_ok["capture_window_utc"]["end"] == "2026-12-21T12:19:00.000000Z"
+    adq_ok: Any = out_ok["r07_sample_adequacy"]
+    assert adq_ok["global_evidence_level"] == "meets_min_10_jobs"
+    assert adq_ok["campaign_complete"] is True
+
+    # Campaña 18/20: rechaza por defecto y en modo diagnóstico nunca marca meets_min_10_jobs.
+    jobs_18 = [_make_campaign_job(i, raw[i]) for i in range(20) if i not in (3, 17)]
+    with pytest.raises(ValueError, match=r"missing=\[3, 17\]"):
+        analyze_noise_campaign(jobs_18, expected_jobs=20, run_power_analysis=False)
+
+    diag = analyze_noise_campaign(
+        jobs_18,
+        expected_jobs=20,
+        measure_result="failure",
+        allow_incomplete=True,
+        cluster_resamples=20,
+        run_power_analysis=False,
+    )
+    prov_d: Any = diag["campaign_provenance"]
+    adq_d: Any = diag["r07_sample_adequacy"]
+    assert prov_d["completeness_status"] == "incomplete_diagnostic"
+    assert prov_d["scientific_campaign_valid"] is False
+    assert prov_d["missing_job_indices"] == [3, 17]
+    assert adq_d["global_evidence_level"] == "incomplete_campaign_diagnostic"
+    assert adq_d["global_meets_min_10_jobs"] is False
+    assert adq_d["raw_meets_min_10_jobs"] is True
+    assert "incomplete_diagnostic" in render_noise_markdown(diag)
+
+
+def test_c1_rejects_extra_indices_mixed_runs_seeds_sha_and_image() -> None:
+    rng = _rng(502)
+    raw = _gen_hierarchical(rng, 4, 6, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    j0 = _make_campaign_job(0, raw[0])
+    j1 = _make_campaign_job(1, raw[1])
+
+    with pytest.raises(ValueError, match=r"extra=\[2\]"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(2, raw[2])], expected_jobs=2, run_power_analysis=False
+        )
+    with pytest.raises(ValueError, match=r"GITHUB_RUN_ID incompatible"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(1, raw[1], run_id="999")], run_power_analysis=False
+        )
+    with pytest.raises(ValueError, match=r"GITHUB_RUN_ATTEMPT incompatible"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(1, raw[1], run_attempt="2")], run_power_analysis=False
+        )
+    with pytest.raises(ValueError, match=r"root_seed incompatible"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(1, raw[1], root_seed=999999)], run_power_analysis=False
+        )
+    with pytest.raises(ValueError, match=r"job_seed inválido"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(1, raw[1], job_seed_override=12345)], run_power_analysis=False
+        )
+    with pytest.raises(ValueError, match=r"git\.sha incompatible"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(1, raw[1], git_sha="b" * 40)], run_power_analysis=False
+        )
+    with pytest.raises(ValueError, match=r"ImageVersion incompatible"):
+        analyze_noise_campaign(
+            [j0, _make_campaign_job(1, raw[1], image_version="20261215.99.0")],
+            run_power_analysis=False,
+        )
+    # Permite multi-run únicamente cuando se solicita explícitamente.
+    multi = analyze_noise_campaign(
+        [j0, _make_campaign_job(1, raw[1], run_id="999", run_attempt="2")],
+        allow_multi_run=True,
+        cluster_resamples=20,
+        run_power_analysis=False,
+    )
+    prov_m: Any = multi["campaign_provenance"]
+    assert prov_m["github_run_ids"] == ["500001", "999"]
+    assert "allow_multi_run" not in str(j1)
+
+
+def test_c1_cli_partial_report_and_workflow_completeness_gate(tmp_path: Path) -> None:
+    import runner_noise as rn_cli  # noqa: PLC0415
+
+    empty_in = tmp_path / "empty"
+    empty_in.mkdir()
+    out_dir = tmp_path / "report"
+    rc = rn_cli.main(
+        [
+            "analyze",
+            str(empty_in),
+            "--out-dir",
+            str(out_dir),
+            "--expected-jobs",
+            "20",
+            "--expected-run-id",
+            "777",
+            "--measure-result",
+            "failure",
+            "--allow-partial-report",
+        ]
+    )
+    assert rc == 1
+    data = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    assert data["campaign_provenance"]["completeness_status"] == "incomplete_diagnostic"
+    assert data["campaign_provenance"]["received_jobs"] == 0
+    assert (out_dir / "report.md").is_file()
+
+    wf_text = WORKFLOW.read_text(encoding="utf-8")
+    assert "--expected-jobs" in wf_text
+    assert "--expected-run-id" in wf_text
+    assert "--allow-partial-report" in wf_text
+    assert "Verificar completitud de la campaña R07" in wf_text

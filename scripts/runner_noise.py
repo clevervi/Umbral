@@ -21,6 +21,7 @@ from umbral.benchmarking.noise import (
     NoiseJobConfig,
     analyze_noise_campaign,
     atomic_write_text,
+    build_empty_diagnostic_analysis,
     load_job_files,
     render_noise_markdown,
     run_noise_job,
@@ -51,6 +52,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p_ana.add_argument("--out-dir", type=Path, required=True)
     p_ana.add_argument("--root-seed", type=int, default=170001)
     p_ana.add_argument("--cluster-resamples", type=int, default=2_000)
+    p_ana.add_argument("--expected-jobs", type=int, default=None)
+    p_ana.add_argument("--expected-run-id", default=None)
+    p_ana.add_argument("--expected-run-attempt", default=None)
+    p_ana.add_argument("--expected-git-sha", default=None)
+    p_ana.add_argument("--expected-root-seed", type=int, default=None)
+    p_ana.add_argument("--measure-result", default=None)
+    p_ana.add_argument("--allow-partial-report", action="store_true")
+    p_ana.add_argument("--allow-multi-run", action="store_true")
 
     return parser
 
@@ -77,24 +86,53 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"job_id": payload["job_id"], "path": str(out_path)}))
         return 0
 
-    jobs = load_job_files(args.input_dir)
-    analysis = analyze_noise_campaign(
-        jobs, root_seed=args.root_seed, cluster_resamples=args.cluster_resamples
-    )
+    try:
+        jobs = load_job_files(args.input_dir)
+    except ValueError as exc:
+        if not args.allow_partial_report:
+            raise
+        analysis = build_empty_diagnostic_analysis(
+            expected_jobs=args.expected_jobs,
+            expected_run_id=args.expected_run_id,
+            expected_run_attempt=args.expected_run_attempt,
+            expected_git_sha=args.expected_git_sha,
+            expected_root_seed=args.expected_root_seed,
+            measure_result=args.measure_result,
+            reason=str(exc),
+        )
+    else:
+        analysis = analyze_noise_campaign(
+            jobs,
+            root_seed=args.root_seed,
+            cluster_resamples=args.cluster_resamples,
+            expected_jobs=args.expected_jobs,
+            expected_run_id=args.expected_run_id,
+            expected_run_attempt=args.expected_run_attempt,
+            expected_git_sha=args.expected_git_sha,
+            expected_root_seed=args.expected_root_seed,
+            measure_result=args.measure_result,
+            allow_incomplete=args.allow_partial_report,
+            allow_multi_run=args.allow_multi_run,
+        )
     json_text = json.dumps(analysis, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
     md_text = render_noise_markdown(analysis)
     atomic_write_text(args.out_dir / "analysis.json", json_text + "\n")
     atomic_write_text(args.out_dir / "report.md", md_text)
+    prov = analysis.get("campaign_provenance")
+    comp_status = prov.get("completeness_status") if isinstance(prov, dict) else "unspecified"
+    meas_failed = args.measure_result is not None and args.measure_result != "success"
+    is_partial = comp_status == "incomplete_diagnostic" or meas_failed
     print(
         json.dumps(
             {
                 "n_independent_jobs": analysis["n_independent_jobs"],
+                "completeness_status": comp_status,
                 "analysis_json": str(args.out_dir / "analysis.json"),
                 "report_md": str(args.out_dir / "report.md"),
             }
         )
     )
-    return 0
+    return 1 if is_partial else 0
 
 
 if __name__ == "__main__":

@@ -58,6 +58,7 @@ __all__ = [
     "VarianceDecomposition",
     "analyze_aa_calibration",
     "analyze_noise_campaign",
+    "build_empty_diagnostic_analysis",
     "build_mem_stream_triad",
     "build_quantum_ref_rt",
     "capture_cpu_cache",
@@ -1343,17 +1344,185 @@ def _architecture_of(job: Mapping[str, JSONValue], job_id: str) -> str:
     return arch
 
 
-def _extract_github_run_id(job: Mapping[str, JSONValue]) -> str | None:
+def _extract_env_submapping(job: Mapping[str, JSONValue], key: str) -> Mapping[str, Any] | None:
     env = job.get("environment")
     if not isinstance(env, Mapping):
         return None
-    ci_blk = env.get("ci")
-    if not isinstance(ci_blk, Mapping):
+    sub = env.get(key)
+    return cast("Mapping[str, Any]", sub) if isinstance(sub, Mapping) else None
+
+
+def _clean_nonempty_str(value: object) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _extract_ci_field(job: Mapping[str, JSONValue], key: str) -> str | None:
+    ci_blk = _extract_env_submapping(job, "ci")
+    return None if ci_blk is None else _clean_nonempty_str(ci_blk.get(key))
+
+
+def _extract_github_run_id(job: Mapping[str, JSONValue]) -> str | None:
+    return _extract_ci_field(job, "GITHUB_RUN_ID")
+
+
+def _extract_image_pair(job: Mapping[str, JSONValue]) -> tuple[str | None, str | None]:
+    ci_blk = _extract_env_submapping(job, "ci")
+    run_blk = _extract_env_submapping(job, "runner")
+    img_os = _clean_nonempty_str(ci_blk.get("ImageOS")) if ci_blk else None
+    img_ver = _clean_nonempty_str(ci_blk.get("ImageVersion")) if ci_blk else None
+    if img_os is None and run_blk:
+        img_os = _clean_nonempty_str(run_blk.get("image_os"))
+    if img_ver is None and run_blk:
+        img_ver = _clean_nonempty_str(run_blk.get("image_version"))
+    return img_os, img_ver
+
+
+def _extract_git_sha(job: Mapping[str, JSONValue], job_id: str) -> str | None:
+    git_blk = _extract_env_submapping(job, "git")
+    ci_blk = _extract_env_submapping(job, "ci")
+    git_sha = _clean_nonempty_str(git_blk.get("sha")) if git_blk else None
+    ci_sha = _clean_nonempty_str(ci_blk.get("GITHUB_SHA")) if ci_blk else None
+    if git_sha is not None and ci_sha is not None and git_sha != ci_sha:
+        raise ValueError(
+            f"{job_id}: discrepancia de SHA entre environment.git.sha ({git_sha!r}) "
+            f"y ci.GITHUB_SHA ({ci_sha!r})"
+        )
+    return git_sha or ci_sha
+
+
+def _validate_job_seeds(
+    job: Mapping[str, JSONValue],
+    job_id: str,
+    *,
+    expected_root_seed: int | None,
+    ref_root_seed: int | None,
+) -> tuple[int, int]:
+    job_idx = job.get("job_index")
+    if isinstance(job_idx, bool) or not isinstance(job_idx, int) or job_idx < 0:
+        raise ValueError(f"{job_id}: job_index debe ser entero >= 0; recibido {job_idx!r}")
+    r_seed = job.get("root_seed")
+    if isinstance(r_seed, bool) or not isinstance(r_seed, int) or not 0 <= r_seed < (1 << 64):
+        raise ValueError(f"{job_id}: root_seed inválido ({r_seed!r})")
+    if expected_root_seed is not None and r_seed != expected_root_seed:
+        raise ValueError(
+            f"{job_id}: root_seed={r_seed} no coincide con esperado ({expected_root_seed})"
+        )
+    if ref_root_seed is not None and r_seed != ref_root_seed:
+        raise ValueError(
+            f"{job_id}: root_seed incompatible ({r_seed} != {ref_root_seed}); "
+            "no mezclar campañas con semillas raíz distintas"
+        )
+    expected_js = derive_seed(r_seed, "r07", "job", job_idx)
+    j_seed = job.get("job_seed")
+    if isinstance(j_seed, bool) or not isinstance(j_seed, int) or j_seed != expected_js:
+        raise ValueError(
+            f"{job_id}: job_seed inválido ({j_seed!r}); se esperaba {expected_js} "
+            f"para root_seed={r_seed}, job_index={job_idx}"
+        )
+    return job_idx, r_seed
+
+
+def _check_provenance_value(  # noqa: PLR0913 - validación explícita de procedencia
+    label: str,
+    val: str | None,
+    seen: set[str | None],
+    job_id: str,
+    *,
+    expected: str | None = None,
+    allow_multi: bool = False,
+) -> None:
+    if expected is not None and val != expected:
+        raise ValueError(f"{job_id}: {label}={val!r} no coincide con esperado ({expected!r})")
+    if seen and val not in seen and not allow_multi:
+        raise ValueError(
+            f"{job_id}: {label} incompatible ({val!r} frente a {sorted(str(x) for x in seen)}); "
+            "no mezclar ejecuciones o entornos distintos"
+        )
+    seen.add(val)
+
+
+def _capture_window_utc(jobs: Sequence[Mapping[str, JSONValue]]) -> dict[str, JSONValue]:
+    stamps: list[str] = []
+    for job in jobs:
+        env = job.get("environment")
+        if isinstance(env, Mapping):
+            ts = _clean_nonempty_str(cast("Mapping[str, Any]", env).get("captured_at"))
+            if ts is not None:
+                stamps.append(ts)
+    if not stamps:
+        return {"start": None, "end": None, "recorded_jobs": 0, "total_jobs": len(jobs)}
+    stamps.sort()
+    return {
+        "start": stamps[0],
+        "end": stamps[-1],
+        "recorded_jobs": len(stamps),
+        "total_jobs": len(jobs),
+    }
+
+
+def _resolve_expected_indices(
+    expected_jobs: int | None, expected_job_indices: Sequence[int] | None
+) -> list[int] | None:
+    if expected_job_indices is not None:
+        cleaned: list[int] = []
+        for idx in expected_job_indices:
+            if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
+                raise ValueError(f"expected_job_indices contiene valor inválido: {idx!r}")
+            cleaned.append(idx)
+        if not cleaned or len(set(cleaned)) != len(cleaned):
+            raise ValueError("expected_job_indices debe ser no vacío y sin duplicados")
+        if expected_jobs is not None and expected_jobs != len(cleaned):
+            raise ValueError(
+                f"expected_jobs ({expected_jobs}) != len(expected_job_indices) ({len(cleaned)})"
+            )
+        return sorted(cleaned)
+    if expected_jobs is None:
         return None
-    run_id = ci_blk.get("GITHUB_RUN_ID")
-    if isinstance(run_id, str) and run_id.strip():
-        return run_id.strip()
-    return None
+    if isinstance(expected_jobs, bool) or not isinstance(expected_jobs, int) or expected_jobs < 1:
+        raise ValueError(f"expected_jobs debe ser entero >= 1; recibido {expected_jobs!r}")
+    return list(range(expected_jobs))
+
+
+def _evaluate_completeness(
+    expected_indices: list[int] | None,
+    received_indices: Sequence[int],
+    *,
+    measure_result: str | None,
+    allow_incomplete: bool,
+) -> dict[str, JSONValue]:
+    if expected_indices is None:
+        failed_meas = measure_result is not None and measure_result != "success"
+        status = "incomplete_diagnostic" if failed_meas else "unspecified"
+        valid: bool | None = False if failed_meas else None
+        if failed_meas and not allow_incomplete:
+            raise ValueError(f"campaña fallida: measure_result={measure_result!r}")
+        return {
+            "expected_jobs": None,
+            "received_jobs": len(received_indices),
+            "missing_job_indices": [],
+            "extra_job_indices": [],
+            "completeness_status": status,
+            "scientific_campaign_valid": valid,
+        }
+    exp_set = set(expected_indices)
+    rec_set = set(received_indices)
+    missing = sorted(exp_set - rec_set)
+    extra = sorted(rec_set - exp_set)
+    meas_ok = measure_result is None or measure_result == "success"
+    is_complete = not missing and not extra and len(received_indices) == len(exp_set) and meas_ok
+    if not is_complete and not allow_incomplete:
+        raise ValueError(
+            f"campaña incompleta o con discrepancias: recibidos={len(received_indices)}/"
+            f"{len(exp_set)}, missing={missing}, extra={extra}, measure_result={measure_result!r}"
+        )
+    return {
+        "expected_jobs": len(exp_set),
+        "received_jobs": len(received_indices),
+        "missing_job_indices": cast("list[JSONValue]", missing),
+        "extra_job_indices": cast("list[JSONValue]", extra),
+        "completeness_status": "complete" if is_complete else "incomplete_diagnostic",
+        "scientific_campaign_valid": is_complete,
+    }
 
 
 def _validate_job_protocol(
@@ -1382,15 +1551,94 @@ def _validate_job_protocol(
     return warmup, reps
 
 
-def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> tuple[str, int, int]:
+def _build_provenance_summary(  # noqa: PLR0913 - agregación explícita de procedencia
+    jobs: Sequence[Mapping[str, JSONValue]],
+    comp: Mapping[str, JSONValue],
+    *,
+    measure_result: str | None,
+    ref_root_seed: int | None,
+    seen_runs: set[str | None],
+    seen_attempts: set[str | None],
+    seen_shas: set[str | None],
+    seen_img_os: set[str | None],
+    seen_img_ver: set[str | None],
+) -> dict[str, JSONValue]:
+    img_pairs = sorted(
+        {
+            f"{os_v or 'unknown'} ({ver_v or 'unknown'})"
+            for os_v in seen_img_os
+            for ver_v in seen_img_ver
+            if os_v is not None or ver_v is not None
+        }
+    )
+    return {
+        **comp,
+        "measure_result": measure_result,
+        "root_seed": ref_root_seed,
+        "github_run_ids": cast("list[JSONValue]", sorted(x for x in seen_runs if x is not None)),
+        "github_run_attempts": cast(
+            "list[JSONValue]", sorted(x for x in seen_attempts if x is not None)
+        ),
+        "git_shas": cast("list[JSONValue]", sorted(x for x in seen_shas if x is not None)),
+        "image_versions": cast("list[JSONValue]", img_pairs),
+        "capture_window_utc": _capture_window_utc(jobs),
+    }
+
+
+def _record_job_index(  # noqa: PLR0913 - protección de unicidad de índices
+    run_id: str | None,
+    job_idx: int,
+    job_id: str,
+    exp_indices: list[int] | None,
+    seen_run_idx: dict[tuple[str, int], str],
+    seen_plain_idx: dict[int, str],
+) -> None:
+    if run_id is not None:
+        key = (run_id, job_idx)
+        if key in seen_run_idx:
+            raise ValueError(
+                f"combinación duplicada (GITHUB_RUN_ID={key[0]!r}, job_index={key[1]}) "
+                f"entre {seen_run_idx[key]!r} y {job_id!r} "
+                "(protección contra pseudorreplicación)"
+            )
+        seen_run_idx[key] = job_id
+    elif exp_indices is not None and job_idx in seen_plain_idx:
+        raise ValueError(
+            f"job_index duplicado ({job_idx}) entre {seen_plain_idx[job_idx]!r} y {job_id!r}"
+        )
+    seen_plain_idx[job_idx] = job_id
+
+
+def _validate_campaign_jobs(  # noqa: PLR0913 - validación integral de campaña R07
+    jobs: Sequence[Mapping[str, JSONValue]],
+    *,
+    expected_jobs: int | None = None,
+    expected_job_indices: Sequence[int] | None = None,
+    expected_run_id: str | None = None,
+    expected_run_attempt: str | None = None,
+    expected_git_sha: str | None = None,
+    expected_root_seed: int | None = None,
+    measure_result: str | None = None,
+    allow_incomplete: bool = False,
+    allow_multi_run: bool = False,
+) -> tuple[str, int, int, dict[str, JSONValue]]:
     if not jobs:
         raise ValueError("no se recibieron jobs para analizar")
+    exp_indices = _resolve_expected_indices(expected_jobs, expected_job_indices)
 
     seen_ids: set[str] = set()
     seen_run_idx: dict[tuple[str, int], str] = {}
+    seen_plain_idx: dict[int, str] = {}
+    seen_runs: set[str | None] = set()
+    seen_attempts: set[str | None] = set()
+    seen_shas: set[str | None] = set()
+    seen_img_os: set[str | None] = set()
+    seen_img_ver: set[str | None] = set()
+    received_indices: list[int] = []
     ref_arch: str | None = None
     ref_warmup: int | None = None
     ref_reps: int | None = None
+    ref_root_seed: int | None = None
     ref_job_id: str = ""
 
     for job in jobs:
@@ -1405,33 +1653,65 @@ def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> tuple[st
             )
         seen_ids.add(job_id)
 
+        job_idx, r_seed = _validate_job_seeds(
+            job, job_id, expected_root_seed=expected_root_seed, ref_root_seed=ref_root_seed
+        )
         run_id = _extract_github_run_id(job)
-        job_idx = job.get("job_index")
-        if run_id is not None and isinstance(job_idx, int) and not isinstance(job_idx, bool):
-            key = (run_id, job_idx)
-            if key in seen_run_idx:
-                raise ValueError(
-                    f"combinación duplicada (GITHUB_RUN_ID={key[0]!r}, job_index={key[1]}) "
-                    f"entre {seen_run_idx[key]!r} y {job_id!r} "
-                    "(protección contra pseudorreplicación)"
-                )
-            seen_run_idx[key] = job_id
+        img_os, img_ver = _extract_image_pair(job)
+        _check_provenance_value(
+            "GITHUB_RUN_ID",
+            run_id,
+            seen_runs,
+            job_id,
+            expected=expected_run_id,
+            allow_multi=allow_multi_run,
+        )
+        _check_provenance_value(
+            "GITHUB_RUN_ATTEMPT",
+            _extract_ci_field(job, "GITHUB_RUN_ATTEMPT"),
+            seen_attempts,
+            job_id,
+            expected=expected_run_attempt,
+            allow_multi=allow_multi_run,
+        )
+        _check_provenance_value(
+            "git.sha", _extract_git_sha(job, job_id), seen_shas, job_id, expected=expected_git_sha
+        )
+        _check_provenance_value("ImageOS", img_os, seen_img_os, job_id)
+        _check_provenance_value("ImageVersion", img_ver, seen_img_ver, job_id)
+        _record_job_index(run_id, job_idx, job_id, exp_indices, seen_run_idx, seen_plain_idx)
+        received_indices.append(job_idx)
 
         arch = _architecture_of(job, job_id)
         _cpu_model_of(job, job_id)
         warmup, reps = _validate_job_protocol(job, job_id, ref_warmup, ref_reps, ref_job_id)
         if ref_arch is None:
-            ref_arch = arch
-            ref_warmup = warmup
-            ref_reps = reps
-            ref_job_id = job_id
+            ref_arch, ref_warmup, ref_reps = arch, warmup, reps
+            ref_root_seed, ref_job_id = r_seed, job_id
         elif arch != ref_arch:
             raise ValueError(
                 f"{job_id}: arquitectura incompatible {arch!r}; se esperaba {ref_arch!r} "
                 f"(definida por {ref_job_id!r}); no mezclar x86_64 y ARM64"
             )
 
-    return cast("str", ref_arch), cast("int", ref_warmup), cast("int", ref_reps)
+    comp = _evaluate_completeness(
+        exp_indices,
+        received_indices,
+        measure_result=measure_result,
+        allow_incomplete=allow_incomplete,
+    )
+    provenance = _build_provenance_summary(
+        jobs,
+        comp,
+        measure_result=measure_result,
+        ref_root_seed=ref_root_seed,
+        seen_runs=seen_runs,
+        seen_attempts=seen_attempts,
+        seen_shas=seen_shas,
+        seen_img_os=seen_img_os,
+        seen_img_ver=seen_img_ver,
+    )
+    return cast("str", ref_arch), cast("int", ref_warmup), cast("int", ref_reps), provenance
 
 
 def _validate_expected_metadata(
@@ -2058,11 +2338,21 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
 def _build_global_adequacy(
     n_jobs: int,
     workloads_out: Mapping[str, JSONValue],
+    provenance: Mapping[str, JSONValue] | None = None,
 ) -> dict[str, JSONValue]:
-    global_meets = n_jobs >= R07_MIN_INDEPENDENT_JOBS
-    if n_jobs < 2:
+    comp_status = (
+        str(provenance.get("completeness_status", "unspecified"))
+        if provenance is not None
+        else "unspecified"
+    )
+    is_incomplete = comp_status == "incomplete_diagnostic"
+    raw_meets = n_jobs >= R07_MIN_INDEPENDENT_JOBS
+    global_meets = False if is_incomplete else raw_meets
+    if is_incomplete:
+        global_level = "incomplete_campaign_diagnostic"
+    elif n_jobs < 2:
         global_level = "not_estimable"
-    elif global_meets:
+    elif raw_meets:
         global_level = "meets_min_10_jobs"
     else:
         global_level = "exploratory"
@@ -2075,7 +2365,12 @@ def _build_global_adequacy(
         expl = sorted(k for k, v in strata.items() if v["evidence_level"] == "exploratory")
         na = sorted(k for k, v in strata.items() if v["evidence_level"] == "not_estimable")
         warning: str | None = None
-        if global_meets and not meeting:
+        if is_incomplete:
+            warning = (
+                "Campaña incompleta (diagnóstico parcial): no se interpreta como evidencia "
+                "científica completa aunque el número recibido alcance 10 jobs."
+            )
+        elif raw_meets and not meeting:
             warning = (
                 f"El total global alcanza {n_jobs} jobs (>= 10), pero ningún estrato individual "
                 "alcanza 10 jobs; las inferencias específicas por estrato siguen siendo "
@@ -2086,16 +2381,78 @@ def _build_global_adequacy(
             "strata_meeting_min_10_jobs": cast("list[JSONValue]", meeting),
             "strata_exploratory": cast("list[JSONValue]", expl),
             "strata_not_estimable": cast("list[JSONValue]", na),
-            "any_stratum_meets_min_10_jobs": bool(meeting),
+            "any_stratum_meets_min_10_jobs": bool(meeting) and not is_incomplete,
             "warning": warning,
         }
 
     return {
         "min_jobs_reference": R07_MIN_INDEPENDENT_JOBS,
         "global_n_jobs": n_jobs,
+        "raw_meets_min_10_jobs": raw_meets,
+        "campaign_complete": None if comp_status == "unspecified" else not is_incomplete,
         "global_meets_min_10_jobs": global_meets,
         "global_evidence_level": global_level,
         "per_workload": per_workload,
+    }
+
+
+def build_empty_diagnostic_analysis(  # noqa: PLR0913 - metadatos explícitos de diagnóstico
+    *,
+    expected_jobs: int | None,
+    expected_run_id: str | None = None,
+    expected_run_attempt: str | None = None,
+    expected_git_sha: str | None = None,
+    expected_root_seed: int | None = None,
+    measure_result: str | None = None,
+    reason: str = "no se encontraron archivos job-*.json",
+) -> dict[str, JSONValue]:
+    """Construye un informe diagnóstico parcial cuando no hay ningún job utilizable."""
+    missing = list(range(expected_jobs)) if expected_jobs is not None else []
+    prov: dict[str, JSONValue] = {
+        "expected_jobs": expected_jobs,
+        "received_jobs": 0,
+        "missing_job_indices": cast("list[JSONValue]", missing),
+        "extra_job_indices": [],
+        "completeness_status": "incomplete_diagnostic",
+        "scientific_campaign_valid": False,
+        "measure_result": measure_result,
+        "root_seed": expected_root_seed,
+        "github_run_ids": [expected_run_id] if expected_run_id else [],
+        "github_run_attempts": [expected_run_attempt] if expected_run_attempt else [],
+        "git_shas": [expected_git_sha] if expected_git_sha else [],
+        "image_versions": [],
+        "capture_window_utc": {"start": None, "end": None, "recorded_jobs": 0, "total_jobs": 0},
+    }
+    na = _not_estimable(reason)
+    empty_wls: dict[str, JSONValue] = {
+        name: {
+            "is_homogeneous": False,
+            "workload_parameters": {},
+            "strata": {},
+            "inference_status": "not_estimable",
+            "inference_reason": reason,
+            "variance_log": na,
+            "variance_linear": na,
+            "cluster_bootstrap_95": na,
+            "aa_calibration": na,
+            "power_mde": na,
+            "cpu_time": na,
+        }
+        for name in WORKLOAD_NAMES
+    }
+    return {
+        "schema": NOISE_ANALYSIS_SCHEMA,
+        "architecture": "unknown",
+        "warmup": None,
+        "repetitions_per_arm": None,
+        "n_independent_jobs": 0,
+        "campaign_provenance": prov,
+        "wall_clock_info": {"status": "not_recorded"},
+        "r07_sample_adequacy": _build_global_adequacy(0, empty_wls, prov),
+        "cpu_model_counts": {},
+        "workload_class_counts": {},
+        "workloads": empty_wls,
+        "limitations": [f"Diagnóstico parcial sin evidencia científica completa: {reason}."],
     }
 
 
@@ -2128,16 +2485,36 @@ def _summarize_wall_clock_info(jobs: Sequence[Mapping[str, JSONValue]]) -> dict[
     }
 
 
-def analyze_noise_campaign(
+def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y procedencia R07
     jobs: Sequence[Mapping[str, JSONValue]],
     *,
     root_seed: int = 170001,
     cluster_resamples: int = DEFAULT_CLUSTER_RESAMPLES,
     power_trials: int = 200,
     run_power_analysis: bool = True,
+    expected_jobs: int | None = None,
+    expected_job_indices: Sequence[int] | None = None,
+    expected_run_id: str | None = None,
+    expected_run_attempt: str | None = None,
+    expected_git_sha: str | None = None,
+    expected_root_seed: int | None = None,
+    measure_result: str | None = None,
+    allow_incomplete: bool = False,
+    allow_multi_run: bool = False,
 ) -> dict[str, JSONValue]:
     """Analiza una colección de jobs independientes R07 (estratificado y sin pseudorreplicación)."""
-    arch, expected_warmup, expected_reps = _validate_campaign_jobs(jobs)
+    arch, expected_warmup, expected_reps, provenance = _validate_campaign_jobs(
+        jobs,
+        expected_jobs=expected_jobs,
+        expected_job_indices=expected_job_indices,
+        expected_run_id=expected_run_id,
+        expected_run_attempt=expected_run_attempt,
+        expected_git_sha=expected_git_sha,
+        expected_root_seed=expected_root_seed,
+        measure_result=measure_result,
+        allow_incomplete=allow_incomplete,
+        allow_multi_run=allow_multi_run,
+    )
 
     cpu_counts: dict[str, JSONValue] = {}
     for job in jobs:
@@ -2192,8 +2569,9 @@ def analyze_noise_campaign(
         "warmup": expected_warmup,
         "repetitions_per_arm": expected_reps,
         "n_independent_jobs": len(jobs),
+        "campaign_provenance": provenance,
         "wall_clock_info": _summarize_wall_clock_info(jobs),
-        "r07_sample_adequacy": _build_global_adequacy(len(jobs), workloads_out),
+        "r07_sample_adequacy": _build_global_adequacy(len(jobs), workloads_out, provenance),
         "cpu_model_counts": cpu_counts,
         "workload_class_counts": workload_class_counts,
         "workloads": workloads_out,
@@ -2235,12 +2613,40 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
         "",
         f"Suficiencia global (referencia Issue #17: `>= 10` jobs): **`{global_level}`**.",
         "",
-        "## 1. Resumen global (descriptivo cuando hay múltiples estratos)",
-        "",
-        "| Workload | Ámbito | CV intra (med.) | CV intra rob. "
-        "| Mediana inter (ms) | CV inter | ICC(1,1) |",
-        "|---|---|---:|---:|---:|---:|---:|",
     ]
+    prov = analysis.get("campaign_provenance")
+    if isinstance(prov, Mapping):
+        pm = cast("Mapping[str, Any]", prov)
+        win = cast("Mapping[str, Any]", pm.get("capture_window_utc", {}))
+        lines.extend(
+            [
+                "## 0. Procedencia y completitud de la campaña",
+                "",
+                f"- **Estado de completitud:** `{pm.get('completeness_status')}` "
+                f"(válida científicamente: `{pm.get('scientific_campaign_valid')}`)",
+                f"- **Jobs recibidos / esperados:** `{pm.get('received_jobs')}` / "
+                f"`{pm.get('expected_jobs')}` (ausentes: `{pm.get('missing_job_indices')}`, "
+                f"extra: `{pm.get('extra_job_indices')}`)",
+                f"- **Resultado `measure`:** `{pm.get('measure_result')}` · "
+                f"`root_seed`: `{pm.get('root_seed')}`",
+                f"- **`GITHUB_RUN_ID`:** `{pm.get('github_run_ids')}` · "
+                f"attempts: `{pm.get('github_run_attempts')}`",
+                f"- **`git.sha`:** `{pm.get('git_shas')}` · "
+                f"imágenes: `{pm.get('image_versions')}`",
+                f"- **Ventana UTC:** `{win.get('start')}` .. `{win.get('end')}` "
+                f"({win.get('recorded_jobs')}/{win.get('total_jobs')} jobs)",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "## 1. Resumen global (descriptivo cuando hay múltiples estratos)",
+            "",
+            "| Workload | Ámbito | CV intra (med.) | CV intra rob. "
+            "| Mediana inter (ms) | CV inter | ICC(1,1) |",
+            "|---|---|---:|---:|---:|---:|---:|",
+        ]
+    )
     workloads = cast("Mapping[str, Any]", analysis.get("workloads", {}))
     for name in WORKLOAD_NAMES:
         wb = cast("Mapping[str, Any]", workloads.get(name, {}))

@@ -53,6 +53,7 @@ jobs:
       contents: read
     outputs:
       job_indices: ${{ steps.plan.outputs.job_indices }}
+      expected_jobs: ${{ steps.plan.outputs.expected_jobs }}
       repetitions: ${{ steps.plan.outputs.repetitions }}
       warmup: ${{ steps.plan.outputs.warmup }}
       root_seed: ${{ steps.plan.outputs.root_seed }}
@@ -103,6 +104,7 @@ jobs:
           out_path = os.environ["GITHUB_OUTPUT"]
           with open(out_path, "a", encoding="utf-8") as fh:
               fh.write(f"job_indices={json.dumps(indices)}\n")
+              fh.write(f"expected_jobs={len(indices)}\n")
               fh.write(f"repetitions={reps}\n")
               fh.write(f"warmup={warmup}\n")
               fh.write(f"root_seed={root_seed}\n")
@@ -197,14 +199,34 @@ jobs:
           path: results
 
       - name: Analizar resultados R07
+        id: analyze_step
         env:
           R07_ROOT_SEED: ${{ needs.prepare.outputs.root_seed }}
+          R07_EXPECTED_JOBS: ${{ needs.prepare.outputs.expected_jobs }}
+          R07_RUN_ID: ${{ github.run_id }}
+          R07_RUN_ATTEMPT: ${{ github.run_attempt }}
+          R07_GIT_SHA: ${{ github.sha }}
+          R07_MEASURE_RESULT: ${{ needs.measure.result }}
         run: |
+          mkdir -p results report
+          set +e
           uv run --locked --no-sync python scripts/runner_noise.py analyze \
             results \
             --root-seed "$R07_ROOT_SEED" \
+            --expected-jobs "$R07_EXPECTED_JOBS" \
+            --expected-run-id "$R07_RUN_ID" \
+            --expected-run-attempt "$R07_RUN_ATTEMPT" \
+            --expected-git-sha "$R07_GIT_SHA" \
+            --expected-root-seed "$R07_ROOT_SEED" \
+            --measure-result "$R07_MEASURE_RESULT" \
+            --allow-partial-report \
             --out-dir report
-          cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+          rc=$?
+          set -e
+          echo "analysis_rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ -f report/report.md ]; then
+            cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Comprobar límite de tamaño del informe (<= 25 MiB)
         run: |
@@ -225,3 +247,13 @@ jobs:
           path: report/
           retention-days: 14
           if-no-files-found: error
+
+      - name: Verificar completitud de la campaña R07
+        env:
+          R07_ANALYSIS_RC: ${{ steps.analyze_step.outputs.analysis_rc }}
+          R07_MEASURE_RESULT: ${{ needs.measure.result }}
+        run: |
+          if [ "$R07_MEASURE_RESULT" != "success" ] || [ "$R07_ANALYSIS_RC" != "0" ]; then
+            echo "Campaña R07 incompleta o fallida (measure=$R07_MEASURE_RESULT, rc=$R07_ANALYSIS_RC)" >&2
+            exit 1
+          fi
