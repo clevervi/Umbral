@@ -78,7 +78,8 @@ WORKLOAD_NAMES: Final[tuple[str, ...]] = (
     "quantum_ref_rt",
 )
 
-# Constantes iniciales provisionales: calibrar una sola vez en Smoke y congelar antes de campaign.
+# Opción B (dirección operativa provisional): constantes fijas por campaña.
+# Intervalo observado en Smoke #1/#2: ~15–75 ms (objetivo operativo, no requisito de R07).
 DEFAULT_CPU_ITERATIONS: Final = 160_000
 DEFAULT_MEM_WORKING_SET_BYTES: Final = 128 * 1024 * 1024
 DEFAULT_MEM_PASSES: Final = 8
@@ -92,6 +93,22 @@ _LCG_A: Final = 6364136223846793005
 _LCG_C: Final = 1442695040888963407
 _QUANTUM_RETURN_TOL: Final = 1e-10
 _Z_95: Final = 1.959963984540054
+_INVALID_CHECKSUMS: Final = frozenset({"invalid", "missing_probs"})
+_VALID_MEMORY_CLASSES: Final = frozenset(
+    {"main-memory-exceeding-llc", "streaming-memory workload"}
+)
+_WORKLOAD_REQUIRED_PARAMS: Final[dict[str, tuple[str, ...]]] = {
+    "cpu_scalar_mix": ("iterations",),
+    "mem_stream_triad": ("working_set_bytes", "passes"),
+    "quantum_ref_rt": ("num_qubits", "layers"),
+}
+_ARCH_ALIASES: Final[dict[str, str]] = {
+    "x86_64": "x86_64",
+    "amd64": "x86_64",
+    "x64": "x86_64",
+    "aarch64": "arm64",
+    "arm64": "arm64",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +156,27 @@ class PowerAnalysisConfig:
     trials: int = 300
     sign_flip_permutations: int = 300
     reps_per_job: int = 20
+    independent_method: Literal["direct_median_mc", "asymptotic_normal_approx"] = (
+        "direct_median_mc"
+    )
     seed: int = 170001
+
+    def __post_init__(self) -> None:
+        if not (0.0 < self.alpha < 1.0):
+            raise ValueError(f"alpha debe estar en (0, 1); recibido {self.alpha!r}")
+        if not (0.0 < self.target_power < 1.0):
+            raise ValueError(f"target_power debe estar en (0, 1); recibido {self.target_power!r}")
+        if isinstance(self.trials, bool) or self.trials < 1:
+            raise ValueError(f"trials debe ser entero >= 1; recibido {self.trials!r}")
+        if isinstance(self.sign_flip_permutations, bool) or self.sign_flip_permutations < 1:
+            raise ValueError(
+                "sign_flip_permutations debe ser entero >= 1; "
+                f"recibido {self.sign_flip_permutations!r}"
+            )
+        if isinstance(self.reps_per_job, bool) or self.reps_per_job < 1:
+            raise ValueError(f"reps_per_job debe ser entero >= 1; recibido {self.reps_per_job!r}")
+        if self.independent_method not in ("direct_median_mc", "asymptotic_normal_approx"):
+            raise ValueError(f"independent_method inválido: {self.independent_method!r}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -682,54 +719,108 @@ def cluster_bootstrap_variability(
     }
 
 
+def _not_estimable(reason: str) -> dict[str, JSONValue]:
+    return {"status": "not_estimable", "reason": reason}
+
+
+def _validate_arm_sample(
+    arm: object,
+    arm_name: str,
+    workload_name: str,
+    job_id: str,
+    p_idx: int,
+    *,
+    require_timing: bool = True,
+) -> tuple[float, float]:
+    ctx = f"{job_id}/{workload_name}/par {p_idx}/{arm_name}"
+    if not isinstance(arm, Mapping):
+        raise ValueError(f"{ctx}: brazo ausente o inválido")
+    if arm.get("check_ok") is not True:
+        raise ValueError(f"{ctx}: check_ok debe ser True; recibido {arm.get('check_ok')!r}")
+    checksum = arm.get("checksum")
+    if not isinstance(checksum, str) or not checksum.strip() or checksum in _INVALID_CHECKSUMS:
+        raise ValueError(f"{ctx}: checksum ausente o inválido ({checksum!r})")
+    if not require_timing:
+        return 0.0, 0.0
+    wall = arm.get("wall_s")
+    if not isinstance(wall, int | float) or isinstance(wall, bool):
+        raise ValueError(f"{ctx}: wall_s inválido {wall!r}")
+    wall_f = float(wall)
+    if not math.isfinite(wall_f) or wall_f <= 0.0:
+        raise ValueError(f"{ctx}: wall_s debe ser finito y > 0; recibido {wall!r}")
+    cpu = arm.get("cpu_s")
+    if not isinstance(cpu, int | float) or isinstance(cpu, bool):
+        raise ValueError(f"{ctx}: cpu_s ausente o inválido {cpu!r}")
+    cpu_f = float(cpu)
+    if not math.isfinite(cpu_f) or cpu_f < 0.0:
+        raise ValueError(f"{ctx}: cpu_s debe ser finito y >= 0; recibido {cpu!r}")
+    return wall_f, cpu_f
+
+
+def _validate_warmup_samples(
+    workload_block: Mapping[str, JSONValue],
+    workload_name: str,
+    job_id: str,
+) -> None:
+    warm = workload_block.get("warmup_samples")
+    if warm is None:
+        return
+    if not isinstance(warm, list):
+        raise ValueError(f"{job_id}/{workload_name}: warmup_samples debe ser una lista")
+    for idx, item in enumerate(warm):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"{job_id}/{workload_name}: warmup_samples[{idx}] mal formado")
+        _validate_arm_sample(
+            item.get("arm_a"), "arm_a", workload_name, job_id, idx, require_timing=False
+        )
+        _validate_arm_sample(
+            item.get("arm_b"), "arm_b", workload_name, job_id, idx, require_timing=False
+        )
+
+
 def _extract_pairs(
     workload_block: Mapping[str, JSONValue],
     workload_name: str,
     job_id: str,
-) -> tuple[list[float], list[float], list[int], list[PairOrderLabel]]:
+) -> tuple[list[float], list[float], list[float], list[float], list[int], list[PairOrderLabel]]:
+    _validate_warmup_samples(workload_block, workload_name, job_id)
     raw_pairs = workload_block.get("paired_samples")
     if not isinstance(raw_pairs, list) or len(raw_pairs) < 2:
         raise ValueError(f"{job_id}/{workload_name}: paired_samples ausente o < 2 pares")
 
     indices: list[int] = []
     orders: list[PairOrderLabel] = []
-    arm_a_vals: list[float] = []
-    arm_b_vals: list[float] = []
+    arm_a_wall: list[float] = []
+    arm_b_wall: list[float] = []
+    arm_a_cpu: list[float] = []
+    arm_b_cpu: list[float] = []
     for item in raw_pairs:
         if not isinstance(item, Mapping):
             raise ValueError(f"{job_id}/{workload_name}: par mal formado")
         p_idx = item.get("pair_index")
         order = item.get("order_in_pair")
-        arm_a = item.get("arm_a")
-        arm_b = item.get("arm_b")
         if isinstance(p_idx, bool) or not isinstance(p_idx, int) or p_idx < 0:
             raise ValueError(f"{job_id}/{workload_name}: pair_index inválido {p_idx!r}")
         if order not in ("AB", "BA"):
             raise ValueError(f"{job_id}/{workload_name}: order_in_pair inválido {order!r}")
-        if not isinstance(arm_a, Mapping) or not isinstance(arm_b, Mapping):
-            raise ValueError(f"{job_id}/{workload_name}: brazo ausente en par {p_idx}")
-        wa = arm_a.get("wall_s")
-        wb = arm_b.get("wall_s")
-        if not isinstance(wa, int | float) or isinstance(wa, bool):
-            raise ValueError(f"{job_id}/{workload_name}: wall_s inválido en arm_a del par {p_idx}")
-        if not isinstance(wb, int | float) or isinstance(wb, bool):
-            raise ValueError(f"{job_id}/{workload_name}: wall_s inválido en arm_b del par {p_idx}")
-        if not math.isfinite(float(wa)) or float(wa) <= 0.0:
-            raise ValueError(f"{job_id}/{workload_name}: wall_s no válido en arm_a par {p_idx}")
-        if not math.isfinite(float(wb)) or float(wb) <= 0.0:
-            raise ValueError(f"{job_id}/{workload_name}: wall_s no válido en arm_b par {p_idx}")
+        wa, ca = _validate_arm_sample(item.get("arm_a"), "arm_a", workload_name, job_id, p_idx)
+        wb, cb = _validate_arm_sample(item.get("arm_b"), "arm_b", workload_name, job_id, p_idx)
         indices.append(p_idx)
         orders.append(order)
-        arm_a_vals.append(float(wa))
-        arm_b_vals.append(float(wb))
+        arm_a_wall.append(wa)
+        arm_b_wall.append(wb)
+        arm_a_cpu.append(ca)
+        arm_b_cpu.append(cb)
 
     if len(set(indices)) != len(indices) or sorted(indices) != list(range(len(indices))):
         raise ValueError(f"{job_id}/{workload_name}: pair_index duplicado o con huecos")
 
     order_map = sorted(range(len(indices)), key=lambda pos: indices[pos])
     return (
-        [arm_a_vals[p] for p in order_map],
-        [arm_b_vals[p] for p in order_map],
+        [arm_a_wall[p] for p in order_map],
+        [arm_b_wall[p] for p in order_map],
+        [arm_a_cpu[p] for p in order_map],
+        [arm_b_cpu[p] for p in order_map],
         [indices[p] for p in order_map],
         [orders[p] for p in order_map],
     )
@@ -785,31 +876,41 @@ def analyze_aa_calibration(
             if mwu.p_value < alpha:
                 indep_rejects += 1
 
+    indep_status = "estimable" if valid_parts > 0 else "not_estimable"
+    indep_note = (
+        "Particiones solapadas de los mismos J jobs: no son ensayos Bernoulli "
+        "independientes; no se aplica intervalo de Wilson."
+        if valid_parts > 0
+        else (
+            f"Insuficientes jobs independientes (n_jobs={j_count} < 4; >= 2 por brazo) "
+            "para particiones independientes Mann-Whitney U."
+        )
+    )
     return {
         "n_independent_jobs": j_count,
         "alpha": alpha,
         "in_job_paired_sign_flip": {
+            "status": "estimable",
             "rejections": sf_rejects,
             "total": j_count,
             "fpr": sf_rejects / j_count,
             "wilson_ci95": None if sf_ci is None else [sf_ci[0], sf_ci[1]],
         },
         "in_job_wilcoxon_sensitivity": {
+            "status": "estimable",
             "rejections": wx_rejects,
             "total": j_count,
             "fpr": wx_rejects / j_count,
             "wilson_ci95": None if wx_ci is None else [wx_ci[0], wx_ci[1]],
         },
         "job_level_independent_partitions": {
+            "status": indep_status,
             "partitions_evaluated": valid_parts,
             "jobs_per_arm": half,
             "rejections": indep_rejects,
             "empirical_fpr": (indep_rejects / valid_parts) if valid_parts > 0 else None,
             "wilson_ci95": None,
-            "note": (
-                "Particiones solapadas de los mismos J jobs: no son ensayos Bernoulli "
-                "independientes; no se aplica intervalo de Wilson."
-            ),
+            "note": indep_note,
         },
     }
 
@@ -819,6 +920,81 @@ def _find_mde(curve: Sequence[tuple[float, float]], target_power: float) -> floa
         if effect > 0.0 and power >= target_power:
             return effect
     return None
+
+
+def _sample_job_median(
+    rng: random.Random,
+    *,
+    shift: float,
+    sigma_inter_log: float,
+    sigma_intra_log: float,
+    reps_per_job: int,
+) -> float:
+    u_job = rng.gauss(0.0, sigma_inter_log) if sigma_inter_log > 0.0 else 0.0
+    if sigma_intra_log == 0.0:
+        return math.exp(shift + u_job)
+    vals = sorted(rng.gauss(0.0, sigma_intra_log) for _ in range(reps_per_job))
+    mid = reps_per_job // 2
+    if reps_per_job % 2 == 1:
+        return math.exp(shift + u_job + vals[mid])
+    return 0.5 * (math.exp(shift + u_job + vals[mid - 1]) + math.exp(shift + u_job + vals[mid]))
+
+
+def _simulate_independent_power(
+    rng: random.Random,
+    *,
+    cfg: PowerAnalysisConfig,
+    sigma_inter_log: float,
+    sigma_intra_log: float,
+    asymptotic_eff_job_sd_log: float,
+) -> tuple[dict[str, JSONValue], dict[str, JSONValue]]:
+    indep_curves: dict[str, JSONValue] = {}
+    indep_mde_by_j: dict[str, JSONValue] = {}
+    use_direct = cfg.independent_method == "direct_median_mc"
+    for j_arm in cfg.independent_j_grid:
+        curve: list[tuple[float, float]] = []
+        curve_json: list[JSONValue] = []
+        for eff in cfg.effect_grid:
+            shift = math.log1p(eff)
+            rejects = 0
+            for _ in range(cfg.trials):
+                if use_direct:
+                    b_jobs = [
+                        _sample_job_median(
+                            rng,
+                            shift=0.0,
+                            sigma_inter_log=sigma_inter_log,
+                            sigma_intra_log=sigma_intra_log,
+                            reps_per_job=cfg.reps_per_job,
+                        )
+                        for _ in range(j_arm)
+                    ]
+                    c_jobs = [
+                        _sample_job_median(
+                            rng,
+                            shift=shift,
+                            sigma_inter_log=sigma_inter_log,
+                            sigma_intra_log=sigma_intra_log,
+                            reps_per_job=cfg.reps_per_job,
+                        )
+                        for _ in range(j_arm)
+                    ]
+                else:
+                    b_jobs = [
+                        math.exp(rng.gauss(0.0, asymptotic_eff_job_sd_log)) for _ in range(j_arm)
+                    ]
+                    c_jobs = [
+                        math.exp(shift + rng.gauss(0.0, asymptotic_eff_job_sd_log))
+                        for _ in range(j_arm)
+                    ]
+                if mann_whitney_u(b_jobs, c_jobs).p_value < cfg.alpha:
+                    rejects += 1
+            pwr = rejects / cfg.trials
+            curve.append((eff, pwr))
+            curve_json.append({"effect": eff, "power": pwr})
+        indep_curves[str(j_arm)] = curve_json
+        indep_mde_by_j[str(j_arm)] = _find_mde(curve, cfg.target_power)
+    return indep_curves, indep_mde_by_j
 
 
 def estimate_power_and_mde(
@@ -831,12 +1007,25 @@ def estimate_power_and_mde(
     (``J``).
 
     - Emparejado: usa :func:`paired_sign_flip_test` sobre pares con ruido compartido de bloque.
-    - Independiente: usa :func:`mann_whitney_u` sobre **medianas de jobs independientes** (nunca
-      sobre repeticiones anidadas).
+    - Independiente: usa :func:`mann_whitney_u` sobre **medianas de jobs independientes**
+      simuladas directamente con ``reps_per_job`` repeticiones (``direct_median_mc``) o mediante
+      la aproximación normal asintótica con factor ``π/2`` (``asymptotic_normal_approx``).
     """
     cfg = PowerAnalysisConfig() if config is None else config
+    if not math.isfinite(sigma_inter_log) or not math.isfinite(sigma_intra_log):
+        raise ValueError("las desviaciones estándar deben ser finitas")
     if sigma_inter_log < 0.0 or sigma_intra_log < 0.0:
         raise ValueError("las desviaciones estándar no pueden ser negativas")
+    if sigma_inter_log == 0.0 and sigma_intra_log == 0.0:
+        return {
+            "status": "not_estimable",
+            "reason": (
+                "varianza nula (sigma_inter_log == 0 y sigma_intra_log == 0): "
+                "potencia/MDE no identificable"
+            ),
+            "reps_per_job": cfg.reps_per_job,
+            "independent_method": cfg.independent_method,
+        }
 
     rng = random.Random(derive_seed(cfg.seed, "power_mde"))  # noqa: S311 - simulación reproducible
     paired_curves: dict[str, JSONValue] = {}
@@ -873,35 +1062,39 @@ def estimate_power_and_mde(
         paired_curves[str(k_pairs)] = curve_json
         paired_mde_by_k[str(k_pairs)] = _find_mde(curve, cfg.target_power)
 
-    indep_curves: dict[str, JSONValue] = {}
-    indep_mde_by_j: dict[str, JSONValue] = {}
-    eff_job_sd = math.sqrt(
+    asymptotic_eff_job_sd_log = math.sqrt(
         sigma_inter_log**2 + (math.pi / 2.0) * (sigma_intra_log**2) / cfg.reps_per_job
     )
-    for j_arm in cfg.independent_j_grid:
-        curve = []
-        curve_json = []
-        for eff in cfg.effect_grid:
-            shift = math.log1p(eff)
-            rejects = 0
-            for _ in range(cfg.trials):
-                b_jobs = [math.exp(rng.gauss(0.0, eff_job_sd)) for _ in range(j_arm)]
-                c_jobs = [math.exp(shift + rng.gauss(0.0, eff_job_sd)) for _ in range(j_arm)]
-                mwu = mann_whitney_u(b_jobs, c_jobs)
-                if mwu.p_value < cfg.alpha:
-                    rejects += 1
-            pwr = rejects / cfg.trials
-            curve.append((eff, pwr))
-            curve_json.append({"effect": eff, "power": pwr})
-        indep_curves[str(j_arm)] = curve_json
-        indep_mde_by_j[str(j_arm)] = _find_mde(curve, cfg.target_power)
+    indep_curves, indep_mde_by_j = _simulate_independent_power(
+        rng,
+        cfg=cfg,
+        sigma_inter_log=sigma_inter_log,
+        sigma_intra_log=sigma_intra_log,
+        asymptotic_eff_job_sd_log=asymptotic_eff_job_sd_log,
+    )
 
     return {
+        "status": "estimable",
         "alpha": cfg.alpha,
         "target_power": cfg.target_power,
         "trials": cfg.trials,
+        "reps_per_job": cfg.reps_per_job,
+        "reps_unit": "single_arm_repetitions_per_job (R = K pares por brazo; A/A total = 2*K)",
+        "independent_method": cfg.independent_method,
+        "asymptotic_eff_job_sd_log": asymptotic_eff_job_sd_log,
         "sigma_inter_log": sigma_inter_log,
         "sigma_intra_log": sigma_intra_log,
+        "assumptions": [
+            "Modelo generador log-normal adimensional en ln(wall_s) con repeticiones "
+            "intra-job independientes.",
+            "En el diseño pareado el ruido compartido de bloque se cancela exactamente; "
+            "usar sigma_intra_log del ANOVA puede ser conservador si existe deriva intra-job.",
+            "direct_median_mc simula explícitamente la mediana muestral de reps_per_job "
+            "repeticiones por job independiente.",
+            "El factor π/2 en asymptotic_eff_job_sd_log / asymptotic_normal_approx corresponde "
+            "a la aproximación asintótica de la varianza de la mediana bajo normalidad en escala "
+            "logarítmica e independencia de las repeticiones.",
+        ],
         "paired_design": {
             "unit": "pair_within_job (K)",
             "test": "paired_sign_flip_test",
@@ -912,9 +1105,188 @@ def estimate_power_and_mde(
         "independent_design": {
             "unit": "independent_job_median (J_per_arm)",
             "test": "mann_whitney_u",
+            "method": cfg.independent_method,
+            "reps_per_job": cfg.reps_per_job,
             "curves_by_j_per_arm": indep_curves,
             "mde_by_j_per_arm": indep_mde_by_j,
         },
+    }
+
+
+def _normalize_architecture(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    return _ARCH_ALIASES.get(raw.strip().lower())
+
+
+def _architecture_of(job: Mapping[str, JSONValue], job_id: str) -> str:
+    env = job.get("environment")
+    os_arch: str | None = None
+    ci_arch: str | None = None
+    if isinstance(env, Mapping):
+        os_blk = env.get("os")
+        if isinstance(os_blk, Mapping):
+            os_arch = _normalize_architecture(os_blk.get("machine"))
+        ci_blk = env.get("ci")
+        if isinstance(ci_blk, Mapping):
+            ci_arch = _normalize_architecture(ci_blk.get("RUNNER_ARCH"))
+    if os_arch is not None and ci_arch is not None and os_arch != ci_arch:
+        raise ValueError(
+            f"{job_id}: discrepancia de arquitectura en environment "
+            f"(os.machine={os_arch!r}, ci.RUNNER_ARCH={ci_arch!r})"
+        )
+    arch = os_arch or ci_arch
+    if arch is None:
+        raise ValueError(f"{job_id}: arquitectura ausente o no reconocida en environment")
+    return arch
+
+
+def _extract_github_run_id(job: Mapping[str, JSONValue]) -> str | None:
+    env = job.get("environment")
+    if not isinstance(env, Mapping):
+        return None
+    ci_blk = env.get("ci")
+    if not isinstance(ci_blk, Mapping):
+        return None
+    run_id = ci_blk.get("GITHUB_RUN_ID")
+    if isinstance(run_id, str) and run_id.strip():
+        return run_id.strip()
+    return None
+
+
+def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> str:
+    if not jobs:
+        raise ValueError("no se recibieron jobs para analizar")
+
+    seen_ids: set[str] = set()
+    seen_run_idx: dict[tuple[str, int], str] = {}
+    ref_arch: str | None = None
+    ref_job_id: str = ""
+
+    for job in jobs:
+        raw_id = job.get("job_id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise ValueError("cada job debe tener un job_id no vacío")
+        job_id = raw_id.strip()
+        if job_id in seen_ids:
+            raise ValueError(
+                f"job_id duplicado detectado ({job_id!r}): las repeticiones anidadas no pueden "
+                "pasarse como jobs independientes (protección contra pseudorreplicación)"
+            )
+        seen_ids.add(job_id)
+
+        run_id = _extract_github_run_id(job)
+        job_idx = job.get("job_index")
+        if run_id is not None and isinstance(job_idx, int) and not isinstance(job_idx, bool):
+            key = (run_id, job_idx)
+            if key in seen_run_idx:
+                raise ValueError(
+                    f"combinación duplicada (GITHUB_RUN_ID={key[0]!r}, job_index={key[1]}) "
+                    f"entre {seen_run_idx[key]!r} y {job_id!r} "
+                    "(protección contra pseudorreplicación)"
+                )
+            seen_run_idx[key] = job_id
+
+        arch = _architecture_of(job, job_id)
+        if ref_arch is None:
+            ref_arch = arch
+            ref_job_id = job_id
+        elif arch != ref_arch:
+            raise ValueError(
+                f"{job_id}: arquitectura incompatible {arch!r}; se esperaba {ref_arch!r} "
+                f"(definida por {ref_job_id!r}); no mezclar x86_64 y ARM64"
+            )
+
+    return cast("str", ref_arch)
+
+
+def _validate_workload_metadata(
+    wl_block: Mapping[str, JSONValue],
+    workload_name: str,
+    job_id: str,
+    ref_params: Mapping[str, int] | None,
+) -> tuple[str, dict[str, int]]:
+    meta = wl_block.get("metadata")
+    if not isinstance(meta, Mapping):
+        raise ValueError(f"{job_id}/{workload_name}: metadata ausente o inválida")
+    wl_class = meta.get("workload_class")
+    if not isinstance(wl_class, str) or not wl_class.strip():
+        raise ValueError(f"{job_id}/{workload_name}: metadata.workload_class ausente o inválido")
+    wl_class = wl_class.strip()
+    if workload_name == "mem_stream_triad" and wl_class not in _VALID_MEMORY_CLASSES:
+        raise ValueError(
+            f"{job_id}/{workload_name}: metadata.workload_class inválido {wl_class!r}"
+        )
+
+    params: dict[str, int] = {}
+    for field in _WORKLOAD_REQUIRED_PARAMS[workload_name]:
+        val = meta.get(field)
+        if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+            raise ValueError(
+                f"{job_id}/{workload_name}: metadata.{field} debe ser entero >= 1; recibido {val!r}"
+            )
+        params[field] = val
+        if ref_params is not None and val != ref_params[field]:
+            raise ValueError(
+                f"{job_id}/{workload_name}: parámetro incompatible metadata.{field}={val!r}; "
+                f"se esperaba {ref_params[field]!r}"
+            )
+    return wl_class, params
+
+
+def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
+    if not cpu_samples_s:
+        return _not_estimable("sin muestras de cpu_s")
+    ordered = sorted(float(v) for v in cpu_samples_s)
+    med = percentile(ordered, 0.5)
+    iqr = percentile(ordered, 0.75) - percentile(ordered, 0.25)
+    zero_count = sum(1 for v in ordered if v == 0.0)
+    unique_vals = sorted({round(v, 9) for v in ordered})
+    steps = [b - a for a, b in zip(unique_vals, unique_vals[1:], strict=False) if b - a > 1e-9]
+    min_step = min(steps) if steps else None
+
+    quant_s: float | None = None
+    if (
+        min_step is not None
+        and min_step >= 0.005
+        and all(abs(v / min_step - round(v / min_step)) * min_step <= 1e-4 for v in unique_vals)
+    ):
+        quant_s = min_step
+
+    warnings: list[str] = [
+        "wall_s (time.perf_counter_ns()) es la métrica principal; cpu_s es auxiliar descriptiva."
+    ]
+    if zero_count > 0:
+        warnings.append(
+            f"{zero_count}/{len(ordered)} muestras con cpu_s == 0.0: resolución del reloj "
+            "insuficiente frente a la duración de la carga."
+        )
+    if quant_s is not None:
+        warnings.append(
+            f"Cuantización observada en cpu_s de ~{quant_s * 1e3:.1f} ms en estos datos "
+            "(no se generaliza automáticamente a otras plataformas)."
+        )
+    if med > 0.0 and min_step is not None and (min_step / med) >= 0.10:
+        warnings.append(
+            f"Paso mínimo observado ({min_step * 1e3:.1f} ms) >= 10 % de la mediana de cpu_s "
+            f"({med * 1e3:.1f} ms)."
+        )
+
+    return {
+        "primary_metric": "wall_s",
+        "wall_clock_source": "time.perf_counter_ns()",
+        "cpu_clock_source": "os.times() (user + system)",
+        "n_samples": len(ordered),
+        "min_s": ordered[0],
+        "median_s": med,
+        "max_s": ordered[-1],
+        "iqr_s": iqr,
+        "zero_count": zero_count,
+        "zero_fraction": zero_count / len(ordered),
+        "distinct_values_count": len(unique_vals),
+        "observed_min_step_s": min_step,
+        "detected_quantization_s": quant_s,
+        "warnings": warnings,
     }
 
 
@@ -929,56 +1301,108 @@ def _cpu_model_of(job: Mapping[str, JSONValue]) -> str:
     return "unknown"
 
 
-def _stratify_by_cpu_model(by_cpu: Mapping[str, Sequence[Sequence[float]]]) -> dict[str, JSONValue]:
+def _stratify_by_cpu_model(
+    by_cpu: Mapping[str, Sequence[Sequence[float]]],
+    classes_by_cpu: Mapping[str, set[str]],
+) -> dict[str, JSONValue]:
     stratified: dict[str, JSONValue] = {}
     for model, model_groups in sorted(by_cpu.items()):
         model_meds = [percentile(sorted(g), 0.5) for g in model_groups]
-        stratified[model] = {
+        wl_classes = sorted(classes_by_cpu[model])
+        is_homo = len(wl_classes) == 1
+        entry: dict[str, JSONValue] = {
             "n_jobs": len(model_groups),
+            "workload_classes": wl_classes,
+            "is_homogeneous_workload_class": is_homo,
             "median_of_medians_s": percentile(sorted(model_meds), 0.5),
             "inter_job_cv": _cv_stats(model_meds)["cv"] if len(model_meds) >= 2 else None,
         }
+        if not is_homo:
+            entry["note"] = (
+                "Descriptivo únicamente: mezcla distintas workload_class dentro del mismo "
+                "cpu.model; consultar 'strata' para inferencia compatible."
+            )
+        stratified[model] = entry
+    return stratified
+
+
+def _stratify_by_workload_class(
+    by_class: Mapping[str, Sequence[Sequence[float]]],
+    cpus_by_class: Mapping[str, set[str]],
+) -> dict[str, JSONValue]:
+    stratified: dict[str, JSONValue] = {}
+    for wl_class, class_groups in sorted(by_class.items()):
+        class_meds = [percentile(sorted(g), 0.5) for g in class_groups]
+        cpu_models = sorted(cpus_by_class[wl_class])
+        is_homo = len(cpu_models) == 1
+        entry: dict[str, JSONValue] = {
+            "n_jobs": len(class_groups),
+            "cpu_models": cpu_models,
+            "is_homogeneous_cpu_model": is_homo,
+            "median_of_medians_s": percentile(sorted(class_meds), 0.5),
+            "inter_job_cv": _cv_stats(class_meds)["cv"] if len(class_meds) >= 2 else None,
+        }
+        if not is_homo:
+            entry["note"] = (
+                "Descriptivo únicamente: mezcla distintos cpu.model dentro de la misma "
+                "workload_class; consultar 'strata' para inferencia compatible."
+            )
+        stratified[wl_class] = entry
     return stratified
 
 
 def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregación R07
     groups: Sequence[Sequence[float]],
     paired_jobs: Sequence[tuple[list[float], list[float]]],
-    workload_name: str,
+    stratum_key: str,
     *,
+    reps_per_job: int,
     root_seed: int,
     cluster_resamples: int,
     power_trials: int,
     run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     if len(groups) < 2:
+        reason = (
+            f"estrato {stratum_key!r} con n_jobs={len(groups)} (< 2): "
+            "se requieren al menos 2 jobs independientes para inferencia."
+        )
+        na = _not_estimable(reason)
         return {
-            "variance_log": None,
-            "variance_linear": None,
-            "cluster_bootstrap_95": None,
-            "aa_calibration": None,
-            "power_mde": None,
+            "inference_status": "not_estimable",
+            "inference_reason": reason,
+            "variance_log": na,
+            "variance_linear": na,
+            "cluster_bootstrap_95": na,
+            "aa_calibration": na,
+            "power_mde": na,
         }
     vd_log = decompose_variance(groups, scale="log")
     vd_lin = decompose_variance(groups, scale="linear")
     boot = cluster_bootstrap_variability(
         groups,
         resamples=cluster_resamples,
-        seed=derive_seed(root_seed, "boot", workload_name),
+        seed=derive_seed(root_seed, "boot", stratum_key),
     )
-    aa_cal = analyze_aa_calibration(paired_jobs, seed=derive_seed(root_seed, "aa", workload_name))
-    power: dict[str, JSONValue] | None = None
+    aa_cal = analyze_aa_calibration(paired_jobs, seed=derive_seed(root_seed, "aa", stratum_key))
     if run_power_analysis:
-        power = estimate_power_and_mde(
+        power: dict[str, JSONValue] = estimate_power_and_mde(
             sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
             sigma_intra_log=math.sqrt(vd_log.sigma_intra_sq),
             config=PowerAnalysisConfig(
-                seed=derive_seed(root_seed, "power", workload_name),
+                seed=derive_seed(root_seed, "power", stratum_key),
                 trials=power_trials,
                 sign_flip_permutations=200,
+                reps_per_job=reps_per_job,
             ),
         )
+    else:
+        power = _not_estimable(
+            "análisis de potencia desactivado por configuración (run_power_analysis=False)"
+        )
     return {
+        "inference_status": "estimable",
+        "inference_reason": None,
         "variance_log": vd_log.to_dict(),
         "variance_linear": vd_lin.to_dict(),
         "cluster_bootstrap_95": boot,
@@ -987,67 +1411,13 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
     }
 
 
-def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de agregación R07
-    jobs: Sequence[Mapping[str, JSONValue]],
-    workload_name: str,
-    *,
-    root_seed: int,
-    cluster_resamples: int,
-    power_trials: int,
-    run_power_analysis: bool,
+def _descriptive_block(
+    groups: Sequence[Sequence[float]],
+    intra_cvs: Sequence[float],
+    intra_rob_cvs: Sequence[float],
+    job_medians: Sequence[float],
 ) -> dict[str, JSONValue]:
-    groups: list[list[float]] = []
-    paired_jobs: list[tuple[list[float], list[float]]] = []
-    intra_cvs: list[float] = []
-    intra_rob_cvs: list[float] = []
-    job_medians: list[float] = []
-    by_cpu: dict[str, list[list[float]]] = {}
-    paired_reports: list[JSONValue] = []
-
-    for job in jobs:
-        job_id = str(job.get("job_id", "unknown"))
-        workloads = job.get("workloads")
-        if not isinstance(workloads, Mapping) or workload_name not in workloads:
-            raise ValueError(f"{job_id}: workload {workload_name!r} ausente")
-        wl_block = workloads[workload_name]
-        if not isinstance(wl_block, Mapping):
-            raise ValueError(f"{job_id}: bloque {workload_name!r} inválido")
-
-        arm_a, arm_b, p_idx, p_ord = _extract_pairs(wl_block, workload_name, job_id)
-        combined = arm_a + arm_b
-        st = _cv_stats(combined)
-        if st["cv"] is not None:
-            intra_cvs.append(st["cv"])
-        if st["cv_robust"] is not None:
-            intra_rob_cvs.append(st["cv_robust"])
-        job_medians.append(float(cast("float", st["median"])))
-        groups.append(combined)
-        paired_jobs.append((arm_a, arm_b))
-        by_cpu.setdefault(_cpu_model_of(job), []).append(combined)
-
-        pair_rep = compare_paired_samples(
-            arm_a,
-            arm_b,
-            pair_indices=p_idx,
-            pair_orders=p_ord,
-            metric="wall_s",
-            log_scale=True,
-            sign_flip_permutations=2_000,
-        )
-        paired_reports.append(
-            {"job_id": job_id, "verdict": pair_rep.verdict, "p": pair_rep.sign_flip.p_value}
-        )
-
     inter_stats = _cv_stats(job_medians) if len(job_medians) >= 2 else None
-    inference = _build_group_inference(
-        groups,
-        paired_jobs,
-        workload_name,
-        root_seed=root_seed,
-        cluster_resamples=cluster_resamples,
-        power_trials=power_trials,
-        run_power_analysis=run_power_analysis,
-    )
     return {
         "n_jobs": len(groups),
         "intra_job_cv_median": percentile(sorted(intra_cvs), 0.5) if intra_cvs else None,
@@ -1063,9 +1433,239 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         "inter_job_iqr_s": inter_stats["iqr"] if inter_stats is not None else None,
         "inter_job_cv": inter_stats["cv"] if inter_stats is not None else None,
         "inter_job_cv_robust": inter_stats["cv_robust"] if inter_stats is not None else None,
-        "stratified_by_cpu_model": _stratify_by_cpu_model(by_cpu),
+    }
+
+
+def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
+    strata_raw: Mapping[tuple[str, str], Mapping[str, Any]],
+    workload_name: str,
+    *,
+    root_seed: int,
+    cluster_resamples: int,
+    power_trials: int,
+    run_power_analysis: bool,
+) -> dict[str, JSONValue]:
+    strata_out: dict[str, JSONValue] = {}
+    for (cpu_model, wl_class), bkt in sorted(strata_raw.items()):
+        s_key = f"{cpu_model} | {wl_class}"
+        reps_arm = min(len(a) for a, _ in bkt["paired_jobs"])
+        s_desc = _descriptive_block(
+            bkt["groups"], bkt["intra_cvs"], bkt["intra_rob_cvs"], bkt["job_medians"]
+        )
+        s_inf = _build_group_inference(
+            bkt["groups"],
+            bkt["paired_jobs"],
+            f"{workload_name}:{s_key}",
+            reps_per_job=reps_arm,
+            root_seed=root_seed,
+            cluster_resamples=cluster_resamples,
+            power_trials=power_trials,
+            run_power_analysis=run_power_analysis,
+        )
+        strata_out[s_key] = {
+            "cpu_model": cpu_model,
+            "workload_class": wl_class,
+            "job_ids": bkt["job_ids"],
+            "reps_per_job_arm": reps_arm,
+            "samples_per_job_aa": reps_arm * 2,
+            **s_desc,
+            "cpu_time": _summarize_cpu_time(bkt["cpu_samples"]),
+            "in_job_paired_aa": bkt["paired_reports"],
+            **s_inf,
+        }
+    return strata_out
+
+
+def _top_level_inference(
+    strata_out: Mapping[str, JSONValue],
+) -> tuple[str, str | None, dict[str, JSONValue]]:
+    if len(strata_out) == 1:
+        only = cast("Mapping[str, JSONValue]", next(iter(strata_out.values())))
+        return (
+            "homogeneous",
+            None,
+            {
+                "inference_status": only["inference_status"],
+                "inference_reason": only["inference_reason"],
+                "variance_log": only["variance_log"],
+                "variance_linear": only["variance_linear"],
+                "cluster_bootstrap_95": only["cluster_bootstrap_95"],
+                "aa_calibration": only["aa_calibration"],
+                "power_mde": only["power_mde"],
+            },
+        )
+    reason = (
+        f"Mezcla heterogénea de {len(strata_out)} estratos incompatibles "
+        f"({', '.join(sorted(strata_out))}): no se combina inferencialmente ANOVA, ICC, "
+        "bootstrap, calibración A/A ni potencia; consultar 'strata'."
+    )
+    na = _not_estimable(reason)
+    return (
+        "descriptive_heterogeneous_pool",
+        reason,
+        {
+            "inference_status": "not_estimable",
+            "inference_reason": reason,
+            "variance_log": na,
+            "variance_linear": na,
+            "cluster_bootstrap_95": na,
+            "aa_calibration": na,
+            "power_mde": na,
+        },
+    )
+
+
+def _new_stratum_bucket() -> dict[str, Any]:
+    return {
+        "job_ids": [],
+        "groups": [],
+        "paired_jobs": [],
+        "intra_cvs": [],
+        "intra_rob_cvs": [],
+        "job_medians": [],
+        "cpu_samples": [],
+        "paired_reports": [],
+    }
+
+
+def _append_to_stratum(  # noqa: PLR0913 - agregación interna de un job en su estrato
+    bkt: dict[str, Any],
+    *,
+    job_id: str,
+    combined: list[float],
+    arm_a: list[float],
+    arm_b: list[float],
+    cv_val: float | None,
+    cv_rob: float | None,
+    med_val: float,
+    cpu_comb: list[float],
+    rep_row: dict[str, JSONValue],
+) -> None:
+    bkt["job_ids"].append(job_id)
+    bkt["groups"].append(combined)
+    bkt["paired_jobs"].append((arm_a, arm_b))
+    if cv_val is not None:
+        bkt["intra_cvs"].append(cv_val)
+    if cv_rob is not None:
+        bkt["intra_rob_cvs"].append(cv_rob)
+    bkt["job_medians"].append(med_val)
+    bkt["cpu_samples"].extend(cpu_comb)
+    bkt["paired_reports"].append(rep_row)
+
+
+def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de agregación R07
+    jobs: Sequence[Mapping[str, JSONValue]],
+    workload_name: str,
+    *,
+    root_seed: int,
+    cluster_resamples: int,
+    power_trials: int,
+    run_power_analysis: bool,
+) -> dict[str, JSONValue]:
+    groups: list[list[float]] = []
+    intra_cvs: list[float] = []
+    intra_rob_cvs: list[float] = []
+    job_medians: list[float] = []
+    all_cpu_samples: list[float] = []
+    by_cpu: dict[str, list[list[float]]] = {}
+    classes_by_cpu: dict[str, set[str]] = {}
+    by_class: dict[str, list[list[float]]] = {}
+    cpus_by_class: dict[str, set[str]] = {}
+    strata_raw: dict[tuple[str, str], dict[str, Any]] = {}
+    paired_reports: list[JSONValue] = []
+    ref_params: dict[str, int] | None = None
+
+    for job in jobs:
+        job_id = str(job.get("job_id", "unknown")).strip()
+        workloads = job.get("workloads")
+        if not isinstance(workloads, Mapping) or workload_name not in workloads:
+            raise ValueError(f"{job_id}: workload {workload_name!r} ausente")
+        wl_block = workloads[workload_name]
+        if not isinstance(wl_block, Mapping):
+            raise ValueError(f"{job_id}: bloque {workload_name!r} inválido")
+
+        wl_class, params = _validate_workload_metadata(wl_block, workload_name, job_id, ref_params)
+        if ref_params is None:
+            ref_params = params
+        arm_a, arm_b, cpu_a, cpu_b, p_idx, p_ord = _extract_pairs(wl_block, workload_name, job_id)
+        combined = arm_a + arm_b
+        cpu_comb = cpu_a + cpu_b
+        st = _cv_stats(combined)
+        cv_val, cv_rob = st["cv"], st["cv_robust"]
+        med_val = float(cast("float", st["median"]))
+        if cv_val is not None:
+            intra_cvs.append(cv_val)
+        if cv_rob is not None:
+            intra_rob_cvs.append(cv_rob)
+        job_medians.append(med_val)
+        groups.append(combined)
+        all_cpu_samples.extend(cpu_comb)
+
+        cpu_model = _cpu_model_of(job)
+        by_cpu.setdefault(cpu_model, []).append(combined)
+        classes_by_cpu.setdefault(cpu_model, set()).add(wl_class)
+        by_class.setdefault(wl_class, []).append(combined)
+        cpus_by_class.setdefault(wl_class, set()).add(cpu_model)
+
+        pair_rep = compare_paired_samples(
+            arm_a,
+            arm_b,
+            pair_indices=p_idx,
+            pair_orders=p_ord,
+            metric="wall_s",
+            log_scale=True,
+            sign_flip_permutations=2_000,
+        )
+        rep_row: dict[str, JSONValue] = {
+            "job_id": job_id,
+            "cpu_model": cpu_model,
+            "workload_class": wl_class,
+            "verdict": pair_rep.verdict,
+            "p": pair_rep.sign_flip.p_value,
+        }
+        paired_reports.append(rep_row)
+        _append_to_stratum(
+            strata_raw.setdefault((cpu_model, wl_class), _new_stratum_bucket()),
+            job_id=job_id,
+            combined=combined,
+            arm_a=arm_a,
+            arm_b=arm_b,
+            cv_val=cv_val,
+            cv_rob=cv_rob,
+            med_val=med_val,
+            cpu_comb=cpu_comb,
+            rep_row=rep_row,
+        )
+
+    strata_out = _finalize_strata(
+        strata_raw,
+        workload_name,
+        root_seed=root_seed,
+        cluster_resamples=cluster_resamples,
+        power_trials=power_trials,
+        run_power_analysis=run_power_analysis,
+    )
+    scope, hetero_warning, top_inf = _top_level_inference(strata_out)
+    is_homogeneous = scope == "homogeneous"
+    global_desc = _descriptive_block(groups, intra_cvs, intra_rob_cvs, job_medians)
+    cpu_summary = _summarize_cpu_time(all_cpu_samples)
+    return {
+        "is_homogeneous": is_homogeneous,
+        "workload_parameters": cast("dict[str, JSONValue]", ref_params or {}),
+        **global_desc,
+        "cpu_time": cpu_summary,
+        "global_descriptive": {
+            "scope": scope,
+            "is_homogeneous": is_homogeneous,
+            "warning": hetero_warning,
+            **global_desc,
+            "cpu_time": cpu_summary,
+        },
+        "stratified_by_cpu_model": _stratify_by_cpu_model(by_cpu, classes_by_cpu),
+        "stratified_by_workload_class": _stratify_by_workload_class(by_class, cpus_by_class),
+        "strata": strata_out,
         "in_job_paired_aa": paired_reports,
-        **inference,
+        **top_inf,
     }
 
 
@@ -1077,18 +1677,8 @@ def analyze_noise_campaign(
     power_trials: int = 200,
     run_power_analysis: bool = True,
 ) -> dict[str, JSONValue]:
-    """Analiza una colección de jobs independientes R07 (protegido contra pseudorreplicación)."""
-    if not jobs:
-        raise ValueError("no se recibieron jobs para analizar")
-
-    job_ids = [str(job.get("job_id", "")) for job in jobs]
-    if any(not jid for jid in job_ids):
-        raise ValueError("cada job debe tener un job_id no vacío")
-    if len(set(job_ids)) != len(job_ids):
-        raise ValueError(
-            "job_id duplicado detectado: las repeticiones anidadas no pueden pasarse como "
-            "jobs independientes (protección contra pseudorreplicación)"
-        )
+    """Analiza una colección de jobs independientes R07 (estratificado y sin pseudorreplicación)."""
+    arch = _validate_campaign_jobs(jobs)
 
     cpu_counts: dict[str, JSONValue] = {}
     for job in jobs:
@@ -1097,8 +1687,9 @@ def analyze_noise_campaign(
         cpu_counts[model] = prev + 1
 
     workloads_out: dict[str, JSONValue] = {}
+    workload_class_counts: dict[str, JSONValue] = {}
     for name in WORKLOAD_NAMES:
-        workloads_out[name] = _analyze_workload_across_jobs(
+        wb = _analyze_workload_across_jobs(
             jobs,
             name,
             root_seed=root_seed,
@@ -1106,53 +1697,119 @@ def analyze_noise_campaign(
             power_trials=power_trials,
             run_power_analysis=run_power_analysis,
         )
+        workloads_out[name] = wb
+        by_cls = cast("Mapping[str, Mapping[str, JSONValue]]", wb["stratified_by_workload_class"])
+        workload_class_counts[name] = {k: v["n_jobs"] for k, v in by_cls.items()}
 
     return {
         "schema": NOISE_ANALYSIS_SCHEMA,
+        "architecture": arch,
         "n_independent_jobs": len(jobs),
         "cpu_model_counts": cpu_counts,
+        "workload_class_counts": workload_class_counts,
         "workloads": workloads_out,
         "limitations": [
             "Una única ejecución de J jobs representa una ventana temporal limitada y no "
             "caracteriza por completo la variabilidad entre días.",
-            "Los resultados se estratifican por cpu.model; no mezclar x86_64 y ARM64.",
+            "La inferencia (ANOVA, ICC, bootstrap, A/A y potencia) solo se calcula dentro de "
+            "estratos compatibles (cpu.model, workload_class); no se mezclan SKUs ni clases de "
+            "memoria en la misma inferencia.",
+            "Los agregados globales de múltiples estratos son estrictamente descriptivos.",
+            "wall_s (perf_counter_ns) es la métrica temporal principal; cpu_s (os.times) es "
+            "descriptiva auxiliar y puede presentar cuantización dependiente de la plataforma.",
             "Los valores de warmup, repetitions y min_effect en METHODOLOGY.md permanecen "
             "provisionales hasta completar la campaña empírica.",
         ],
     }
 
 
+def _fmt_pct(val: object) -> str:
+    return "-" if not isinstance(val, int | float) or isinstance(val, bool) else f"{val:.2%}"
+
+
+def _fmt_ms(val: object) -> str:
+    return "-" if not isinstance(val, int | float) or isinstance(val, bool) else f"{val * 1e3:.2f}"
+
+
+def _fmt_icc(vd: object) -> str:
+    if not isinstance(vd, Mapping):
+        return "-"
+    if vd.get("status") == "not_estimable":
+        return "not_estimable"
+    icc = vd.get("icc_1_1")
+    return "-" if not isinstance(icc, int | float) or isinstance(icc, bool) else f"{icc:.3f}"
+
+
 def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
-    """Renderiza el resumen R07 en Markdown para ``$GITHUB_STEP_SUMMARY``."""
+    """Renderiza el resumen R07 en Markdown para ``$GITHUB_STEP_SUMMARY`` y ``report.md``."""
     n_jobs = analysis.get("n_independent_jobs", 0)
+    arch = analysis.get("architecture", "unknown")
     lines = [
-        f"# Caracterización del ruido de runners (R07, `J={n_jobs}`)",
+        f"# Caracterización del ruido de runners (R07, `J={n_jobs}`, `{arch}`)",
         "",
-        "| Workload | CV intra (med.) | CV intra rob. | Mediana inter (ms) | CV inter | ICC(1,1) |",
-        "|---|---:|---:|---:|---:|---:|",
+        "## 1. Resumen global (descriptivo cuando hay múltiples estratos)",
+        "",
+        "| Workload | Ámbito | CV intra (med.) | CV intra rob. "
+        "| Mediana inter (ms) | CV inter | ICC(1,1) |",
+        "|---|---|---:|---:|---:|---:|---:|",
     ]
     workloads = cast("Mapping[str, Any]", analysis.get("workloads", {}))
     for name in WORKLOAD_NAMES:
         wb = cast("Mapping[str, Any]", workloads.get(name, {}))
-        intra = wb.get("intra_job_cv_median")
-        intra_r = wb.get("intra_job_cv_robust_median")
-        med_s = wb.get("inter_job_median_s")
-        inter = wb.get("inter_job_cv")
-        vd = wb.get("variance_log")
-        icc: object = (
-            cast("Mapping[str, Any]", vd).get("icc_1_1") if isinstance(vd, Mapping) else None
-        )
-
-        def _pct(val: object) -> str:
-            return "-" if not isinstance(val, int | float) else f"{val:.2%}"
-
-        med_ms = "-" if not isinstance(med_s, int | float) else f"{med_s * 1e3:.2f}"
-        icc_s = "-" if not isinstance(icc, int | float) else f"{icc:.3f}"
+        scope = "homogéneo" if wb.get("is_homogeneous") else "descriptivo heterogéneo"
         lines.append(
-            f"| `{name}` | {_pct(intra)} | {_pct(intra_r)} | {med_ms} | {_pct(inter)} | {icc_s} |"
+            f"| `{name}` | {scope} | {_fmt_pct(wb.get('intra_job_cv_median'))} | "
+            f"{_fmt_pct(wb.get('intra_job_cv_robust_median'))} | "
+            f"{_fmt_ms(wb.get('inter_job_median_s'))} | {_fmt_pct(wb.get('inter_job_cv'))} | "
+            f"{_fmt_icc(wb.get('variance_log'))} |"
         )
-    lines.append("")
-    lines.append("## Limitaciones")
+
+    lines.extend(
+        [
+            "",
+            "## 2. Resultados por estrato compatible `(cpu.model, workload_class)`",
+            "",
+            "| Workload | `cpu.model` | `workload_class` | `J` | CV intra "
+            "| Mediana (ms) | CV inter | ICC(1,1) | Inferencia |",
+            "|---|---|---|---:|---:|---:|---:|---:|---|",
+        ]
+    )
+    for name in WORKLOAD_NAMES:
+        wb = cast("Mapping[str, Any]", workloads.get(name, {}))
+        strata = wb.get("strata", {})
+        if not isinstance(strata, Mapping):
+            continue
+        for s_data in strata.values():
+            sd = cast("Mapping[str, Any]", s_data)
+            lines.append(
+                f"| `{name}` | `{sd.get('cpu_model')}` | `{sd.get('workload_class')}` | "
+                f"{sd.get('n_jobs')} | {_fmt_pct(sd.get('intra_job_cv_median'))} | "
+                f"{_fmt_ms(sd.get('inter_job_median_s'))} | {_fmt_pct(sd.get('inter_job_cv'))} | "
+                f"{_fmt_icc(sd.get('variance_log'))} | `{sd.get('inference_status')}` |"
+            )
+
+    lines.extend(
+        [
+            "",
+            "## 3. Resumen descriptivo de `cpu_s` (auxiliar; métrica principal: `wall_s`)",
+            "",
+            "| Workload | `cpu_s` med. (ms) | Ceros | Cuantización detectada (ms) | Advertencias |",
+            "|---|---:|---:|---:|---|",
+        ]
+    )
+    for name in WORKLOAD_NAMES:
+        wb = cast("Mapping[str, Any]", workloads.get(name, {}))
+        ct = wb.get("cpu_time", {})
+        if not isinstance(ct, Mapping):
+            continue
+        zeros = f"{ct.get('zero_count', 0)}/{ct.get('n_samples', 0)}"
+        quant = _fmt_ms(ct.get("detected_quantization_s"))
+        warns = "; ".join(cast("Sequence[str]", ct.get("warnings", ())))
+        lines.append(
+            f"| `{name}` | {_fmt_ms(ct.get('median_s'))} | {zeros} | {quant} | {warns} |"
+        )
+
+    lines.extend(["", "## 4. Limitaciones"])
     for item in cast("Sequence[str]", analysis.get("limitations", ())):
         lines.append(f"- {item}")
     lines.append("")

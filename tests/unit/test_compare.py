@@ -464,3 +464,22 @@ def test_environment_mismatches_checks_ci_image_os_and_version() -> None:
     assert rep_ver.verdict == "inconclusive"
     assert rep_ver.environment_compatible is False
     assert "ci.ImageVersion" in rep_ver.reason
+
+
+def test_compare_results_same_job_rejects_mismatched_pairs_and_env() -> None:
+    base_10 = _synthetic_result([1.0 + 0.01 * i for i in range(10)])
+    cand_8 = _synthetic_result([0.9 + 0.01 * i for i in range(8)])
+    cand_other_cpu = _synthetic_result(
+        [0.9 + 0.01 * i for i in range(10)], cpu_model="AMD EPYC 9V45"
+    )
+    with pytest.raises(ValueError, match=r"igual número de pares"):
+        compare_results(base_10, cand_8, same_job=True)
+    with pytest.raises(ValueError, match=r"entornos compatibles"):
+        compare_results(base_10, cand_other_cpu, same_job=True)
+    with pytest.raises(ValueError, match=r"pair_orders"):
+        compare_results(
+            base_10,
+            _synthetic_result([0.9 + 0.01 * i for i in range(10)]),
+            same_job=True,
+            pair_orders=["XX"] * 10,  # type: ignore[list-item]
+        )

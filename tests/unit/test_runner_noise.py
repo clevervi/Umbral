@@ -36,6 +36,7 @@ from umbral.benchmarking.noise import (
     decompose_variance,
     estimate_power_and_mde,
     parse_cache_size_bytes,
+    render_noise_markdown,
 )
 from umbral.core.contracts import JSONValue
 
@@ -47,11 +48,36 @@ def _rng(seed: int) -> random.Random:
     return random.Random(seed)  # noqa: S311 - semilla determinista de test
 
 
-def _make_synthetic_job(
+def _default_workload_metadata(name: str, workload_class: str | None) -> dict[str, JSONValue]:
+    if name == "cpu_scalar_mix":
+        return {"workload_class": workload_class or "cpu-bound", "iterations": 160_000}
+    if name == "mem_stream_triad":
+        return {
+            "workload_class": workload_class or "streaming-memory workload",
+            "working_set_bytes": 128 * 1024 * 1024,
+            "passes": 8,
+        }
+    return {
+        "workload_class": workload_class or "quantum-reference-statevector",
+        "num_qubits": 12,
+        "layers": 40,
+    }
+
+
+def _make_synthetic_job(  # noqa: PLR0913 - fixture parametrizada de tests R07
     job_id: str,
     arm_pairs: dict[str, list[tuple[float, float]]],
     *,
     cpu_model: str = "AMD EPYC 7763",
+    architecture: str = "x86_64",
+    workload_classes: dict[str, str] | None = None,
+    metadata_overrides: dict[str, dict[str, JSONValue]] | None = None,
+    run_id: str | None = None,
+    job_index: int = 0,
+    check_ok: bool = True,
+    checksum: str | None = "0x1234",
+    cpu_s_quantize_s: float | None = None,
+    cpu_s_override: float | None = None,
 ) -> dict[str, JSONValue]:
     workloads: dict[str, JSONValue] = {}
     for name in WORKLOAD_NAMES:
@@ -59,30 +85,56 @@ def _make_synthetic_job(
         paired_samples: list[JSONValue] = []
         for idx, (va, vb) in enumerate(pairs):
             order = "AB" if idx % 2 == 0 else "BA"
+            ca = cpu_s_override if cpu_s_override is not None else va
+            cb = cpu_s_override if cpu_s_override is not None else vb
+            if cpu_s_quantize_s is not None:
+                ca = round(ca / cpu_s_quantize_s) * cpu_s_quantize_s
+                cb = round(cb / cpu_s_quantize_s) * cpu_s_quantize_s
+            arm_a: dict[str, JSONValue] = {
+                "wall_s": va,
+                "cpu_s": ca,
+                "peak_rss_bytes": 1.0,
+                "check_ok": check_ok,
+            }
+            arm_b: dict[str, JSONValue] = {
+                "wall_s": vb,
+                "cpu_s": cb,
+                "peak_rss_bytes": 1.0,
+                "check_ok": check_ok,
+            }
+            if checksum is not None:
+                arm_a["checksum"] = checksum
+                arm_b["checksum"] = checksum
             paired_samples.append(
-                {
-                    "pair_index": idx,
-                    "order_in_pair": order,
-                    "arm_a": {"wall_s": va, "cpu_s": va, "peak_rss_bytes": 1.0, "check_ok": True},
-                    "arm_b": {"wall_s": vb, "cpu_s": vb, "peak_rss_bytes": 1.0, "check_ok": True},
-                }
+                {"pair_index": idx, "order_in_pair": order, "arm_a": arm_a, "arm_b": arm_b}
             )
+        cls_override = workload_classes.get(name) if workload_classes else None
+        meta = _default_workload_metadata(name, cls_override)
+        if metadata_overrides and name in metadata_overrides:
+            meta.update(metadata_overrides[name])
         workloads[name] = {
             "name": name,
             "seed": 1,
-            "metadata": {},
+            "metadata": meta,
             "warmup_samples": [],
             "paired_samples": paired_samples,
         }
+    ci_blk: dict[str, JSONValue] = {"ImageOS": "ubuntu26"}
+    if run_id is not None:
+        ci_blk["GITHUB_RUN_ID"] = run_id
     return {
         "schema": NOISE_JOB_SCHEMA,
         "job_id": job_id,
-        "job_index": 0,
+        "job_index": job_index,
         "root_seed": 170001,
         "job_seed": 1,
         "warmup": 0,
         "repetitions": len(arm_pairs[WORKLOAD_NAMES[0]]),
-        "environment": {"cpu": {"model": cpu_model}, "ci": {"ImageOS": "ubuntu26"}},
+        "environment": {
+            "cpu": {"model": cpu_model},
+            "os": {"machine": architecture},
+            "ci": ci_blk,
+        },
         "cpu_cache": {"source": "unavailable", "entries": [], "llc_bytes": None},
         "workloads": workloads,
     }
@@ -403,3 +455,231 @@ def test_runner_noise_workflow_security_and_smoke_guard() -> None:
                 in_run = False
             else:
                 assert "${{ inputs." not in line, f"línea {idx}: interpolación directa en run:"
+
+
+def _scale_pairs(pairs: list[tuple[float, float]], factor: float) -> list[tuple[float, float]]:
+    return [(a * factor, b * factor) for a, b in pairs]
+
+
+def test_stratification_separates_memory_workload_classes() -> None:
+    rng = _rng(301)
+    raw_llc = _gen_hierarchical(rng, 4, 6, sigma_inter_log=0.0, sigma_intra_log=0.01)
+    raw_ram = _gen_hierarchical(rng, 4, 6, sigma_inter_log=0.0, sigma_intra_log=0.01)
+    jobs: list[dict[str, JSONValue]] = []
+    for i in range(4):
+        jobs.append(
+            _make_synthetic_job(
+                f"llc-{i}",
+                {
+                    "cpu_scalar_mix": raw_llc[i],
+                    "mem_stream_triad": _scale_pairs(raw_llc[i], 3.0),
+                    "quantum_ref_rt": raw_llc[i],
+                },
+                workload_classes={"mem_stream_triad": "streaming-memory workload"},
+            )
+        )
+        jobs.append(
+            _make_synthetic_job(
+                f"ram-{i}",
+                {
+                    "cpu_scalar_mix": raw_ram[i],
+                    "mem_stream_triad": _scale_pairs(raw_ram[i], 1.0),
+                    "quantum_ref_rt": raw_ram[i],
+                },
+                workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
+            )
+        )
+
+    out = analyze_noise_campaign(jobs, root_seed=301, cluster_resamples=40, power_trials=5)
+    mem: Any = out["workloads"]["mem_stream_triad"]  # type: ignore[index]
+    assert mem["is_homogeneous"] is False
+    assert mem["inference_status"] == "not_estimable"
+    assert mem["variance_log"]["status"] == "not_estimable"
+    assert mem["power_mde"]["status"] == "not_estimable"
+    assert mem["global_descriptive"]["scope"] == "descriptive_heterogeneous_pool"
+    assert mem["global_descriptive"]["warning"] is not None
+
+    s_ram = mem["strata"]["AMD EPYC 7763 | main-memory-exceeding-llc"]
+    s_llc = mem["strata"]["AMD EPYC 7763 | streaming-memory workload"]
+    assert s_ram["inference_status"] == "estimable"
+    assert s_llc["inference_status"] == "estimable"
+    assert s_ram["inter_job_median_s"] == pytest.approx(0.02, rel=0.05)
+    assert s_llc["inter_job_median_s"] == pytest.approx(0.06, rel=0.05)
+    # No se contaminan: varianza entre jobs nula dentro de cada clase.
+    assert s_ram["variance_log"]["icc_1_1"] < 0.2
+    assert s_llc["variance_log"]["icc_1_1"] < 0.2
+    # Propagación real de reps_per_job (= 6 pares/brazo, nunca 20).
+    assert s_ram["power_mde"]["reps_per_job"] == 6
+    assert s_llc["power_mde"]["reps_per_job"] == 6
+
+    md = render_noise_markdown(out)
+    assert "descriptivo heterogéneo" in md
+    assert "not_estimable" in md
+    assert "main-memory-exceeding-llc" in md
+    assert "streaming-memory workload" in md
+
+
+def test_stratification_separates_cpu_models_without_mixing_inference() -> None:
+    rng = _rng(302)
+    raw_epyc = _gen_hierarchical(rng, 4, 8, sigma_inter_log=0.0, sigma_intra_log=0.01)
+    raw_xeon = _gen_hierarchical(rng, 4, 8, sigma_inter_log=0.0, sigma_intra_log=0.01)
+    jobs = [
+        _make_synthetic_job(
+            f"epyc-{i}", dict.fromkeys(WORKLOAD_NAMES, raw_epyc[i]), cpu_model="AMD EPYC 9V45"
+        )
+        for i in range(4)
+    ] + [
+        _make_synthetic_job(
+            f"xeon-{i}",
+            dict.fromkeys(WORKLOAD_NAMES, _scale_pairs(raw_xeon[i], 2.5)),
+            cpu_model="Intel(R) Xeon(R) 6973P-C",
+        )
+        for i in range(4)
+    ]
+    out = analyze_noise_campaign(jobs, root_seed=302, cluster_resamples=40, power_trials=5)
+    cpu: Any = out["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    assert cpu["is_homogeneous"] is False
+    assert cpu["inference_status"] == "not_estimable"
+    assert cpu["cluster_bootstrap_95"]["status"] == "not_estimable"
+    assert cpu["aa_calibration"]["status"] == "not_estimable"
+    s_epyc = cpu["strata"]["AMD EPYC 9V45 | cpu-bound"]
+    s_xeon = cpu["strata"]["Intel(R) Xeon(R) 6973P-C | cpu-bound"]
+    assert s_epyc["inter_job_median_s"] == pytest.approx(0.02, rel=0.05)
+    assert s_xeon["inter_job_median_s"] == pytest.approx(0.05, rel=0.05)
+    assert s_epyc["variance_log"]["icc_1_1"] < 0.2
+    assert s_xeon["variance_log"]["icc_1_1"] < 0.2
+
+
+def test_insufficient_jobs_marks_not_estimable() -> None:
+    rng = _rng(303)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.05, sigma_intra_log=0.01)
+    single = [_make_synthetic_job("only-0", dict.fromkeys(WORKLOAD_NAMES, raw[0]))]
+    out_one = analyze_noise_campaign(single, run_power_analysis=False)
+    wb_one: Any = out_one["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    assert wb_one["inference_status"] == "not_estimable"
+    assert wb_one["variance_log"]["status"] == "not_estimable"
+    assert wb_one["inference_reason"]
+
+    pair = [
+        _make_synthetic_job(f"j-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(2)
+    ]
+    out_two = analyze_noise_campaign(pair, cluster_resamples=20, run_power_analysis=False)
+    wb_two: Any = out_two["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    assert wb_two["inference_status"] == "estimable"
+    part = wb_two["aa_calibration"]["job_level_independent_partitions"]
+    assert part["status"] == "not_estimable"
+
+
+def test_strict_integrity_rejects_bad_checks_arch_params_and_duplicates() -> None:
+    rng = _rng(304)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.05, sigma_intra_log=0.01)
+    good = _make_synthetic_job(
+        "good", dict.fromkeys(WORKLOAD_NAMES, raw[0]), run_id="99", job_index=0
+    )
+
+    bad_check = _make_synthetic_job(
+        "bad-chk", dict.fromkeys(WORKLOAD_NAMES, raw[1]), check_ok=False
+    )
+    with pytest.raises(ValueError, match=r"check_ok"):
+        analyze_noise_campaign([good, bad_check])
+
+    no_cs = _make_synthetic_job("no-cs", dict.fromkeys(WORKLOAD_NAMES, raw[1]), checksum=None)
+    with pytest.raises(ValueError, match=r"checksum"):
+        analyze_noise_campaign([good, no_cs])
+
+    arm_job = _make_synthetic_job(
+        "arm-0", dict.fromkeys(WORKLOAD_NAMES, raw[1]), architecture="arm64"
+    )
+    with pytest.raises(ValueError, match=r"arquitectura incompatible"):
+        analyze_noise_campaign([good, arm_job])
+
+    bad_param = _make_synthetic_job(
+        "bad-p",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        metadata_overrides={"mem_stream_triad": {"passes": 5}},
+    )
+    with pytest.raises(ValueError, match=r"passes"):
+        analyze_noise_campaign([good, bad_param])
+
+    dup_run = _make_synthetic_job(
+        "other-name", dict.fromkeys(WORKLOAD_NAMES, raw[1]), run_id="99", job_index=0
+    )
+    with pytest.raises(ValueError, match=r"GITHUB_RUN_ID"):
+        analyze_noise_campaign([good, dup_run])
+
+
+def test_power_config_validation_and_reps_per_job_behavior() -> None:
+    with pytest.raises(ValueError, match=r"reps_per_job"):
+        PowerAnalysisConfig(reps_per_job=0)
+    with pytest.raises(ValueError, match=r"reps_per_job"):
+        PowerAnalysisConfig(reps_per_job=-3)
+    with pytest.raises(ValueError, match=r"reps_per_job"):
+        PowerAnalysisConfig(reps_per_job=True)  # type: ignore[arg-type]
+
+    zero_out = estimate_power_and_mde(sigma_inter_log=0.0, sigma_intra_log=0.0)
+    assert zero_out["status"] == "not_estimable"
+
+    cfg_small = PowerAnalysisConfig(
+        effect_grid=(0.0, 0.05),
+        paired_k_grid=(6,),
+        independent_j_grid=(6,),
+        trials=80,
+        sign_flip_permutations=80,
+        reps_per_job=2,
+        independent_method="direct_median_mc",
+        seed=401,
+    )
+    cfg_large = PowerAnalysisConfig(
+        effect_grid=(0.0, 0.05),
+        paired_k_grid=(6,),
+        independent_j_grid=(6,),
+        trials=80,
+        sign_flip_permutations=80,
+        reps_per_job=30,
+        independent_method="asymptotic_normal_approx",
+        seed=401,
+    )
+    r_small: Any = estimate_power_and_mde(
+        sigma_inter_log=0.0, sigma_intra_log=0.05, config=cfg_small
+    )
+    r_large: Any = estimate_power_and_mde(
+        sigma_inter_log=0.0, sigma_intra_log=0.05, config=cfg_large
+    )
+    assert r_small["reps_per_job"] == 2
+    assert r_small["independent_method"] == "direct_median_mc"
+    assert r_large["reps_per_job"] == 30
+    assert r_large["independent_method"] == "asymptotic_normal_approx"
+    assert r_large["asymptotic_eff_job_sd_log"] < r_small["asymptotic_eff_job_sd_log"]
+    assert any("π/2" in a for a in r_small["assumptions"])
+    indep_s = r_small["independent_design"]["curves_by_j_per_arm"]["6"][1]["power"]
+    indep_l = r_large["independent_design"]["curves_by_j_per_arm"]["6"][1]["power"]
+    assert indep_l > indep_s
+
+
+def test_cpu_time_summary_detects_quantization_and_warnings() -> None:
+    rng = _rng(305)
+    raw = _gen_hierarchical(rng, 2, 6, sigma_inter_log=0.0, sigma_intra_log=0.15)
+    jobs = [
+        _make_synthetic_job(
+            f"q-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), cpu_s_quantize_s=0.01
+        )
+        for i in range(2)
+    ]
+    out = analyze_noise_campaign(jobs, cluster_resamples=20, run_power_analysis=False)
+    ct: Any = out["workloads"]["cpu_scalar_mix"]["cpu_time"]  # type: ignore[index]
+    assert ct["primary_metric"] == "wall_s"
+    assert ct["cpu_clock_source"] == "os.times() (user + system)"
+    assert ct["detected_quantization_s"] == pytest.approx(0.01, abs=1e-4)
+    assert any("10.0 ms" in w for w in ct["warnings"])
+    md = render_noise_markdown(out)
+    assert "cpu_s" in md
+    assert "10.00" in md
+
+    zero_jobs = [
+        _make_synthetic_job(f"z-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), cpu_s_override=0.0)
+        for i in range(2)
+    ]
+    z_out = analyze_noise_campaign(zero_jobs, cluster_resamples=20, run_power_analysis=False)
+    z_ct: Any = z_out["workloads"]["cpu_scalar_mix"]["cpu_time"]  # type: ignore[index]
+    assert z_ct["zero_count"] == z_ct["n_samples"]
+    assert any("cpu_s == 0.0" in w for w in z_ct["warnings"])

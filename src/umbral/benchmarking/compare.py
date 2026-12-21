@@ -1401,9 +1401,11 @@ def compare_results(  # noqa: PLR0913 - API pública compatible hacia atrás
 ) -> ComparisonReport:
     """Compara dos ``Result`` validados aplicando entorno (METHODOLOGY §3.6) y corrección (§3.5).
 
-    Cuando ``same_job=True`` y ambos resultados tienen el mismo número de repeticiones, utiliza
-    inferencia **emparejada** (:func:`compare_paired_samples`); en caso contrario conserva
-    :func:`compare_samples` (Mann-Whitney U para muestras independientes).
+    Cuando ``same_job=True``, exige entornos compatibles y el mismo número de pares (> 0) y utiliza
+    inferencia **emparejada** (:func:`compare_paired_samples`); si faltan pares, los tamaños
+    difieren o el entorno no coincide, lanza ``ValueError`` sin caer silenciosamente a
+    :func:`compare_samples`. Cuando ``same_job=False``, conserva Mann-Whitney U para muestras
+    independientes y devuelve ``inconclusive`` ante incompatibilidades de entorno.
     """
     cfg = CompareConfig() if config is None else config
     if any(metric not in row for row in baseline.metrics):
@@ -1413,7 +1415,15 @@ def compare_results(  # noqa: PLR0913 - API pública compatible hacia atrás
 
     b_vals = [row[metric] for row in baseline.metrics]
     c_vals = [row[metric] for row in candidate.metrics]
-    if same_job and len(b_vals) == len(c_vals):
+    if same_job:
+        diffs = _environment_mismatches(baseline.environment, candidate.environment)
+        if diffs:
+            raise ValueError(f"same_job=True requiere entornos compatibles ({'; '.join(diffs)})")
+        if not b_vals or len(b_vals) != len(c_vals):
+            raise ValueError(
+                "same_job=True requiere igual número de pares no vacío "
+                f"(baseline={len(b_vals)}, candidate={len(c_vals)})"
+            )
         all_positive = all(x > 0.0 for x in b_vals) and all(x > 0.0 for x in c_vals)
         report = compare_paired_samples(
             b_vals,
@@ -1424,21 +1434,21 @@ def compare_results(  # noqa: PLR0913 - API pública compatible hacia atrás
             config=cfg,
             log_scale=all_positive,
         ).to_comparison_report()
-    else:
-        report = compare_samples(
-            b_vals,
-            c_vals,
-            metric=metric,
-            config=cfg,
-            interleaved=same_job,
+        return _apply_correctness_gate(report, candidate.verdict)
+
+    report = compare_samples(
+        b_vals,
+        c_vals,
+        metric=metric,
+        config=cfg,
+        interleaved=False,
+    )
+    diffs = _environment_mismatches(baseline.environment, candidate.environment)
+    if diffs:
+        return replace(
+            report,
+            verdict="inconclusive",
+            environment_compatible=False,
+            reason=f"entorno incompatible fuera de A/B en mismo job ({'; '.join(diffs)})",
         )
-    if not same_job:
-        diffs = _environment_mismatches(baseline.environment, candidate.environment)
-        if diffs:
-            return replace(
-                report,
-                verdict="inconclusive",
-                environment_compatible=False,
-                reason=f"entorno incompatible fuera de A/B en mismo job ({'; '.join(diffs)})",
-            )
     return _apply_correctness_gate(report, candidate.verdict)
