@@ -242,6 +242,10 @@ def parse_cache_size_bytes(raw: str) -> int | None:
     return int(text) * mult
 
 
+_VALID_CACHE_TYPES: Final[frozenset[str]] = frozenset({"Data", "Unified", "Instruction"})
+_DATA_CACHE_TYPES: Final[frozenset[str]] = frozenset({"Data", "Unified"})
+
+
 def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
     """Lee niveles, tipos y tamaños de caché desde ``/sys/devices/system/cpu/cpu0/cache``."""
     root = Path("/sys/devices/system/cpu/cpu0/cache") if cache_root is None else cache_root
@@ -265,7 +269,6 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
         size_txt = _safe_read_text(index_dir / "size")
         level_val = int(level_txt) if level_txt is not None and level_txt.isdigit() else None
         size_bytes = parse_cache_size_bytes(size_txt) if size_txt is not None else None
-        type_norm = type_txt.lower() if type_txt is not None else ""
         entries.append(
             {
                 "index": index_dir.name,
@@ -280,11 +283,11 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
             or level_val < 1
             or size_bytes is None
             or size_bytes <= 0
-            or type_norm not in {"data", "unified", "instruction"}
+            or type_txt not in _VALID_CACHE_TYPES
         ):
             incomplete_entries.append(index_dir.name)
             continue
-        if type_norm not in {"data", "unified"}:
+        if type_txt not in _DATA_CACHE_TYPES:
             continue
         if level_val > max_level:
             max_level = level_val
@@ -318,6 +321,53 @@ def _safe_read_text(path: Path) -> str | None:
         return None
 
 
+def _parse_cache_entry(idx: int, raw_entry: object) -> tuple[int, str, int] | str:
+    if not isinstance(raw_entry, Mapping):
+        return f"entrada cpu_cache.entries[{idx}] malformada"
+    entry = cast("Mapping[str, Any]", raw_entry)
+    level = entry.get("level")
+    if isinstance(level, bool) or not isinstance(level, int) or level < 1:
+        return f"entrada cpu_cache.entries[{idx}].level inválido ({level!r})"
+    ctype = entry.get("type")
+    if not isinstance(ctype, str) or ctype not in _VALID_CACHE_TYPES:
+        return f"entrada cpu_cache.entries[{idx}].type inválido ({ctype!r})"
+    size_bytes = entry.get("size_bytes")
+    if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes <= 0:
+        return f"entrada cpu_cache.entries[{idx}].size_bytes inválido ({size_bytes!r})"
+    if "size_raw" in entry:
+        size_raw = entry["size_raw"]
+        if not isinstance(size_raw, str) or parse_cache_size_bytes(size_raw) != size_bytes:
+            return f"entrada cpu_cache.entries[{idx}].size_raw incoherente ({size_raw!r})"
+    return level, ctype, size_bytes
+
+
+def _llc_bytes_from_cache_entries(entries: object) -> tuple[int | None, str | None]:
+    if not isinstance(entries, Sequence) or isinstance(entries, str | bytes | bytearray):
+        return None, "cpu_cache.entries ausente o vacío"
+    items = cast("Sequence[Any]", entries)
+    if not items:
+        return None, "cpu_cache.entries ausente o vacío"
+
+    max_level = -1
+    derived_llc: int | None = None
+    for idx, raw_entry in enumerate(items):
+        parsed = _parse_cache_entry(idx, raw_entry)
+        if isinstance(parsed, str):
+            return None, parsed
+        level, ctype, size_bytes = parsed
+        if ctype not in _DATA_CACHE_TYPES:
+            continue
+        if level > max_level:
+            max_level = level
+            derived_llc = size_bytes
+        elif level == max_level and (derived_llc is None or size_bytes > derived_llc):
+            derived_llc = size_bytes
+
+    if derived_llc is None:
+        return None, "cpu_cache.entries no contiene cachés Data/Unified válidas"
+    return derived_llc, None
+
+
 def _memory_llc_unverified_reason(cache_info: Mapping[str, JSONValue]) -> str | None:
     source = cache_info.get("source")
     raw_reason = cache_info.get("unverified_reason")
@@ -332,6 +382,11 @@ def _memory_llc_unverified_reason(cache_info: Mapping[str, JSONValue]) -> str | 
     llc = cache_info.get("llc_bytes")
     if isinstance(llc, bool) or not isinstance(llc, int) or llc <= 0:
         return f"llc_bytes ausente o inválido ({llc!r})"
+    derived_llc, entries_err = _llc_bytes_from_cache_entries(cache_info.get("entries"))
+    if entries_err is not None or derived_llc is None:
+        return entries_err or "cpu_cache.entries inválido"
+    if llc != derived_llc:
+        return f"llc_bytes ({llc}) incoherente con cpu_cache.entries ({derived_llc})"
     return None
 
 

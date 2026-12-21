@@ -81,21 +81,43 @@ def _default_workload_metadata(name: str, workload_class: str | None) -> dict[st
     }
 
 
+def _make_verified_sysfs_cache(llc_bytes: int, size_raw: str) -> dict[str, JSONValue]:
+    return {
+        "source": "sysfs",
+        "entries": [
+            {"index": "index0", "level": 1, "type": "Data", "size_raw": "48K", "size_bytes": 49152},
+            {
+                "index": "index1",
+                "level": 1,
+                "type": "Instruction",
+                "size_raw": "32K",
+                "size_bytes": 32768,
+            },
+            {
+                "index": "index2",
+                "level": 2,
+                "type": "Unified",
+                "size_raw": "1024K",
+                "size_bytes": 1048576,
+            },
+            {
+                "index": "index3",
+                "level": 3,
+                "type": "Unified",
+                "size_raw": size_raw,
+                "size_bytes": llc_bytes,
+            },
+        ],
+        "llc_bytes": llc_bytes,
+        "unverified_reason": None,
+    }
+
+
 def _default_cpu_cache_for_class(mem_class: str) -> dict[str, JSONValue]:
     if mem_class == "main-memory-exceeding-llc":
-        return {
-            "source": "sysfs",
-            "entries": [],
-            "llc_bytes": 32 * 1024 * 1024,
-            "unverified_reason": None,
-        }
+        return _make_verified_sysfs_cache(32 * 1024 * 1024, "32768K")
     if mem_class == "streaming-memory workload":
-        return {
-            "source": "sysfs",
-            "entries": [],
-            "llc_bytes": 480 * 1024 * 1024,
-            "unverified_reason": None,
-        }
+        return _make_verified_sysfs_cache(480 * 1024 * 1024, "491520K")
     return {
         "source": "unavailable",
         "entries": [],
@@ -1003,7 +1025,7 @@ def test_m1_edge_cases_warmup_arch_cpu_and_params() -> None:
 
 
 def test_llc_unverified_classification_and_coherence() -> None:
-    verified = {"source": "sysfs", "llc_bytes": 32 * 1024 * 1024, "unverified_reason": None}
+    verified = _make_verified_sysfs_cache(32 * 1024 * 1024, "32768K")
     assert classify_memory_workload(64 * 1024 * 1024, verified) == "main-memory-exceeding-llc"
     assert classify_memory_workload(32 * 1024 * 1024, verified) == "streaming-memory workload"
     assert classify_memory_workload(16 * 1024 * 1024, verified) == "streaming-memory workload"
@@ -1041,7 +1063,7 @@ def test_llc_unverified_classification_and_coherence() -> None:
         "hi-fake",
         dict.fromkeys(WORKLOAD_NAMES, raw[1]),
         workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
-        cpu_cache_override={"source": "sysfs", "entries": [], "llc_bytes": 480 * 1024 * 1024},
+        cpu_cache_override=_make_verified_sysfs_cache(480 * 1024 * 1024, "491520K"),
     )
     with pytest.raises(ValueError, match=r"hi-fake.*incoherente"):
         analyze_noise_campaign([bad_hi], run_power_analysis=False)
@@ -1140,19 +1162,13 @@ def test_llc_provenance_requires_sysfs_and_clean_reason() -> None:
         == "llc-unverified"
     )
     # 4. source="sysfs" con unverified_reason no vacío -> llc-unverified.
-    err_cache: dict[str, JSONValue] = {
-        "source": "sysfs",
-        "llc_bytes": llc_32m,
-        "unverified_reason": "read error",
-    }
+    err_cache = _make_verified_sysfs_cache(llc_32m, "32768K")
+    err_cache["unverified_reason"] = "read error"
     assert classify_memory_workload(ws, err_cache) == "llc-unverified"
     # 5. source="sysfs" con unverified_reason=None (y vacío/espacios) -> verificada.
     for clean_reason in (None, "", "   "):
-        ok_cache: dict[str, JSONValue] = {
-            "source": "sysfs",
-            "llc_bytes": llc_32m,
-            "unverified_reason": clean_reason,
-        }
+        ok_cache = _make_verified_sysfs_cache(llc_32m, "32768K")
+        ok_cache["unverified_reason"] = clean_reason
         assert classify_memory_workload(ws, ok_cache) == "main-memory-exceeding-llc"
         assert classify_memory_workload(llc_32m, ok_cache) == "streaming-memory workload"
         assert classify_memory_workload(16 * 1024 * 1024, ok_cache) == "streaming-memory workload"
@@ -1221,3 +1237,203 @@ def test_capture_cpu_cache_rejects_incomplete_and_instruction_only(tmp_path: Pat
         assert cache_unav["llc_bytes"] is None
         assert cache_unav["unverified_reason"] is not None
         assert classify_memory_workload(ws, cache_unav) == "llc-unverified"
+
+
+def test_llc_entries_validation_rejects_missing_empty_malformed_and_mismatched() -> None:
+    ws = 128 * 1024 * 1024
+    llc_32m = 32 * 1024 * 1024
+
+    def _sysfs(entries: Any, *, llc: int = llc_32m) -> dict[str, JSONValue]:
+        return {"source": "sysfs", "entries": entries, "llc_bytes": llc, "unverified_reason": None}
+
+    # Caso reproducido: entries=[] con source="sysfs", llc_bytes positivo y sin razón.
+    assert classify_memory_workload(ws, _sysfs([])) == "llc-unverified"
+    # entries ausente y tipos no secuencia.
+    no_entries: dict[str, JSONValue] = {
+        "source": "sysfs",
+        "llc_bytes": llc_32m,
+        "unverified_reason": None,
+    }
+    assert classify_memory_workload(ws, no_entries) == "llc-unverified"
+    for bad_entries in (None, "index0", 123, {"level": 3}):
+        assert classify_memory_workload(ws, _sysfs(bad_entries)) == "llc-unverified"
+
+    # Entradas malformadas, nivel/tipo/tamaño inválidos, size_raw incoherente y solo Instruction.
+    invalid_cases: list[list[JSONValue]] = [
+        ["bad"],
+        [{}],
+        [None],
+        [{"level": True, "type": "Unified", "size_bytes": llc_32m}],
+        [{"level": 0, "type": "Unified", "size_bytes": llc_32m}],
+        [{"level": -1, "type": "Unified", "size_bytes": llc_32m}],
+        [{"level": "3", "type": "Unified", "size_bytes": llc_32m}],
+        [{"level": None, "type": "Unified", "size_bytes": llc_32m}],
+        [{"level": 3, "type": "Unknown", "size_bytes": llc_32m}],
+        [{"level": 3, "type": "data", "size_bytes": llc_32m}],
+        [{"level": 3, "type": "", "size_bytes": llc_32m}],
+        [{"level": 3, "type": None, "size_bytes": llc_32m}],
+        [{"level": 3, "type": "Unified", "size_bytes": 0}],
+        [{"level": 3, "type": "Unified", "size_bytes": -1024}],
+        [{"level": 3, "type": "Unified", "size_bytes": True}],
+        [{"level": 3, "type": "Unified", "size_bytes": "32M"}],
+        [{"level": 3, "type": "Unified", "size_bytes": None}],
+        [{"level": 3, "type": "Unified", "size_raw": "16M", "size_bytes": llc_32m}],
+        [
+            {"level": 1, "type": "Instruction", "size_raw": "32K", "size_bytes": 32768},
+            {"level": 2, "type": "Instruction", "size_raw": "32M", "size_bytes": llc_32m},
+        ],
+        [
+            {"level": 3, "type": "Unified", "size_raw": "32768K", "size_bytes": llc_32m},
+            {"level": 2, "type": "Unified", "size_raw": None, "size_bytes": None},
+        ],
+    ]
+    for bad in invalid_cases:
+        assert classify_memory_workload(ws, _sysfs(bad)) == "llc-unverified"
+
+    # llc_bytes resumido incoherente con la entrada Data/Unified del nivel más alto.
+    valid_entries = _make_verified_sysfs_cache(llc_32m, "32768K")["entries"]
+    assert classify_memory_workload(ws, _sysfs(valid_entries, llc=64 * 1024 * 1024)) == (
+        "llc-unverified"
+    )
+
+
+def test_llc_entries_valid_multilevel_smoke_compatible_and_campaign_rejection() -> None:
+    ws = 134217720
+    # Varios niveles y varias entradas en el nivel más alto: toma max(Data, Unified).
+    multilevel: dict[str, JSONValue] = {
+        "source": "sysfs",
+        "entries": [
+            {"index": "index0", "level": 1, "type": "Data", "size_raw": "48K", "size_bytes": 49152},
+            {
+                "index": "index1",
+                "level": 1,
+                "type": "Instruction",
+                "size_raw": "64K",
+                "size_bytes": 65536,
+            },
+            {
+                "index": "index2",
+                "level": 3,
+                "type": "Instruction",
+                "size_raw": "64M",
+                "size_bytes": 67108864,
+            },
+            {
+                "index": "index3",
+                "level": 3,
+                "type": "Data",
+                "size_raw": "16M",
+                "size_bytes": 16777216,
+            },
+            {
+                "index": "index4",
+                "level": 3,
+                "type": "Unified",
+                "size_raw": "32M",
+                "size_bytes": 33554432,
+            },
+        ],
+        "llc_bytes": 33554432,
+        "unverified_reason": None,
+    }
+    assert classify_memory_workload(ws, multilevel) == "main-memory-exceeding-llc"
+
+    # Esquemas compatibles con Smoke #1 y Smoke #2 (sin unverified_reason explícito).
+    smoke1: dict[str, JSONValue] = {
+        "source": "sysfs",
+        "entries": [
+            {"index": "index0", "level": 1, "type": "Data", "size_raw": "48K", "size_bytes": 49152},
+            {
+                "index": "index1",
+                "level": 1,
+                "type": "Instruction",
+                "size_raw": "32K",
+                "size_bytes": 32768,
+            },
+            {
+                "index": "index2",
+                "level": 2,
+                "type": "Unified",
+                "size_raw": "1024K",
+                "size_bytes": 1048576,
+            },
+            {
+                "index": "index3",
+                "level": 3,
+                "type": "Unified",
+                "size_raw": "32768K",
+                "size_bytes": 33554432,
+            },
+        ],
+        "llc_bytes": 33554432,
+    }
+    smoke2: dict[str, JSONValue] = {
+        "source": "sysfs",
+        "entries": [
+            {"index": "index0", "level": 1, "type": "Data", "size_raw": "48K", "size_bytes": 49152},
+            {
+                "index": "index1",
+                "level": 1,
+                "type": "Instruction",
+                "size_raw": "64K",
+                "size_bytes": 65536,
+            },
+            {
+                "index": "index2",
+                "level": 2,
+                "type": "Unified",
+                "size_raw": "2048K",
+                "size_bytes": 2097152,
+            },
+            {
+                "index": "index3",
+                "level": 3,
+                "type": "Unified",
+                "size_raw": "491520K",
+                "size_bytes": 503316480,
+            },
+        ],
+        "llc_bytes": 503316480,
+    }
+    assert classify_memory_workload(ws, smoke1) == "main-memory-exceeding-llc"
+    assert classify_memory_workload(ws, smoke2) == "streaming-memory workload"
+
+    rng = _rng(315)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    # Job válido compatible con Smoke #1 se acepta y conserva su estrato.
+    ok_job = _make_synthetic_job(
+        "smoke1-ok",
+        dict.fromkeys(WORKLOAD_NAMES, raw[0]),
+        workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
+        cpu_cache_override=smoke1,
+    )
+    ok_out = analyze_noise_campaign([ok_job], cluster_resamples=20, run_power_analysis=False)
+    mem_out: Any = ok_out["workloads"]["mem_stream_triad"]  # type: ignore[index]
+    assert "AMD EPYC 7763 | main-memory-exceeding-llc" in mem_out["strata"]
+
+    # Campaña rechaza entries=[] aunque workload_class coincida con el resumen falso.
+    fake_empty = _make_synthetic_job(
+        "empty-entries-fake",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
+        cpu_cache_override={
+            "source": "sysfs",
+            "entries": [],
+            "llc_bytes": 33554432,
+            "unverified_reason": None,
+        },
+    )
+    with pytest.raises(ValueError, match=r"empty-entries-fake.*llc-unverified"):
+        analyze_noise_campaign([fake_empty], run_power_analysis=False)
+
+    # Campaña rechaza entries válidas de 480 MiB cuando llc_bytes resume 32 MiB.
+    mismatch_cache = _make_verified_sysfs_cache(480 * 1024 * 1024, "491520K")
+    mismatch_cache["llc_bytes"] = 33554432
+    fake_mismatch = _make_synthetic_job(
+        "mismatch-llc-fake",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
+        cpu_cache_override=mismatch_cache,
+    )
+    with pytest.raises(ValueError, match=r"mismatch-llc-fake.*llc-unverified"):
+        analyze_noise_campaign([fake_mismatch], run_power_analysis=False)
