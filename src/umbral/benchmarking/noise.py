@@ -1330,8 +1330,7 @@ def _validate_expected_metadata(
             or not math.isfinite(float(exp_sum))
         ):
             raise ValueError(
-                f"{job_id}/{workload_name}: metadata.expected_sum ausente o no finito "
-                f"({exp_sum!r})"
+                f"{job_id}/{workload_name}: metadata.expected_sum ausente o no finito ({exp_sum!r})"
             )
         return
     zero_key = meta.get("zero_key")
