@@ -341,13 +341,18 @@ def test_paired_sign_flip_and_wilcoxon_exact_and_mc() -> None:
     assert wx_zero.p_value == 1.0
     assert wx_zero.zero_diffs == 4
 
-    # Separación estricta con n=8: 2/2^8 = 2/256 = 0.0078125.
+    # Separación estricta con n=8: 2/2^8 = 2/256 = 0.0078125 (mean, median y hodges_lehmann).
     base = [1.0 + 0.05 * i for i in range(8)]
     cand = [b * 1.15 for b in base]
     sf_ex = paired_sign_flip_test(base, cand, log_scale=True)
+    sf_hl = paired_sign_flip_test(base, cand, log_scale=True, statistic="hodges_lehmann")
+    sf_med = paired_sign_flip_test(base, cand, log_scale=True, statistic="median")
     wx_ex = wilcoxon_signed_rank(base, cand, log_scale=True)
     assert sf_ex.method == "paired_sign_flip_exact"
+    assert sf_ex.statistic_name == "mean"
     assert sf_ex.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
+    assert sf_hl.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
+    assert sf_med.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
     assert wx_ex.method == "wilcoxon_exact"
     assert wx_ex.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
     assert wx_ex.rank_biserial == pytest.approx(1.0)

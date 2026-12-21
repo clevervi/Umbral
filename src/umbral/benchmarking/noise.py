@@ -1023,7 +1023,13 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         by_cpu.setdefault(_cpu_model_of(job), []).append(combined)
 
         pair_rep = compare_paired_samples(
-            arm_a, arm_b, pair_indices=p_idx, pair_orders=p_ord, metric="wall_s", log_scale=True
+            arm_a,
+            arm_b,
+            pair_indices=p_idx,
+            pair_orders=p_ord,
+            metric="wall_s",
+            log_scale=True,
+            sign_flip_permutations=2_000,
         )
         paired_reports.append(
             {"job_id": job_id, "verdict": pair_rep.verdict, "p": pair_rep.sign_flip.p_value}

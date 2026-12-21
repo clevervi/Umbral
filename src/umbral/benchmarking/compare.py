@@ -677,12 +677,68 @@ def _count_abs_ties(values: Sequence[float]) -> int:
     return sum(cnt - 1 for cnt in seen.values() if cnt > 1)
 
 
+def _sign_flip_exact_extreme(
+    diffs: Sequence[float],
+    nonzero_indices: Sequence[int],
+    nonzero_vals: Sequence[float],
+    statistic: SignFlipStatistic,
+    threshold: float,
+    sum_threshold: float,
+) -> int:
+    total = 1 << len(nonzero_vals)
+    extreme = 0
+    if statistic == "mean":
+        for mask in range(total):
+            signed_sum = 0.0
+            for bit, val in enumerate(nonzero_vals):
+                signed_sum += -val if (mask >> bit) & 1 else val
+            if abs(signed_sum) >= sum_threshold:
+                extreme += 1
+        return extreme
+    work = list(diffs)
+    for mask in range(total):
+        for bit, pos in enumerate(nonzero_indices):
+            work[pos] = -diffs[pos] if (mask >> bit) & 1 else diffs[pos]
+        if abs(_pair_statistic(work, statistic)) >= threshold:
+            extreme += 1
+    return extreme
+
+
+def _sign_flip_mc_extreme(  # noqa: PLR0913 - helper interno
+    diffs: Sequence[float],
+    nonzero_indices: Sequence[int],
+    nonzero_vals: Sequence[float],
+    statistic: SignFlipStatistic,
+    threshold: float,
+    sum_threshold: float,
+    permutations: int,
+    seed: int,
+) -> int:
+    rng = random.Random(derive_seed(seed, "paired_sign_flip"))  # noqa: S311 - reproducible
+    extreme = 0
+    if statistic == "mean":
+        for _ in range(permutations):
+            signed_sum = 0.0
+            for val in nonzero_vals:
+                signed_sum += -val if rng.getrandbits(1) else val
+            if abs(signed_sum) >= sum_threshold:
+                extreme += 1
+        return extreme
+    work = list(diffs)
+    for _ in range(permutations):
+        for pos in nonzero_indices:
+            work[pos] = -diffs[pos] if rng.getrandbits(1) else diffs[pos]
+        if abs(_pair_statistic(work, statistic)) >= threshold:
+            extreme += 1
+    return extreme
+
+
 def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keyword-only
     baseline: Sequence[float],
     candidate: Sequence[float],
     *,
     log_scale: bool = True,
-    statistic: SignFlipStatistic = "hodges_lehmann",
+    statistic: SignFlipStatistic = "mean",
     max_exact_n: int = DEFAULT_SIGN_FLIP_MAX_EXACT,
     permutations: int = DEFAULT_SIGN_FLIP_PERMUTATIONS,
     seed: int = 0,
@@ -693,6 +749,8 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
     Bajo ``H0`` intercambiable dentro de cada par, invertir el signo de cada diferencia
     (o log-razón cuando ``log_scale=True``) deja invariante la distribución del estadístico.
 
+    - Por defecto usa ``statistic="mean"`` (test clásico de Fisher en ``O(n)`` por permutación);
+      ``"median"`` y ``"hodges_lehmann"`` siguen disponibles explícitamente.
     - Enumera exactamente las ``2**m`` asignaciones de signo sobre las ``m`` diferencias no
       nulas cuando ``m <= max_exact_n``.
     - Usa Monte Carlo determinista con corrección de Phipson-Smyth
@@ -708,10 +766,11 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
     b_vals, c_vals = _validate_paired_series(baseline, candidate, log_scale=log_scale)
     diffs = _paired_contrasts(b_vals, c_vals, log_scale=log_scale)
     nonzero_indices = [i for i, d in enumerate(diffs) if d != 0.0]
+    nonzero_vals = [diffs[i] for i in nonzero_indices]
     n_pairs = len(diffs)
     n_nonzero = len(nonzero_indices)
     zero_diffs = n_pairs - n_nonzero
-    tie_count = _count_abs_ties([diffs[i] for i in nonzero_indices])
+    tie_count = _count_abs_ties(nonzero_vals)
 
     if n_nonzero == 0:
         return PairedSignFlipResult(
@@ -729,16 +788,13 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
 
     observed = _pair_statistic(diffs, statistic)
     threshold = abs(observed) - _STAT_TIE_TOL
+    sum_threshold = abs(math.fsum(nonzero_vals)) - _STAT_TIE_TOL * n_pairs
 
     if n_nonzero <= max_exact_n:
         total = 1 << n_nonzero
-        extreme = 0
-        work = list(diffs)
-        for mask in range(total):
-            for bit, pos in enumerate(nonzero_indices):
-                work[pos] = -diffs[pos] if (mask >> bit) & 1 else diffs[pos]
-            if abs(_pair_statistic(work, statistic)) >= threshold:
-                extreme += 1
+        extreme = _sign_flip_exact_extreme(
+            diffs, nonzero_indices, nonzero_vals, statistic, threshold, sum_threshold
+        )
         return PairedSignFlipResult(
             n_pairs=n_pairs,
             n_nonzero=n_nonzero,
@@ -752,22 +808,16 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
             statistic_name=statistic,
         )
 
-    rng = random.Random(derive_seed(seed, "paired_sign_flip"))  # noqa: S311 - reproducible
-    extreme = 0
-    work = list(diffs)
-    for _ in range(permutations):
-        for pos in nonzero_indices:
-            work[pos] = -diffs[pos] if rng.getrandbits(1) else diffs[pos]
-        if abs(_pair_statistic(work, statistic)) >= threshold:
-            extreme += 1
-    p_val = (1.0 + extreme) / (1.0 + permutations)
+    extreme = _sign_flip_mc_extreme(
+        diffs, nonzero_indices, nonzero_vals, statistic, threshold, sum_threshold, permutations, seed
+    )
     return PairedSignFlipResult(
         n_pairs=n_pairs,
         n_nonzero=n_nonzero,
         zero_diffs=zero_diffs,
         tie_count=tie_count,
         observed_stat=observed,
-        p_value=min(1.0, p_val),
+        p_value=min(1.0, (1.0 + extreme) / (1.0 + permutations)),
         method="paired_sign_flip_mc",
         permutations_used=permutations,
         log_scale=log_scale,
