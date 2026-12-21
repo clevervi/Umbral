@@ -4,6 +4,9 @@
 name: runner-noise
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/runner-noise.yml"
   workflow_dispatch:
     inputs:
       mode:
@@ -61,6 +64,7 @@ jobs:
       - name: Validar entradas y calcular matriz
         id: plan
         env:
+          R07_EVENT: ${{ github.event_name }}
           R07_MODE: ${{ inputs.mode }}
           R07_JOBS: ${{ inputs.jobs }}
           R07_REPETITIONS: ${{ inputs.repetitions }}
@@ -72,33 +76,41 @@ jobs:
           import os
           import sys
 
-          mode = os.environ["R07_MODE"].strip()
-          if mode not in {"smoke", "campaign"}:
-              sys.exit(f"mode inválido: {mode!r}")
-
-          jobs_raw = os.environ["R07_JOBS"].strip()
-          if jobs_raw not in {"10", "20"}:
-              sys.exit(f"jobs inválido: {jobs_raw!r}")
-
-          def parse_int(name: str, lo: int, hi: int) -> int:
-              raw = os.environ[name].strip()
-              if not raw.isdigit():
-                  sys.exit(f"{name} debe ser entero no negativo; recibido {raw!r}")
-              val = int(raw)
-              if not (lo <= val <= hi):
-                  sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {val}")
-              return val
-
-          reps = parse_int("R07_REPETITIONS", 3, 40)
-          warmup = parse_int("R07_WARMUP", 0, 10)
-          root_seed = parse_int("R07_ROOT_SEED", 0, (1 << 64) - 1)
-
-          if mode == "smoke":
+          event = os.environ["R07_EVENT"].strip()
+          if event == "pull_request":
+              mode = "smoke"
               indices = [0]
               reps = 3
               warmup = 1
+              root_seed = 170001
           else:
-              indices = list(range(int(jobs_raw)))
+              mode = os.environ["R07_MODE"].strip()
+              if mode not in {"smoke", "campaign"}:
+                  sys.exit(f"mode inválido: {mode!r}")
+
+              jobs_raw = os.environ["R07_JOBS"].strip()
+              if jobs_raw not in {"10", "20"}:
+                  sys.exit(f"jobs inválido: {jobs_raw!r}")
+
+              def parse_int(name: str, lo: int, hi: int) -> int:
+                  raw = os.environ[name].strip()
+                  if not raw.isdigit():
+                      sys.exit(f"{name} debe ser entero no negativo; recibido {raw!r}")
+                  val = int(raw)
+                  if not (lo <= val <= hi):
+                      sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {val}")
+                  return val
+
+              reps = parse_int("R07_REPETITIONS", 3, 40)
+              warmup = parse_int("R07_WARMUP", 0, 10)
+              root_seed = parse_int("R07_ROOT_SEED", 0, (1 << 64) - 1)
+
+              if mode == "smoke":
+                  indices = [0]
+                  reps = 3
+                  warmup = 1
+              else:
+                  indices = list(range(int(jobs_raw)))
 
           out_path = os.environ["GITHUB_OUTPUT"]
           with open(out_path, "a", encoding="utf-8") as fh:
