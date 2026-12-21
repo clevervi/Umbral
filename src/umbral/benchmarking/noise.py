@@ -19,6 +19,7 @@ import json
 import math
 import os
 import random
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -80,13 +81,15 @@ WORKLOAD_NAMES: Final[tuple[str, ...]] = (
 )
 
 # Opción B (dirección operativa provisional): constantes fijas por campaña.
-# Intervalo observado en Smoke #1/#2: ~15-75 ms (objetivo operativo, no requisito de R07).
+# Ventana operativa provisional 15-75 ms sobre observaciones parciales (Smoke #2 completo en Xeon
+# y solo cpu_scalar_mix en Smoke #1 en EPYC; no es requisito de R07).
 DEFAULT_CPU_ITERATIONS: Final = 160_000
 DEFAULT_MEM_WORKING_SET_BYTES: Final = 128 * 1024 * 1024
 DEFAULT_MEM_PASSES: Final = 8
 DEFAULT_QUANTUM_QUBITS: Final = 12
 DEFAULT_QUANTUM_LAYERS: Final = 40
 
+R07_MIN_INDEPENDENT_JOBS: Final = 10
 DEFAULT_CLUSTER_RESAMPLES: Final = 2_000
 DEFAULT_TARGET_POWER: Final = 0.80
 _MASK_64: Final = 0xFFFFFFFFFFFFFFFF
@@ -94,6 +97,7 @@ _LCG_A: Final = 6364136223846793005
 _LCG_C: Final = 1442695040888963407
 _QUANTUM_RETURN_TOL: Final = 1e-10
 _Z_95: Final = 1.959963984540054
+_HEX64_RE: Final = re.compile(r"^0x[0-9a-f]{16}$")
 _INVALID_CHECKSUMS: Final = frozenset({"invalid", "missing_probs"})
 _VALID_MEMORY_CLASSES: Final = frozenset({"main-memory-exceeding-llc", "streaming-memory workload"})
 _WORKLOAD_REQUIRED_PARAMS: Final[dict[str, tuple[str, ...]]] = {
@@ -720,10 +724,47 @@ def _not_estimable(reason: str) -> dict[str, JSONValue]:
     return {"status": "not_estimable", "reason": reason}
 
 
+def _validate_expected_checksum(
+    workload_name: str,
+    checksum: str,
+    meta: Mapping[str, JSONValue],
+    ctx: str,
+) -> None:
+    if workload_name == "cpu_scalar_mix":
+        expected = meta.get("expected_checksum")
+        if not _HEX64_RE.fullmatch(checksum) or checksum != expected:
+            raise ValueError(
+                f"{ctx}: checksum {checksum!r} no coincide con expected_checksum {expected!r}"
+            )
+        return
+    try:
+        parsed = float(checksum)
+    except ValueError as exc:
+        raise ValueError(f"{ctx}: checksum no numérico {checksum!r}") from exc
+    if not math.isfinite(parsed):
+        raise ValueError(f"{ctx}: checksum no finito {checksum!r}")
+    if workload_name == "mem_stream_triad":
+        expected_sum = float(cast("float | int", meta["expected_sum"]))
+        tol = max(1e-9, abs(expected_sum) * 1e-11)
+        if abs(parsed - expected_sum) > tol:
+            raise ValueError(
+                f"{ctx}: checksum {checksum!r} fuera de tolerancia ({tol:.3e}) "
+                f"frente a expected_sum {expected_sum:.12e}"
+            )
+        return
+    if abs(parsed - 1.0) >= _QUANTUM_RETURN_TOL:
+        raise ValueError(
+            f"{ctx}: checksum cuántico {checksum!r} fuera de tolerancia "
+            f"({_QUANTUM_RETURN_TOL:.1e}) respecto a 1.0"
+        )
+
+
 def _validate_arm_sample(
     arm: object,
     ctx: str,
     *,
+    workload_name: str,
+    meta: Mapping[str, JSONValue],
     require_timing: bool = True,
 ) -> tuple[float, float]:
     if not isinstance(arm, Mapping):
@@ -734,6 +775,7 @@ def _validate_arm_sample(
     checksum = arm_map.get("checksum")
     if not isinstance(checksum, str) or not checksum.strip() or checksum in _INVALID_CHECKSUMS:
         raise ValueError(f"{ctx}: checksum ausente o inválido ({checksum!r})")
+    _validate_expected_checksum(workload_name, checksum.strip(), meta, ctx)
     if not require_timing:
         return 0.0, 0.0
     wall = arm_map.get("wall_s")
@@ -755,23 +797,39 @@ def _validate_warmup_samples(
     workload_block: Mapping[str, JSONValue],
     workload_name: str,
     job_id: str,
+    *,
+    meta: Mapping[str, JSONValue],
+    expected_warmup: int,
 ) -> None:
     warm = workload_block.get("warmup_samples")
     if warm is None:
+        if expected_warmup > 0:
+            raise ValueError(
+                f"{job_id}/{workload_name}: warmup_samples ausente; se esperaban {expected_warmup}"
+            )
         return
     if not isinstance(warm, list):
         raise ValueError(f"{job_id}/{workload_name}: warmup_samples debe ser una lista")
+    if len(warm) != expected_warmup:
+        raise ValueError(
+            f"{job_id}/{workload_name}: len(warmup_samples)={len(warm)} "
+            f"no coincide con warmup declarado ({expected_warmup})"
+        )
     for idx, item in enumerate(warm):
         if not isinstance(item, Mapping):
             raise ValueError(f"{job_id}/{workload_name}: warmup_samples[{idx}] mal formado")
         _validate_arm_sample(
             item.get("arm_a"),
             f"{job_id}/{workload_name}/warmup {idx}/arm_a",
+            workload_name=workload_name,
+            meta=meta,
             require_timing=False,
         )
         _validate_arm_sample(
             item.get("arm_b"),
             f"{job_id}/{workload_name}/warmup {idx}/arm_b",
+            workload_name=workload_name,
+            meta=meta,
             require_timing=False,
         )
 
@@ -780,11 +838,22 @@ def _extract_pairs(
     workload_block: Mapping[str, JSONValue],
     workload_name: str,
     job_id: str,
+    *,
+    meta: Mapping[str, JSONValue],
+    expected_warmup: int,
+    expected_reps: int,
 ) -> tuple[list[float], list[float], list[float], list[float], list[int], list[PairOrderLabel]]:
-    _validate_warmup_samples(workload_block, workload_name, job_id)
+    _validate_warmup_samples(
+        workload_block, workload_name, job_id, meta=meta, expected_warmup=expected_warmup
+    )
     raw_pairs = workload_block.get("paired_samples")
     if not isinstance(raw_pairs, list) or len(raw_pairs) < 2:
         raise ValueError(f"{job_id}/{workload_name}: paired_samples ausente o < 2 pares")
+    if len(raw_pairs) != expected_reps:
+        raise ValueError(
+            f"{job_id}/{workload_name}: len(paired_samples)={len(raw_pairs)} "
+            f"no coincide con repetitions declarado ({expected_reps})"
+        )
 
     indices: list[int] = []
     orders: list[PairOrderLabel] = []
@@ -802,10 +871,16 @@ def _extract_pairs(
         if order not in ("AB", "BA"):
             raise ValueError(f"{job_id}/{workload_name}: order_in_pair inválido {order!r}")
         wa, ca = _validate_arm_sample(
-            item.get("arm_a"), f"{job_id}/{workload_name}/par {p_idx}/arm_a"
+            item.get("arm_a"),
+            f"{job_id}/{workload_name}/par {p_idx}/arm_a",
+            workload_name=workload_name,
+            meta=meta,
         )
         wb, cb = _validate_arm_sample(
-            item.get("arm_b"), f"{job_id}/{workload_name}/par {p_idx}/arm_b"
+            item.get("arm_b"),
+            f"{job_id}/{workload_name}/par {p_idx}/arm_b",
+            workload_name=workload_name,
+            meta=meta,
         )
         indices.append(p_idx)
         orders.append(order)
@@ -1156,13 +1231,41 @@ def _extract_github_run_id(job: Mapping[str, JSONValue]) -> str | None:
     return None
 
 
-def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> str:
+def _validate_job_protocol(
+    job: Mapping[str, JSONValue],
+    job_id: str,
+    ref_warmup: int | None,
+    ref_reps: int | None,
+    ref_job_id: str,
+) -> tuple[int, int]:
+    warmup = job.get("warmup")
+    if isinstance(warmup, bool) or not isinstance(warmup, int) or warmup < 0:
+        raise ValueError(f"{job_id}: warmup debe ser entero >= 0; recibido {warmup!r}")
+    reps = job.get("repetitions")
+    if isinstance(reps, bool) or not isinstance(reps, int) or reps < 2:
+        raise ValueError(f"{job_id}: repetitions debe ser entero >= 2; recibido {reps!r}")
+    if ref_warmup is not None and warmup != ref_warmup:
+        raise ValueError(
+            f"{job_id}: warmup incompatible ({warmup}); se esperaba {ref_warmup} "
+            f"(definido por {ref_job_id!r}); no mezclar configuraciones Smoke y Campaign"
+        )
+    if ref_reps is not None and reps != ref_reps:
+        raise ValueError(
+            f"{job_id}: repetitions incompatible (K={reps}); se esperaba K={ref_reps} "
+            f"(definido por {ref_job_id!r}); no mezclar configuraciones Smoke y Campaign"
+        )
+    return warmup, reps
+
+
+def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> tuple[str, int, int]:
     if not jobs:
         raise ValueError("no se recibieron jobs para analizar")
 
     seen_ids: set[str] = set()
     seen_run_idx: dict[tuple[str, int], str] = {}
     ref_arch: str | None = None
+    ref_warmup: int | None = None
+    ref_reps: int | None = None
     ref_job_id: str = ""
 
     for job in jobs:
@@ -1190,8 +1293,11 @@ def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> str:
             seen_run_idx[key] = job_id
 
         arch = _architecture_of(job, job_id)
+        warmup, reps = _validate_job_protocol(job, job_id, ref_warmup, ref_reps, ref_job_id)
         if ref_arch is None:
             ref_arch = arch
+            ref_warmup = warmup
+            ref_reps = reps
             ref_job_id = job_id
         elif arch != ref_arch:
             raise ValueError(
@@ -1199,7 +1305,52 @@ def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> str:
                 f"(definida por {ref_job_id!r}); no mezclar x86_64 y ARM64"
             )
 
-    return cast("str", ref_arch)
+    return cast("str", ref_arch), cast("int", ref_warmup), cast("int", ref_reps)
+
+
+def _validate_expected_metadata(
+    meta: Mapping[str, JSONValue],
+    workload_name: str,
+    params: Mapping[str, int],
+    job_id: str,
+) -> None:
+    if workload_name == "cpu_scalar_mix":
+        exp_cs = meta.get("expected_checksum")
+        if not isinstance(exp_cs, str) or not _HEX64_RE.fullmatch(exp_cs):
+            raise ValueError(
+                f"{job_id}/{workload_name}: metadata.expected_checksum ausente o inválido "
+                f"({exp_cs!r}; esperado formato 0x + 16 dígitos hex)"
+            )
+        return
+    if workload_name == "mem_stream_triad":
+        exp_sum = meta.get("expected_sum")
+        if (
+            isinstance(exp_sum, bool)
+            or not isinstance(exp_sum, int | float)
+            or not math.isfinite(float(exp_sum))
+        ):
+            raise ValueError(
+                f"{job_id}/{workload_name}: metadata.expected_sum ausente o no finito "
+                f"({exp_sum!r})"
+            )
+        return
+    zero_key = meta.get("zero_key")
+    expected_zero = "0" * params["num_qubits"]
+    if zero_key != expected_zero:
+        raise ValueError(
+            f"{job_id}/{workload_name}: metadata.zero_key inválido ({zero_key!r}; "
+            f"se esperaba {expected_zero!r})"
+        )
+    if "engine" in meta and meta["engine"] != "reference":
+        raise ValueError(
+            f"{job_id}/{workload_name}: metadata.engine inválido ({meta['engine']!r}; "
+            "se esperaba 'reference')"
+        )
+    if "precision" in meta and meta["precision"] != "complex128":
+        raise ValueError(
+            f"{job_id}/{workload_name}: metadata.precision inválido ({meta['precision']!r}; "
+            "se esperaba 'complex128')"
+        )
 
 
 def _validate_workload_metadata(
@@ -1207,7 +1358,7 @@ def _validate_workload_metadata(
     workload_name: str,
     job_id: str,
     ref_params: Mapping[str, int] | None,
-) -> tuple[str, dict[str, int]]:
+) -> tuple[str, dict[str, int], Mapping[str, JSONValue]]:
     meta = wl_block.get("metadata")
     if not isinstance(meta, Mapping):
         raise ValueError(f"{job_id}/{workload_name}: metadata ausente o inválida")
@@ -1231,7 +1382,8 @@ def _validate_workload_metadata(
                 f"{job_id}/{workload_name}: parámetro incompatible metadata.{field}={val!r}; "
                 f"se esperaba {ref_params[field]!r}"
             )
-    return wl_class, params
+    _validate_expected_metadata(meta, workload_name, params, job_id)
+    return wl_class, params, meta
 
 
 def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
@@ -1245,13 +1397,13 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
     steps = [b - a for a, b in pairwise(unique_vals) if b - a > 1e-9]
     min_step = min(steps) if steps else None
 
-    quant_s: float | None = None
+    inferred_quant_s: float | None = None
     if (
         min_step is not None
         and min_step >= 0.005
         and all(abs(v / min_step - round(v / min_step)) * min_step <= 1e-4 for v in unique_vals)
     ):
-        quant_s = min_step
+        inferred_quant_s = min_step
 
     warnings: list[JSONValue] = [
         "wall_s (time.perf_counter_ns()) es la métrica principal; cpu_s es auxiliar descriptiva."
@@ -1261,10 +1413,11 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
             f"{zero_count}/{len(ordered)} muestras con cpu_s == 0.0: resolución del reloj "
             "insuficiente frente a la duración de la carga."
         )
-    if quant_s is not None:
+    if inferred_quant_s is not None:
         warnings.append(
-            f"Cuantización observada en cpu_s de ~{quant_s * 1e3:.1f} ms en estos datos "
-            "(no se generaliza automáticamente a otras plataformas)."
+            f"Paso mínimo discreto observado en cpu_s de ~{inferred_quant_s * 1e3:.1f} ms "
+            "(cuantización inferida como hipótesis; puede ser un múltiplo de la resolución real "
+            "del reloj y no se generaliza a otras plataformas)."
         )
     if med > 0.0 and min_step is not None and (min_step / med) >= 0.10:
         warnings.append(
@@ -1276,6 +1429,12 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
         "primary_metric": "wall_s",
         "wall_clock_source": "time.perf_counter_ns()",
         "cpu_clock_source": "os.times() (user + system)",
+        "clock_resolution_verified": False,
+        "clock_resolution_s": None,
+        "resolution_note": (
+            "observed_min_step_s es el paso mínimo discreto observado entre muestras y puede ser "
+            "un múltiplo de la resolución real del reloj del SO; no demuestra un tick exacto."
+        ),
         "n_samples": len(ordered),
         "min_s": ordered[0],
         "median_s": med,
@@ -1285,7 +1444,7 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
         "zero_fraction": zero_count / len(ordered),
         "distinct_values_count": len(unique_vals),
         "observed_min_step_s": min_step,
-        "detected_quantization_s": quant_s,
+        "inferred_quantization_step_s": inferred_quant_s,
         "warnings": warnings,
     }
 
@@ -1436,10 +1595,39 @@ def _descriptive_block(
     }
 
 
+def _sample_adequacy(n_jobs: int, *, inference_status: str, label: str) -> dict[str, JSONValue]:
+    comp_est = inference_status == "estimable"
+    meets_10 = n_jobs >= R07_MIN_INDEPENDENT_JOBS
+    if not comp_est:
+        level = "not_estimable"
+        note = f"{label}: no estimable computacionalmente (n_jobs={n_jobs})."
+    elif meets_10:
+        level = "meets_min_10_jobs"
+        note = (
+            f"{label}: n_jobs={n_jobs} alcanza el umbral de referencia de >= 10 jobs "
+            "del alcance de Issue #17 (no implica por sí solo el cierre de R07)."
+        )
+    else:
+        level = "exploratory"
+        note = (
+            f"{label}: evidencia exploratoria (n_jobs={n_jobs} < 10); estimable "
+            "computacionalmente pero insuficiente frente al umbral de >= 10 jobs de Issue #17."
+        )
+    return {
+        "n_jobs": n_jobs,
+        "min_jobs_reference": R07_MIN_INDEPENDENT_JOBS,
+        "computationally_estimable": comp_est,
+        "meets_min_10_jobs": meets_10,
+        "evidence_level": level,
+        "note": note,
+    }
+
+
 def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
     strata_raw: Mapping[tuple[str, str], Mapping[str, Any]],
     workload_name: str,
     *,
+    expected_reps: int,
     root_seed: int,
     cluster_resamples: int,
     power_trials: int,
@@ -1448,7 +1636,13 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
     strata_out: dict[str, JSONValue] = {}
     for (cpu_model, wl_class), bkt in sorted(strata_raw.items()):
         s_key = f"{cpu_model} | {wl_class}"
-        reps_arm = min(len(a) for a, _ in bkt["paired_jobs"])
+        rep_counts = {len(a) for a, _ in bkt["paired_jobs"]}
+        if len(rep_counts) != 1 or next(iter(rep_counts)) != expected_reps:
+            raise ValueError(
+                f"{workload_name}:{s_key}: K inconsistente entre jobs ({sorted(rep_counts)}); "
+                f"se esperaba {expected_reps}"
+            )
+        reps_arm = expected_reps
         s_desc = _descriptive_block(
             bkt["groups"], bkt["intra_cvs"], bkt["intra_rob_cvs"], bkt["job_medians"]
         )
@@ -1462,6 +1656,11 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
             power_trials=power_trials,
             run_power_analysis=run_power_analysis,
         )
+        adequacy = _sample_adequacy(
+            len(bkt["groups"]),
+            inference_status=cast("str", s_inf["inference_status"]),
+            label=f"estrato {s_key}",
+        )
         strata_out[s_key] = {
             "cpu_model": cpu_model,
             "workload_class": wl_class,
@@ -1471,6 +1670,10 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
             **s_desc,
             "cpu_time": _summarize_cpu_time(bkt["cpu_samples"]),
             "in_job_paired_aa": bkt["paired_reports"],
+            "computationally_estimable": adequacy["computationally_estimable"],
+            "meets_min_10_jobs": adequacy["meets_min_10_jobs"],
+            "evidence_level": adequacy["evidence_level"],
+            "sample_adequacy": adequacy,
             **s_inf,
         }
     return strata_out
@@ -1553,10 +1756,24 @@ def _append_to_stratum(  # noqa: PLR0913 - agregación interna de un job en su e
     bkt["paired_reports"].append(rep_row)
 
 
+def _get_workload_block(
+    job: Mapping[str, JSONValue], workload_name: str, job_id: str
+) -> Mapping[str, JSONValue]:
+    workloads = job.get("workloads")
+    if not isinstance(workloads, Mapping) or workload_name not in workloads:
+        raise ValueError(f"{job_id}: workload {workload_name!r} ausente")
+    wl_block = workloads[workload_name]
+    if not isinstance(wl_block, Mapping):
+        raise ValueError(f"{job_id}: bloque {workload_name!r} inválido")
+    return wl_block
+
+
 def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de agregación R07
     jobs: Sequence[Mapping[str, JSONValue]],
     workload_name: str,
     *,
+    expected_warmup: int,
+    expected_reps: int,
     root_seed: int,
     cluster_resamples: int,
     power_trials: int,
@@ -1577,17 +1794,21 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
 
     for job in jobs:
         job_id = str(job.get("job_id", "unknown")).strip()
-        workloads = job.get("workloads")
-        if not isinstance(workloads, Mapping) or workload_name not in workloads:
-            raise ValueError(f"{job_id}: workload {workload_name!r} ausente")
-        wl_block = workloads[workload_name]
-        if not isinstance(wl_block, Mapping):
-            raise ValueError(f"{job_id}: bloque {workload_name!r} inválido")
+        wl_block = _get_workload_block(job, workload_name, job_id)
 
-        wl_class, params = _validate_workload_metadata(wl_block, workload_name, job_id, ref_params)
+        wl_class, params, meta = _validate_workload_metadata(
+            wl_block, workload_name, job_id, ref_params
+        )
         if ref_params is None:
             ref_params = params
-        arm_a, arm_b, cpu_a, cpu_b, p_idx, p_ord = _extract_pairs(wl_block, workload_name, job_id)
+        arm_a, arm_b, cpu_a, cpu_b, p_idx, p_ord = _extract_pairs(
+            wl_block,
+            workload_name,
+            job_id,
+            meta=meta,
+            expected_warmup=expected_warmup,
+            expected_reps=expected_reps,
+        )
         combined = arm_a + arm_b
         cpu_comb = cpu_a + cpu_b
         st = _cv_stats(combined)
@@ -1640,6 +1861,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
     strata_out = _finalize_strata(
         strata_raw,
         workload_name,
+        expected_reps=expected_reps,
         root_seed=root_seed,
         cluster_resamples=cluster_resamples,
         power_trials=power_trials,
@@ -1647,11 +1869,18 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
     )
     scope, hetero_warning, top_inf = _top_level_inference(strata_out)
     is_homogeneous = scope == "homogeneous"
+    wl_adequacy = _sample_adequacy(
+        len(groups),
+        inference_status=cast("str", top_inf["inference_status"]),
+        label=f"workload {workload_name}",
+    )
     global_desc = _descriptive_block(groups, intra_cvs, intra_rob_cvs, job_medians)
     cpu_summary = _summarize_cpu_time(all_cpu_samples)
     return {
         "is_homogeneous": is_homogeneous,
         "workload_parameters": cast("dict[str, JSONValue]", ref_params or {}),
+        "warmup": expected_warmup,
+        "repetitions_per_arm": expected_reps,
         **global_desc,
         "cpu_time": cpu_summary,
         "global_descriptive": {
@@ -1665,7 +1894,55 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         "stratified_by_workload_class": _stratify_by_workload_class(by_class, cpus_by_class),
         "strata": strata_out,
         "in_job_paired_aa": paired_reports,
+        "computationally_estimable": wl_adequacy["computationally_estimable"],
+        "meets_min_10_jobs": wl_adequacy["meets_min_10_jobs"],
+        "evidence_level": wl_adequacy["evidence_level"],
+        "sample_adequacy": wl_adequacy,
         **top_inf,
+    }
+
+
+def _build_global_adequacy(
+    n_jobs: int,
+    workloads_out: Mapping[str, JSONValue],
+) -> dict[str, JSONValue]:
+    global_meets = n_jobs >= R07_MIN_INDEPENDENT_JOBS
+    if n_jobs < 2:
+        global_level = "not_estimable"
+    elif global_meets:
+        global_level = "meets_min_10_jobs"
+    else:
+        global_level = "exploratory"
+
+    per_workload: dict[str, JSONValue] = {}
+    for name in WORKLOAD_NAMES:
+        wb = cast("Mapping[str, Any]", workloads_out[name])
+        strata = cast("Mapping[str, Mapping[str, Any]]", wb["strata"])
+        meeting = sorted(k for k, v in strata.items() if v["evidence_level"] == "meets_min_10_jobs")
+        expl = sorted(k for k, v in strata.items() if v["evidence_level"] == "exploratory")
+        na = sorted(k for k, v in strata.items() if v["evidence_level"] == "not_estimable")
+        warning: str | None = None
+        if global_meets and not meeting:
+            warning = (
+                f"El total global alcanza {n_jobs} jobs (>= 10), pero ningún estrato individual "
+                "alcanza 10 jobs; las inferencias específicas por estrato siguen siendo "
+                "exploratorias."
+            )
+        per_workload[name] = {
+            "n_strata": len(strata),
+            "strata_meeting_min_10_jobs": cast("list[JSONValue]", meeting),
+            "strata_exploratory": cast("list[JSONValue]", expl),
+            "strata_not_estimable": cast("list[JSONValue]", na),
+            "any_stratum_meets_min_10_jobs": bool(meeting),
+            "warning": warning,
+        }
+
+    return {
+        "min_jobs_reference": R07_MIN_INDEPENDENT_JOBS,
+        "global_n_jobs": n_jobs,
+        "global_meets_min_10_jobs": global_meets,
+        "global_evidence_level": global_level,
+        "per_workload": per_workload,
     }
 
 
@@ -1678,7 +1955,7 @@ def analyze_noise_campaign(
     run_power_analysis: bool = True,
 ) -> dict[str, JSONValue]:
     """Analiza una colección de jobs independientes R07 (estratificado y sin pseudorreplicación)."""
-    arch = _validate_campaign_jobs(jobs)
+    arch, expected_warmup, expected_reps = _validate_campaign_jobs(jobs)
 
     cpu_counts: dict[str, JSONValue] = {}
     for job in jobs:
@@ -1692,6 +1969,8 @@ def analyze_noise_campaign(
         wb = _analyze_workload_across_jobs(
             jobs,
             name,
+            expected_warmup=expected_warmup,
+            expected_reps=expected_reps,
             root_seed=root_seed,
             cluster_resamples=cluster_resamples,
             power_trials=power_trials,
@@ -1704,7 +1983,10 @@ def analyze_noise_campaign(
     return {
         "schema": NOISE_ANALYSIS_SCHEMA,
         "architecture": arch,
+        "warmup": expected_warmup,
+        "repetitions_per_arm": expected_reps,
         "n_independent_jobs": len(jobs),
+        "r07_sample_adequacy": _build_global_adequacy(len(jobs), workloads_out),
         "cpu_model_counts": cpu_counts,
         "workload_class_counts": workload_class_counts,
         "workloads": workloads_out,
@@ -1715,8 +1997,11 @@ def analyze_noise_campaign(
             "estratos compatibles (cpu.model, workload_class); no se mezclan SKUs ni clases de "
             "memoria en la misma inferencia.",
             "Los agregados globales de múltiples estratos son estrictamente descriptivos.",
+            "El umbral >= 10 jobs procede del alcance de Issue #17; un estrato con < 10 jobs se "
+            "etiqueta como exploratory aunque el total global alcance 10 jobs.",
             "wall_s (perf_counter_ns) es la métrica temporal principal; cpu_s (os.times) es "
-            "descriptiva auxiliar y puede presentar cuantización dependiente de la plataforma.",
+            "descriptiva auxiliar y observed_min_step_s no demuestra la resolución exacta del "
+            "reloj del SO.",
             "Los valores de warmup, repetitions y min_effect en METHODOLOGY.md permanecen "
             "provisionales hasta completar la campaña empírica.",
         ],
@@ -1745,8 +2030,13 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
     """Renderiza el resumen R07 en Markdown para ``$GITHUB_STEP_SUMMARY`` y ``report.md``."""
     n_jobs = analysis.get("n_independent_jobs", 0)
     arch = analysis.get("architecture", "unknown")
+    adequacy = analysis.get("r07_sample_adequacy", {})
+    adq_map = cast("Mapping[str, Any]", adequacy) if isinstance(adequacy, Mapping) else {}
+    global_level = adq_map.get("global_evidence_level", "unknown")
     lines = [
         f"# Caracterización del ruido de runners (R07, `J={n_jobs}`, `{arch}`)",
+        "",
+        f"Suficiencia global (referencia Issue #17: `>= 10` jobs): **`{global_level}`**.",
         "",
         "## 1. Resumen global (descriptivo cuando hay múltiples estratos)",
         "",
@@ -1771,8 +2061,8 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
             "## 2. Resultados por estrato compatible `(cpu.model, workload_class)`",
             "",
             "| Workload | `cpu.model` | `workload_class` | `J` | CV intra "
-            "| Mediana (ms) | CV inter | ICC(1,1) | Inferencia |",
-            "|---|---|---|---:|---:|---:|---:|---:|---|",
+            "| Mediana (ms) | CV inter | ICC(1,1) | Inferencia | Evidencia |",
+            "|---|---|---|---:|---:|---:|---:|---:|---|---|",
         ]
     )
     for name in WORKLOAD_NAMES:
@@ -1786,15 +2076,27 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
                 f"| `{name}` | `{sd.get('cpu_model')}` | `{sd.get('workload_class')}` | "
                 f"{sd.get('n_jobs')} | {_fmt_pct(sd.get('intra_job_cv_median'))} | "
                 f"{_fmt_ms(sd.get('inter_job_median_s'))} | {_fmt_pct(sd.get('inter_job_cv'))} | "
-                f"{_fmt_icc(sd.get('variance_log'))} | `{sd.get('inference_status')}` |"
+                f"{_fmt_icc(sd.get('variance_log'))} | `{sd.get('inference_status')}` | "
+                f"`{sd.get('evidence_level')}` |"
             )
+
+    per_wl = adq_map.get("per_workload", {})
+    if isinstance(per_wl, Mapping):
+        for name in WORKLOAD_NAMES:
+            pw = cast("Mapping[str, Any]", per_wl).get(name)
+            if isinstance(pw, Mapping):
+                warn = cast("Mapping[str, Any]", pw).get("warning")
+                if isinstance(warn, str) and warn:
+                    lines.append(f"\n> **{name}:** {warn}")
 
     lines.extend(
         [
             "",
             "## 3. Resumen descriptivo de `cpu_s` (auxiliar; métrica principal: `wall_s`)",
             "",
-            "| Workload | `cpu_s` med. (ms) | Ceros | Cuantización detectada (ms) | Advertencias |",
+            "La resolución real del reloj del SO no está verificada desde las muestras.",
+            "",
+            "| Workload | `cpu_s` med. (ms) | Ceros | Paso mín. obs. (ms) | Advertencias |",
             "|---|---:|---:|---:|---|",
         ]
     )
@@ -1805,10 +2107,10 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
             continue
         ct_map = cast("Mapping[str, Any]", ct)
         zeros = f"{ct_map.get('zero_count', 0)}/{ct_map.get('n_samples', 0)}"
-        quant = _fmt_ms(ct_map.get("detected_quantization_s"))
+        step_ms = _fmt_ms(ct_map.get("observed_min_step_s"))
         warns = "; ".join(cast("Sequence[str]", ct_map.get("warnings", ())))
         lines.append(
-            f"| `{name}` | {_fmt_ms(ct_map.get('median_s'))} | {zeros} | {quant} | {warns} |"
+            f"| `{name}` | {_fmt_ms(ct_map.get('median_s'))} | {zeros} | {step_ms} | {warns} |"
         )
 
     lines.extend(["", "## 4. Limitaciones"])

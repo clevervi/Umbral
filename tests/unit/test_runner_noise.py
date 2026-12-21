@@ -11,7 +11,7 @@ import math
 import random
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 import pytest
 
@@ -48,19 +48,34 @@ def _rng(seed: int) -> random.Random:
     return random.Random(seed)  # noqa: S311 - semilla determinista de test
 
 
+_DEFAULT_CHECKSUMS: Final[dict[str, str]] = {
+    "cpu_scalar_mix": "0xd209a56b8ef872ca",
+    "mem_stream_triad": "1.464161727405e+07",
+    "quantum_ref_rt": "1.000000000000000",
+}
+
+
 def _default_workload_metadata(name: str, workload_class: str | None) -> dict[str, JSONValue]:
     if name == "cpu_scalar_mix":
-        return {"workload_class": workload_class or "cpu-bound", "iterations": 160_000}
+        return {
+            "workload_class": workload_class or "cpu-bound",
+            "iterations": 160_000,
+            "expected_checksum": _DEFAULT_CHECKSUMS["cpu_scalar_mix"],
+        }
     if name == "mem_stream_triad":
         return {
             "workload_class": workload_class or "streaming-memory workload",
             "working_set_bytes": 128 * 1024 * 1024,
             "passes": 8,
+            "expected_sum": 14641617.274049237,
         }
     return {
         "workload_class": workload_class or "quantum-reference-statevector",
+        "engine": "reference",
+        "precision": "complex128",
         "num_qubits": 12,
         "layers": 40,
+        "zero_key": "0" * 12,
     }
 
 
@@ -70,12 +85,16 @@ def _make_synthetic_job(
     *,
     cpu_model: str = "AMD EPYC 7763",
     architecture: str = "x86_64",
+    ci_runner_arch: str | None = None,
     workload_classes: dict[str, str] | None = None,
     metadata_overrides: dict[str, dict[str, JSONValue]] | None = None,
     run_id: str | None = None,
     job_index: int = 0,
+    warmup: int = 0,
+    repetitions_override: int | None = None,
     check_ok: bool = True,
-    checksum: str | None = "0x1234",
+    checksum: str | None = "DEFAULT",
+    checksum_overrides: dict[str, str | None] | None = None,
     cpu_s_quantize_s: float | None = None,
     cpu_s_override: float | None = None,
 ) -> dict[str, JSONValue]:
@@ -83,6 +102,9 @@ def _make_synthetic_job(
     for name in WORKLOAD_NAMES:
         pairs = arm_pairs[name]
         paired_samples: list[JSONValue] = []
+        eff_cs: str | None = _DEFAULT_CHECKSUMS[name] if checksum == "DEFAULT" else checksum
+        if checksum_overrides and name in checksum_overrides:
+            eff_cs = checksum_overrides[name]
         for idx, (va, vb) in enumerate(pairs):
             order = "AB" if idx % 2 == 0 else "BA"
             ca = cpu_s_override if cpu_s_override is not None else va
@@ -102,11 +124,21 @@ def _make_synthetic_job(
                 "peak_rss_bytes": 1.0,
                 "check_ok": check_ok,
             }
-            if checksum is not None:
-                arm_a["checksum"] = checksum
-                arm_b["checksum"] = checksum
+            if eff_cs is not None:
+                arm_a["checksum"] = eff_cs
+                arm_b["checksum"] = eff_cs
             paired_samples.append(
                 {"pair_index": idx, "order_in_pair": order, "arm_a": arm_a, "arm_b": arm_b}
+            )
+        warm_samples: list[JSONValue] = []
+        for idx in range(warmup):
+            wa: dict[str, JSONValue] = {"wall_s": 0.02, "cpu_s": 0.02, "check_ok": check_ok}
+            wb: dict[str, JSONValue] = {"wall_s": 0.02, "cpu_s": 0.02, "check_ok": check_ok}
+            if eff_cs is not None:
+                wa["checksum"] = eff_cs
+                wb["checksum"] = eff_cs
+            warm_samples.append(
+                {"pair_index": idx, "order_in_pair": "AB", "arm_a": wa, "arm_b": wb}
             )
         cls_override = workload_classes.get(name) if workload_classes else None
         meta = _default_workload_metadata(name, cls_override)
@@ -116,20 +148,27 @@ def _make_synthetic_job(
             "name": name,
             "seed": 1,
             "metadata": meta,
-            "warmup_samples": [],
+            "warmup_samples": warm_samples,
             "paired_samples": paired_samples,
         }
     ci_blk: dict[str, JSONValue] = {"ImageOS": "ubuntu26"}
+    if ci_runner_arch is not None:
+        ci_blk["RUNNER_ARCH"] = ci_runner_arch
     if run_id is not None:
         ci_blk["GITHUB_RUN_ID"] = run_id
+    reps_val = (
+        repetitions_override
+        if repetitions_override is not None
+        else len(arm_pairs[WORKLOAD_NAMES[0]])
+    )
     return {
         "schema": NOISE_JOB_SCHEMA,
         "job_id": job_id,
         "job_index": job_index,
         "root_seed": 170001,
         "job_seed": 1,
-        "warmup": 0,
-        "repetitions": len(arm_pairs[WORKLOAD_NAMES[0]]),
+        "warmup": warmup,
+        "repetitions": reps_val,
         "environment": {
             "cpu": {"model": cpu_model},
             "os": {"machine": architecture},
@@ -665,10 +704,15 @@ def test_cpu_time_summary_detects_quantization_and_warnings() -> None:
     ct: Any = out["workloads"]["cpu_scalar_mix"]["cpu_time"]  # type: ignore[index]
     assert ct["primary_metric"] == "wall_s"
     assert ct["cpu_clock_source"] == "os.times() (user + system)"
-    assert ct["detected_quantization_s"] == pytest.approx(0.01, abs=1e-4)
-    assert any("10.0 ms" in w for w in ct["warnings"])
+    assert ct["clock_resolution_verified"] is False
+    assert ct["clock_resolution_s"] is None
+    assert ct["observed_min_step_s"] == pytest.approx(0.01, abs=1e-4)
+    assert ct["inferred_quantization_step_s"] == pytest.approx(0.01, abs=1e-4)
+    assert any("paso mínimo discreto observado" in w.lower() for w in ct["warnings"])
+    assert any("hipótesis" in w for w in ct["warnings"])
     md = render_noise_markdown(out)
     assert "cpu_s" in md
+    assert "Paso mín. obs. (ms)" in md
     assert "10.00" in md
 
     zero_jobs = [
@@ -679,3 +723,238 @@ def test_cpu_time_summary_detects_quantization_and_warnings() -> None:
     z_ct: Any = z_out["workloads"]["cpu_scalar_mix"]["cpu_time"]  # type: ignore[index]
     assert z_ct["zero_count"] == z_ct["n_samples"]
     assert any("cpu_s == 0.0" in w for w in z_ct["warnings"])
+
+    # Múltiplos de 20 ms: no afirmar resolución exacta del reloj.
+    raw_20 = [[(0.02, 0.04), (0.06, 0.04)], [(0.02, 0.06), (0.04, 0.02)]]
+    jobs_20 = [
+        _make_synthetic_job(f"m20-{i}", dict.fromkeys(WORKLOAD_NAMES, raw_20[i])) for i in range(2)
+    ]
+    out_20 = analyze_noise_campaign(jobs_20, cluster_resamples=20, run_power_analysis=False)
+    ct_20: Any = out_20["workloads"]["cpu_scalar_mix"]["cpu_time"]  # type: ignore[index]
+    assert ct_20["observed_min_step_s"] == pytest.approx(0.02, abs=1e-6)
+    assert ct_20["clock_resolution_verified"] is False
+    assert ct_20["clock_resolution_s"] is None
+    assert all("resolución exacta de 20" not in w.lower() for w in ct_20["warnings"])
+    assert any("múltiplo de la resolución real" in w for w in ct_20["warnings"])
+
+
+def test_b2_semantic_checksum_validation_positive_and_negative() -> None:
+    rng = _rng(306)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    # Positivos con valores reales y tolerancia (.12e y < 1e-10).
+    valid = [
+        _make_synthetic_job(
+            "ok-0",
+            dict.fromkeys(WORKLOAD_NAMES, raw[0]),
+            checksum_overrides={
+                "mem_stream_triad": "1.464161727405e+07",
+                "quantum_ref_rt": "0.999999999950000",
+            },
+        ),
+        _make_synthetic_job("ok-1", dict.fromkeys(WORKLOAD_NAMES, raw[1])),
+    ]
+    res = analyze_noise_campaign(valid, cluster_resamples=20, run_power_analysis=False)
+    assert res["n_independent_jobs"] == 2
+
+    # Negativos con check_ok=True pero checksum manipulado/inválido en los 3 workloads.
+    bad_cases = [
+        ({"cpu_scalar_mix": "0x0000000000000000"}, r"expected_checksum"),
+        ({"cpu_scalar_mix": "0x1234"}, r"expected_checksum"),
+        ({"mem_stream_triad": "9.999999999999e+06"}, r"expected_sum"),
+        ({"mem_stream_triad": "nan"}, r"no finito"),
+        ({"mem_stream_triad": "inf"}, r"no finito"),
+        ({"mem_stream_triad": "not-a-float"}, r"no numérico"),
+        ({"quantum_ref_rt": "0.990000000000000"}, r"cuántico"),
+        ({"quantum_ref_rt": "nan"}, r"no finito"),
+    ]
+    for override, pattern in bad_cases:
+        bad_job = _make_synthetic_job(
+            "tampered",
+            dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+            check_ok=True,
+            checksum_overrides=override,
+        )
+        with pytest.raises(ValueError, match=pattern):
+            analyze_noise_campaign([valid[1], bad_job], run_power_analysis=False)
+
+    # Metadatos esperados ausentes o inconsistentes.
+    meta_cases = [
+        ({"cpu_scalar_mix": {"expected_checksum": None}}, r"expected_checksum"),
+        ({"mem_stream_triad": {"expected_sum": None}}, r"expected_sum"),
+        ({"quantum_ref_rt": {"zero_key": "0000"}}, r"zero_key"),
+        ({"quantum_ref_rt": {"engine": "aer"}}, r"engine"),
+        ({"quantum_ref_rt": {"precision": "complex64"}}, r"precision"),
+    ]
+    for m_ov, pattern in meta_cases:
+        bad_meta = _make_synthetic_job(
+            "bad-meta", dict.fromkeys(WORKLOAD_NAMES, raw[1]), metadata_overrides=m_ov
+        )
+        with pytest.raises(ValueError, match=pattern):
+            analyze_noise_campaign([valid[1], bad_meta], run_power_analysis=False)
+
+
+def test_i1_sample_adequacy_levels_and_strata_vs_global() -> None:
+    rng = _rng(307)
+    raw = _gen_hierarchical(rng, 14, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+
+    cases = [
+        (2, "exploratory", False),
+        (4, "exploratory", False),
+        (9, "exploratory", False),
+        (10, "meets_min_10_jobs", True),
+    ]
+    for n_jobs, exp_level, exp_meets in cases:
+        jobs = [
+            _make_synthetic_job(f"j-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]))
+            for i in range(n_jobs)
+        ]
+        out = analyze_noise_campaign(jobs, cluster_resamples=20, run_power_analysis=False)
+        adq: Any = out["r07_sample_adequacy"]
+        wb: Any = out["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+        assert adq["global_evidence_level"] == exp_level
+        assert adq["global_meets_min_10_jobs"] is exp_meets
+        assert wb["computationally_estimable"] is True
+        assert wb["evidence_level"] == exp_level
+        assert wb["meets_min_10_jobs"] is exp_meets
+        if n_jobs == 4:
+            assert wb["aa_calibration"]["job_level_independent_partitions"]["status"] == "estimable"
+
+    # 10 globales repartidos 5 + 5: global >= 10, pero ningún estrato >= 10.
+    split_5_5 = [
+        _make_synthetic_job(
+            f"a-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), cpu_model="AMD EPYC 9V45"
+        )
+        for i in range(5)
+    ] + [
+        _make_synthetic_job(
+            f"b-{i}",
+            dict.fromkeys(WORKLOAD_NAMES, raw[5 + i]),
+            cpu_model="Intel(R) Xeon(R) 6973P-C",
+        )
+        for i in range(5)
+    ]
+    out_5_5 = analyze_noise_campaign(split_5_5, cluster_resamples=20, run_power_analysis=False)
+    adq_5_5: Any = out_5_5["r07_sample_adequacy"]
+    pw_5_5 = adq_5_5["per_workload"]["cpu_scalar_mix"]
+    assert adq_5_5["global_meets_min_10_jobs"] is True
+    assert pw_5_5["any_stratum_meets_min_10_jobs"] is False
+    assert pw_5_5["warning"] is not None
+    wb_5_5: Any = out_5_5["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    for st in wb_5_5["strata"].values():
+        assert st["evidence_level"] == "exploratory"
+        assert st["meets_min_10_jobs"] is False
+    md_5_5 = render_noise_markdown(out_5_5)
+    assert "meets_min_10_jobs" in md_5_5
+    assert "exploratory" in md_5_5
+
+    # 14 globales repartidos 10 + 4: un estrato cumple >= 10 y el otro es exploratorio.
+    split_10_4 = [
+        _make_synthetic_job(
+            f"a-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), cpu_model="AMD EPYC 9V45"
+        )
+        for i in range(10)
+    ] + [
+        _make_synthetic_job(
+            f"b-{i}",
+            dict.fromkeys(WORKLOAD_NAMES, raw[10 + i]),
+            cpu_model="Intel(R) Xeon(R) 6973P-C",
+        )
+        for i in range(4)
+    ]
+    out_10_4 = analyze_noise_campaign(split_10_4, cluster_resamples=20, run_power_analysis=False)
+    strata_10_4: Any = out_10_4["workloads"]["cpu_scalar_mix"]["strata"]  # type: ignore[index]
+    assert strata_10_4["AMD EPYC 9V45 | cpu-bound"]["evidence_level"] == "meets_min_10_jobs"
+    assert strata_10_4["Intel(R) Xeon(R) 6973P-C | cpu-bound"]["evidence_level"] == "exploratory"
+
+
+def test_i2_warmup_and_repetitions_homogeneity() -> None:
+    rng = _rng(308)
+    raw = _gen_hierarchical(rng, 2, 6, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    ok_jobs = [
+        _make_synthetic_job(f"h-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), warmup=2)
+        for i in range(2)
+    ]
+    out = analyze_noise_campaign(ok_jobs, cluster_resamples=20, run_power_analysis=False)
+    assert out["warmup"] == 2
+    assert out["repetitions_per_arm"] == 6
+
+    w_mismatch = _make_synthetic_job("w-1", dict.fromkeys(WORKLOAD_NAMES, raw[1]), warmup=1)
+    with pytest.raises(ValueError, match=r"warmup incompatible"):
+        analyze_noise_campaign([ok_jobs[0], w_mismatch], run_power_analysis=False)
+
+    raw_small = _gen_hierarchical(rng, 1, 3, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    k_mismatch = _make_synthetic_job("k-3", dict.fromkeys(WORKLOAD_NAMES, raw_small[0]), warmup=2)
+    with pytest.raises(ValueError, match=r"repetitions incompatible"):
+        analyze_noise_campaign([ok_jobs[0], k_mismatch], run_power_analysis=False)
+
+    bad_declared = _make_synthetic_job(
+        "k-bad", dict.fromkeys(WORKLOAD_NAMES, raw[1]), warmup=2, repetitions_override=8
+    )
+    with pytest.raises(ValueError, match=r"len\(paired_samples\)"):
+        analyze_noise_campaign([bad_declared], run_power_analysis=False)
+
+
+def test_m1_edge_cases_warmup_arch_cpu_and_params() -> None:
+    rng = _rng(309)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    good = _make_synthetic_job("good", dict.fromkeys(WORKLOAD_NAMES, raw[0]), warmup=1)
+    good_no_w = _make_synthetic_job("good0", dict.fromkeys(WORKLOAD_NAMES, raw[0]), warmup=0)
+
+    # warmup_samples con check_ok=False y sin checksum.
+    bad_w_ok: Any = _make_synthetic_job("bw-ok", dict.fromkeys(WORKLOAD_NAMES, raw[1]), warmup=1)
+    bad_w_ok["workloads"]["cpu_scalar_mix"]["warmup_samples"][0]["arm_a"]["check_ok"] = False
+    with pytest.raises(ValueError, match=r"check_ok"):
+        analyze_noise_campaign([good, bad_w_ok], run_power_analysis=False)
+
+    bad_w_cs: Any = _make_synthetic_job("bw-cs", dict.fromkeys(WORKLOAD_NAMES, raw[1]), warmup=1)
+    del bad_w_cs["workloads"]["cpu_scalar_mix"]["warmup_samples"][0]["arm_b"]["checksum"]
+    with pytest.raises(ValueError, match=r"checksum"):
+        analyze_noise_campaign([good, bad_w_cs], run_power_analysis=False)
+
+    # Discrepancia os.machine vs ci.RUNNER_ARCH y arquitectura ausente.
+    arch_diff = _make_synthetic_job(
+        "ad", dict.fromkeys(WORKLOAD_NAMES, raw[1]), architecture="x86_64", ci_runner_arch="ARM64"
+    )
+    with pytest.raises(ValueError, match=r"discrepancia de arquitectura"):
+        analyze_noise_campaign([good_no_w, arch_diff], run_power_analysis=False)
+
+    no_arch = _make_synthetic_job(
+        "na", dict.fromkeys(WORKLOAD_NAMES, raw[1]), architecture="unknown"
+    )
+    with pytest.raises(ValueError, match=r"arquitectura ausente"):
+        analyze_noise_campaign([no_arch], run_power_analysis=False)
+
+    # cpu_s negativo, NaN y ausente.
+    for bad_cpu in (-0.01, float("nan"), None):
+        j_cpu: Any = _make_synthetic_job("jc", dict.fromkeys(WORKLOAD_NAMES, raw[1]))
+        arm_a = j_cpu["workloads"]["cpu_scalar_mix"]["paired_samples"][0]["arm_a"]
+        if bad_cpu is None:
+            del arm_a["cpu_s"]
+        else:
+            arm_a["cpu_s"] = bad_cpu
+        with pytest.raises(ValueError, match=r"cpu_s"):
+            analyze_noise_campaign([good_no_w, j_cpu], run_power_analysis=False)
+
+    # workload_class ausente o inválido en mem_stream_triad.
+    for bad_cls in ("", "invalid-class"):
+        j_cls = _make_synthetic_job(
+            "jcls",
+            dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+            metadata_overrides={"mem_stream_triad": {"workload_class": bad_cls}},
+        )
+        with pytest.raises(ValueError, match=r"workload_class"):
+            analyze_noise_campaign([good_no_w, j_cls], run_power_analysis=False)
+
+    # Diferencias entre jobs en iterations, working_set_bytes, num_qubits y layers.
+    param_cases = [
+        ({"cpu_scalar_mix": {"iterations": 100_000}}, r"iterations"),
+        ({"mem_stream_triad": {"working_set_bytes": 64 * 1024 * 1024}}, r"working_set_bytes"),
+        ({"quantum_ref_rt": {"num_qubits": 10, "zero_key": "0" * 10}}, r"num_qubits"),
+        ({"quantum_ref_rt": {"layers": 20}}, r"layers"),
+    ]
+    for m_ov, pattern in param_cases:
+        j_p = _make_synthetic_job(
+            "jp", dict.fromkeys(WORKLOAD_NAMES, raw[1]), metadata_overrides=m_ov
+        )
+        with pytest.raises(ValueError, match=pattern):
+            analyze_noise_campaign([good_no_w, j_p], run_power_analysis=False)
