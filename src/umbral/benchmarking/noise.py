@@ -317,9 +317,7 @@ def _memory_llc_unverified_reason(cache_info: Mapping[str, JSONValue]) -> str | 
 def classify_memory_workload(working_set_bytes: int, cache_info: Mapping[str, JSONValue]) -> str:
     """Clasifica honestamente el workload de memoria frente a la LLC verificada."""
     if isinstance(working_set_bytes, bool) or working_set_bytes < 1:
-        raise ValueError(
-            f"working_set_bytes debe ser entero >= 1; recibido {working_set_bytes!r}"
-        )
+        raise ValueError(f"working_set_bytes debe ser entero >= 1; recibido {working_set_bytes!r}")
     if _memory_llc_unverified_reason(cache_info) is not None:
         return "llc-unverified"
     llc = cast("int", cache_info["llc_bytes"])
