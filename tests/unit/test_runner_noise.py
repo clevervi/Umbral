@@ -10,6 +10,7 @@ import json
 import math
 import random
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -94,7 +95,7 @@ def _make_synthetic_job(
     repetitions_override: int | None = None,
     check_ok: bool = True,
     checksum: str | None = "DEFAULT",
-    checksum_overrides: dict[str, str | None] | None = None,
+    checksum_overrides: Mapping[str, str | None] | None = None,
     cpu_s_quantize_s: float | None = None,
     cpu_s_override: float | None = None,
 ) -> dict[str, JSONValue]:

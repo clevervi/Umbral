@@ -834,7 +834,7 @@ def _validate_warmup_samples(
         )
 
 
-def _extract_pairs(
+def _extract_pairs(  # noqa: PLR0913 - validación de integridad R07 con parámetros explícitos
     workload_block: Mapping[str, JSONValue],
     workload_name: str,
     job_id: str,
@@ -2031,8 +2031,12 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
     n_jobs = analysis.get("n_independent_jobs", 0)
     arch = analysis.get("architecture", "unknown")
     adequacy = analysis.get("r07_sample_adequacy", {})
-    adq_map = cast("Mapping[str, Any]", adequacy) if isinstance(adequacy, Mapping) else {}
-    global_level = adq_map.get("global_evidence_level", "unknown")
+    global_level: object = "unknown"
+    per_wl: object = None
+    if isinstance(adequacy, Mapping):
+        adq_map = cast("Mapping[str, Any]", adequacy)
+        global_level = adq_map.get("global_evidence_level", "unknown")
+        per_wl = adq_map.get("per_workload")
     lines = [
         f"# Caracterización del ruido de runners (R07, `J={n_jobs}`, `{arch}`)",
         "",
@@ -2080,7 +2084,6 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
                 f"`{sd.get('evidence_level')}` |"
             )
 
-    per_wl = adq_map.get("per_workload", {})
     if isinstance(per_wl, Mapping):
         for name in WORKLOAD_NAMES:
             pw = cast("Mapping[str, Any]", per_wl).get(name)
