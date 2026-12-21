@@ -22,7 +22,7 @@ import math
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final, Literal
+from typing import Final, Literal, cast
 
 from umbral.benchmarking.runner import (
     DEFAULT_REPETITIONS,
@@ -1071,7 +1071,9 @@ def pair_orders(
         order_seed = derive_seed(seed, "ab_order")
         rng = random.Random(order_seed)  # noqa: S311 - aleatorización reproducible
         half = count // 2
-        items: list[tuple[Arm, Arm]] = [pair_ab] * half + [pair_ba] * half
+        items: list[tuple[Arm, Arm]] = []
+        items.extend(pair_ab for _ in range(half))
+        items.extend(pair_ba for _ in range(half))
         if count % 2 == 1:
             items.append(pair_ab if rng.getrandbits(1) else pair_ba)
         rng.shuffle(items)
