@@ -1200,9 +1200,7 @@ def analyze_aa_calibration(  # noqa: PLR0913 - API explícita con resultados pre
                 seed=derive_seed(seed, "aa_job", idx),
             )
             wx = wilcoxon_signed_rank(arm_a, arm_b, log_scale=True)
-        sf_min_ps.append(
-            _min_attainable_sign_flip_p(sf.n_nonzero, sf.method, sf.permutations_used)
-        )
+        sf_min_ps.append(_min_attainable_sign_flip_p(sf.n_nonzero, sf.method, sf.permutations_used))
         sf_ps.append(sf.p_value)
         wx_min_ps.append(_min_attainable_wilcoxon_p(wx.n_nonzero))
         wx_ps.append(wx.p_value)
@@ -1328,9 +1326,7 @@ def _compute_intra_job_diagnostics(
         else None
     )
     red_ratio = (
-        (paired_var / unblocked_var)
-        if paired_var is not None and unblocked_var > 0.0
-        else None
+        (paired_var / unblocked_var) if paired_var is not None and unblocked_var > 0.0 else None
     )
     total_orders = len(ab_logs) + len(ba_logs)
     return {
@@ -1372,9 +1368,7 @@ def _summarize_paired_contrasts(
 ) -> tuple[list[float], dict[str, JSONValue]]:
     """Calcula la dispersión residual de los contrastes ``d_i = ln(arm_b_i / arm_a_i)``."""
     diffs = [
-        math.log(b / a)
-        for arm_a, arm_b in paired_jobs
-        for a, b in zip(arm_a, arm_b, strict=True)
+        math.log(b / a) for arm_a, arm_b in paired_jobs for a, b in zip(arm_a, arm_b, strict=True)
     ]
     n = len(diffs)
     if n < 2:
@@ -1428,9 +1422,7 @@ def _build_power_point(
     p_eff = eff_hits / trials
     p_both = both_hits / trials
     both_ci = wilson_ci_95(both_hits, trials)
-    two_ci: list[JSONValue] | None = (
-        None if both_ci is None else [both_ci[0] ** 2, both_ci[1] ** 2]
-    )
+    two_ci: list[JSONValue] | None = None if both_ci is None else [both_ci[0] ** 2, both_ci[1] ** 2]
     return {
         "effect": eff,
         "power": p_sig,
