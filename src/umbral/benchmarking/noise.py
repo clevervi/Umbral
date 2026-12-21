@@ -81,9 +81,9 @@ WORKLOAD_NAMES: Final[tuple[str, ...]] = (
 # Constantes iniciales provisionales: calibrar una sola vez en Smoke y congelar antes de campaign.
 DEFAULT_CPU_ITERATIONS: Final = 160_000
 DEFAULT_MEM_WORKING_SET_BYTES: Final = 128 * 1024 * 1024
-DEFAULT_MEM_PASSES: Final = 1
+DEFAULT_MEM_PASSES: Final = 8
 DEFAULT_QUANTUM_QUBITS: Final = 12
-DEFAULT_QUANTUM_LAYERS: Final = 3
+DEFAULT_QUANTUM_LAYERS: Final = 40
 
 DEFAULT_CLUSTER_RESAMPLES: Final = 2_000
 DEFAULT_TARGET_POWER: Final = 0.80
@@ -138,6 +138,7 @@ class PowerAnalysisConfig:
     independent_j_grid: tuple[int, ...] = (5, 10, 15, 20)
     trials: int = 300
     sign_flip_permutations: int = 300
+    reps_per_job: int = 20
     seed: int = 170001
 
 
@@ -874,7 +875,9 @@ def estimate_power_and_mde(
 
     indep_curves: dict[str, JSONValue] = {}
     indep_mde_by_j: dict[str, JSONValue] = {}
-    eff_job_sd = math.sqrt(sigma_inter_log**2 + (sigma_intra_log**2) / 20.0)
+    eff_job_sd = math.sqrt(
+        sigma_inter_log**2 + (math.pi / 2.0) * (sigma_intra_log**2) / cfg.reps_per_job
+    )
     for j_arm in cfg.independent_j_grid:
         curve = []
         curve_json = []

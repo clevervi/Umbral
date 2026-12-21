@@ -17,6 +17,9 @@ import pytest
 
 from umbral.benchmarking.compare import compare_paired_samples, paired_sign_flip_test
 from umbral.benchmarking.noise import (
+    DEFAULT_CPU_ITERATIONS,
+    DEFAULT_MEM_PASSES,
+    DEFAULT_QUANTUM_LAYERS,
     NOISE_ANALYSIS_SCHEMA,
     NOISE_JOB_SCHEMA,
     WORKLOAD_NAMES,
@@ -308,6 +311,9 @@ def test_13_prevents_pseudoreplication() -> None:
 
 
 def test_workloads_and_cache_parser_smoke(tmp_path: Path) -> None:
+    assert DEFAULT_CPU_ITERATIONS == 160_000
+    assert DEFAULT_MEM_PASSES == 8
+    assert DEFAULT_QUANTUM_LAYERS == 40
     c1 = cpu_scalar_mix(1000, seed=5)
     c2 = cpu_scalar_mix(1000, seed=5)
     assert c1 == c2
@@ -315,15 +321,18 @@ def test_workloads_and_cache_parser_smoke(tmp_path: Path) -> None:
     ok_cpu, _ = cpu_wl.verify(cpu_wl.run())
     assert ok_cpu
 
-    mem_wl = build_mem_stream_triad(24 * 1024, passes=1, seed=5)
+    mem_wl = build_mem_stream_triad(24 * 1024, passes=DEFAULT_MEM_PASSES, seed=5)
     ok_mem, _ = mem_wl.verify(mem_wl.run())
     assert ok_mem
+    assert mem_wl.metadata["passes"] == 8
 
-    q_wl = build_quantum_ref_rt(num_qubits=4, layers=2, seed=5)
+    q_wl = build_quantum_ref_rt(num_qubits=6, layers=DEFAULT_QUANTUM_LAYERS, seed=5)
     ok_q, _ = q_wl.verify(q_wl.run())
     assert ok_q
     assert q_wl.metadata["engine"] == "reference"
     assert q_wl.metadata["precision"] == "complex128"
+    assert q_wl.metadata["layers"] == 40
+    assert q_wl.metadata["is_clifford"] is False
 
     # Parser sysfs y clasificación honesta.
     idx0 = tmp_path / "index0"
