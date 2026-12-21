@@ -31,6 +31,7 @@ from umbral.benchmarking.noise import (
     build_mem_stream_triad,
     build_quantum_ref_rt,
     capture_cpu_cache,
+    capture_wall_clock_info,
     classify_memory_workload,
     cluster_bootstrap_variability,
     cpu_scalar_mix,
@@ -80,15 +81,41 @@ def _default_workload_metadata(name: str, workload_class: str | None) -> dict[st
     }
 
 
+def _default_cpu_cache_for_class(mem_class: str) -> dict[str, JSONValue]:
+    if mem_class == "main-memory-exceeding-llc":
+        return {
+            "source": "sysfs",
+            "entries": [],
+            "llc_bytes": 32 * 1024 * 1024,
+            "unverified_reason": None,
+        }
+    if mem_class == "streaming-memory workload":
+        return {
+            "source": "sysfs",
+            "entries": [],
+            "llc_bytes": 480 * 1024 * 1024,
+            "unverified_reason": None,
+        }
+    return {
+        "source": "unavailable",
+        "entries": [],
+        "llc_bytes": None,
+        "unverified_reason": "directorio sysfs no disponible",
+    }
+
+
 def _make_synthetic_job(
     job_id: str,
     arm_pairs: dict[str, list[tuple[float, float]]],
     *,
     cpu_model: str = "AMD EPYC 7763",
+    cpu_model_override: object = "DEFAULT",
     architecture: str = "x86_64",
     ci_runner_arch: str | None = None,
     workload_classes: dict[str, str] | None = None,
     metadata_overrides: dict[str, dict[str, JSONValue]] | None = None,
+    cpu_cache_override: dict[str, JSONValue] | None = None,
+    wall_clock: dict[str, JSONValue] | None = None,
     run_id: str | None = None,
     job_index: int = 0,
     warmup: int = 0,
@@ -162,7 +189,17 @@ def _make_synthetic_job(
         if repetitions_override is not None
         else len(arm_pairs[WORKLOAD_NAMES[0]])
     )
-    return {
+    mem_cls = (
+        workload_classes.get("mem_stream_triad", "streaming-memory workload")
+        if workload_classes
+        else "streaming-memory workload"
+    )
+    cpu_blk: dict[str, Any] = (
+        {"model": cpu_model}
+        if cpu_model_override == "DEFAULT"
+        else ({} if cpu_model_override == "MISSING" else {"model": cpu_model_override})
+    )
+    job_out: dict[str, JSONValue] = {
         "schema": NOISE_JOB_SCHEMA,
         "job_id": job_id,
         "job_index": job_index,
@@ -171,13 +208,20 @@ def _make_synthetic_job(
         "warmup": warmup,
         "repetitions": reps_val,
         "environment": {
-            "cpu": {"model": cpu_model},
+            "cpu": cpu_blk,
             "os": {"machine": architecture},
             "ci": ci_blk,
         },
-        "cpu_cache": {"source": "unavailable", "entries": [], "llc_bytes": None},
+        "cpu_cache": (
+            cpu_cache_override
+            if cpu_cache_override is not None
+            else _default_cpu_cache_for_class(mem_cls)
+        ),
         "workloads": workloads,
     }
+    if wall_clock is not None:
+        job_out["wall_clock"] = wall_clock
+    return job_out
 
 
 def _gen_hierarchical(
@@ -443,10 +487,7 @@ def test_workloads_and_cache_parser_smoke(tmp_path: Path) -> None:
     assert parse_cache_size_bytes("256K") == 256 * 1024
     assert classify_memory_workload(128 * 1024 * 1024, cache) == "main-memory-exceeding-llc"
     assert classify_memory_workload(16 * 1024 * 1024, cache) == "streaming-memory workload"
-    assert (
-        classify_memory_workload(128 * 1024 * 1024, {"llc_bytes": None})
-        == "streaming-memory workload"
-    )
+    assert classify_memory_workload(128 * 1024 * 1024, {"llc_bytes": None}) == "llc-unverified"
 
     # Schema end-to-end.
     rng = _rng(200)
@@ -959,3 +1000,127 @@ def test_m1_edge_cases_warmup_arch_cpu_and_params() -> None:
         )
         with pytest.raises(ValueError, match=pattern):
             analyze_noise_campaign([good_no_w, j_p], run_power_analysis=False)
+
+
+def test_llc_unverified_classification_and_coherence() -> None:
+    verified = {"source": "sysfs", "llc_bytes": 32 * 1024 * 1024, "unverified_reason": None}
+    assert classify_memory_workload(64 * 1024 * 1024, verified) == "main-memory-exceeding-llc"
+    assert classify_memory_workload(32 * 1024 * 1024, verified) == "streaming-memory workload"
+    assert classify_memory_workload(16 * 1024 * 1024, verified) == "streaming-memory workload"
+    assert (
+        classify_memory_workload(128 * 1024 * 1024, {"source": "sysfs", "llc_bytes": None})
+        == "llc-unverified"
+    )
+    assert (
+        classify_memory_workload(128 * 1024 * 1024, {"source": "unavailable", "llc_bytes": 32})
+        == "llc-unverified"
+    )
+    for bad_llc in (0, -1024, "32M", True):
+        assert (
+            classify_memory_workload(
+                128 * 1024 * 1024,
+                {"source": "sysfs", "llc_bytes": bad_llc},  # type: ignore[dict-item]
+            )
+            == "llc-unverified"
+        )
+
+    rng = _rng(310)
+    raw = _gen_hierarchical(rng, 4, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    # Incoherente: LLC ausente pero metadata declara streaming-memory workload.
+    bad_unv = _make_synthetic_job(
+        "unv-fake",
+        dict.fromkeys(WORKLOAD_NAMES, raw[0]),
+        workload_classes={"mem_stream_triad": "streaming-memory workload"},
+        cpu_cache_override={"source": "unavailable", "entries": [], "llc_bytes": None},
+    )
+    with pytest.raises(ValueError, match=r"unv-fake.*incoherente"):
+        analyze_noise_campaign([bad_unv], run_power_analysis=False)
+
+    # Incoherente: LLC 480 MiB pero metadata declara main-memory-exceeding-llc.
+    bad_hi = _make_synthetic_job(
+        "hi-fake",
+        dict.fromkeys(WORKLOAD_NAMES, raw[1]),
+        workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
+        cpu_cache_override={"source": "sysfs", "entries": [], "llc_bytes": 480 * 1024 * 1024},
+    )
+    with pytest.raises(ValueError, match=r"hi-fake.*incoherente"):
+        analyze_noise_campaign([bad_hi], run_power_analysis=False)
+
+    # Separación real: llc-unverified no se mezcla con streaming-memory workload.
+    mixed = [
+        _make_synthetic_job(
+            f"u-{i}",
+            dict.fromkeys(WORKLOAD_NAMES, raw[i]),
+            workload_classes={"mem_stream_triad": "llc-unverified"},
+        )
+        for i in range(2)
+    ] + [
+        _make_synthetic_job(
+            f"s-{i}",
+            dict.fromkeys(WORKLOAD_NAMES, raw[2 + i]),
+            workload_classes={"mem_stream_triad": "streaming-memory workload"},
+        )
+        for i in range(2)
+    ]
+    out = analyze_noise_campaign(mixed, cluster_resamples=20, run_power_analysis=False)
+    mem: Any = out["workloads"]["mem_stream_triad"]  # type: ignore[index]
+    assert mem["is_homogeneous"] is False
+    assert mem["inference_status"] == "not_estimable"
+    assert mem["strata"]["AMD EPYC 7763 | llc-unverified"]["llc_unverified_note"] is not None
+    assert any("llc-unverified" in lim for lim in out["limitations"])  # type: ignore[union-attr]
+
+
+def test_cpu_model_missing_empty_or_whitespace_rejected() -> None:
+    rng = _rng(311)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    for bad_model in ("MISSING", None, "", "   "):
+        bad = _make_synthetic_job(
+            "bad-cpu",
+            dict.fromkeys(WORKLOAD_NAMES, raw[0]),
+            cpu_model_override=bad_model,
+        )
+        with pytest.raises(ValueError, match=r"bad-cpu.*environment\.cpu\.model"):
+            analyze_noise_campaign([bad], run_power_analysis=False)
+
+
+def test_quantum_engine_and_precision_mandatory() -> None:
+    rng = _rng(312)
+    raw = _gen_hierarchical(rng, 1, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    for field, value in (
+        ("engine", "MISSING"),
+        ("engine", None),
+        ("engine", "aer"),
+        ("precision", "MISSING"),
+        ("precision", None),
+        ("precision", "complex64"),
+    ):
+        job: Any = _make_synthetic_job("q-bad", dict.fromkeys(WORKLOAD_NAMES, raw[0]))
+        meta = job["workloads"]["quantum_ref_rt"]["metadata"]
+        if value == "MISSING":
+            del meta[field]
+        else:
+            meta[field] = value
+        with pytest.raises(ValueError, match=rf"metadata\.{field}"):
+            analyze_noise_campaign([job], run_power_analysis=False)
+
+
+def test_wall_clock_info_capture_and_backwards_compatibility() -> None:
+    info = capture_wall_clock_info()
+    assert float(info["clock_resolution_s"]) > 0.0  # type: ignore[arg-type]
+    assert isinstance(info["clock_implementation"], str)
+    assert info["clock_implementation"]
+
+    rng = _rng(313)
+    raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    legacy = [
+        _make_synthetic_job(f"leg-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(2)
+    ]
+    out_leg = analyze_noise_campaign(legacy, cluster_resamples=20, run_power_analysis=False)
+    assert out_leg["wall_clock_info"]["status"] == "not_recorded"  # type: ignore[index]
+
+    with_wc = [
+        _make_synthetic_job(f"wc-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), wall_clock=info)
+        for i in range(2)
+    ]
+    out_wc = analyze_noise_campaign(with_wc, cluster_resamples=20, run_power_analysis=False)
+    assert out_wc["wall_clock_info"]["status"] == "recorded"  # type: ignore[index]

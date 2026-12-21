@@ -3,8 +3,8 @@
 Implementa:
 
 - Introspección de caché de CPU (``/sys/devices/system/cpu/cpu0/cache/index*``) y clasificación
-  honesta del workload de memoria (``streaming-memory workload`` cuando no se demuestra que el
-  conjunto de trabajo supera la LLC verificada).
+  honesta del workload de memoria (``main-memory-exceeding-llc``, ``streaming-memory workload`` o
+  ``llc-unverified`` cuando la LLC no puede verificarse).
 - Tres workloads deterministas con carga constante por campaña (``cpu_scalar_mix``,
   ``mem_stream_triad`` y ``quantum_ref_rt`` con ``ReferenceEngine``).
 - Protocolo de medición intra-job con pares A/A intercalados y balanceados aleatoriamente.
@@ -20,6 +20,7 @@ import math
 import os
 import random
 import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -60,6 +61,7 @@ __all__ = [
     "build_mem_stream_triad",
     "build_quantum_ref_rt",
     "capture_cpu_cache",
+    "capture_wall_clock_info",
     "classify_memory_workload",
     "cluster_bootstrap_variability",
     "cpu_scalar_mix",
@@ -99,7 +101,9 @@ _QUANTUM_RETURN_TOL: Final = 1e-10
 _Z_95: Final = 1.959963984540054
 _HEX64_RE: Final = re.compile(r"^0x[0-9a-f]{16}$")
 _INVALID_CHECKSUMS: Final = frozenset({"invalid", "missing_probs"})
-_VALID_MEMORY_CLASSES: Final = frozenset({"main-memory-exceeding-llc", "streaming-memory workload"})
+_VALID_MEMORY_CLASSES: Final = frozenset(
+    {"main-memory-exceeding-llc", "streaming-memory workload", "llc-unverified"}
+)
 _WORKLOAD_REQUIRED_PARAMS: Final[dict[str, tuple[str, ...]]] = {
     "cpu_scalar_mix": ("iterations",),
     "mem_stream_triad": ("working_set_bytes", "passes"),
@@ -242,7 +246,12 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
     """Lee niveles, tipos y tamaños de caché desde ``/sys/devices/system/cpu/cpu0/cache``."""
     root = Path("/sys/devices/system/cpu/cpu0/cache") if cache_root is None else cache_root
     if not root.is_dir():
-        return {"source": "unavailable", "entries": [], "llc_bytes": None}
+        return {
+            "source": "unavailable",
+            "entries": [],
+            "llc_bytes": None,
+            "unverified_reason": f"directorio sysfs no disponible: {root}",
+        }
 
     entries: list[JSONValue] = []
     max_level = -1
@@ -271,10 +280,18 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
             elif level_val == max_level and (llc_bytes is None or size_bytes > llc_bytes):
                 llc_bytes = size_bytes
 
+    source = "sysfs" if entries else "unavailable"
+    reason: str | None = None
+    if not entries:
+        reason = f"sin entradas index* en {root}"
+    elif llc_bytes is None or llc_bytes <= 0:
+        reason = f"no se pudo determinar un tamaño LLC válido en {root}"
+
     return {
-        "source": "sysfs" if entries else "unavailable",
+        "source": source,
         "entries": entries,
         "llc_bytes": llc_bytes,
+        "unverified_reason": reason,
     }
 
 
@@ -285,12 +302,43 @@ def _safe_read_text(path: Path) -> str | None:
         return None
 
 
+def _memory_llc_unverified_reason(cache_info: Mapping[str, JSONValue]) -> str | None:
+    source = cache_info.get("source")
+    raw_reason = cache_info.get("unverified_reason")
+    extra = f" ({raw_reason})" if isinstance(raw_reason, str) and raw_reason.strip() else ""
+    if "source" in cache_info and source != "sysfs":
+        return f"fuente de caché no verificada (source={source!r}){extra}"
+    llc = cache_info.get("llc_bytes")
+    if isinstance(llc, bool) or not isinstance(llc, int) or llc <= 0:
+        return f"llc_bytes ausente o inválido ({llc!r}){extra}"
+    return None
+
+
 def classify_memory_workload(working_set_bytes: int, cache_info: Mapping[str, JSONValue]) -> str:
     """Clasifica honestamente el workload de memoria frente a la LLC verificada."""
-    llc = cache_info.get("llc_bytes")
-    if isinstance(llc, int) and not isinstance(llc, bool) and llc > 0 and working_set_bytes > llc:
+    if isinstance(working_set_bytes, bool) or working_set_bytes < 1:
+        raise ValueError(
+            f"working_set_bytes debe ser entero >= 1; recibido {working_set_bytes!r}"
+        )
+    if _memory_llc_unverified_reason(cache_info) is not None:
+        return "llc-unverified"
+    llc = cast("int", cache_info["llc_bytes"])
+    if working_set_bytes > llc:
         return "main-memory-exceeding-llc"
     return "streaming-memory workload"
+
+
+def capture_wall_clock_info() -> dict[str, JSONValue]:
+    """Registra la resolución e implementación reportadas por ``perf_counter``."""
+    info = time.get_clock_info("perf_counter")
+    return {
+        "clock_name": "perf_counter_ns",
+        "unit": "nanoseconds (converted to seconds in wall_s)",
+        "clock_resolution_s": float(info.resolution),
+        "clock_implementation": str(info.implementation),
+        "monotonic": bool(info.monotonic),
+        "adjustable": bool(info.adjustable),
+    }
 
 
 def cpu_scalar_mix(iterations: int = DEFAULT_CPU_ITERATIONS, seed: int = 0) -> int:
@@ -537,9 +585,11 @@ def run_noise_job(config: NoiseJobConfig) -> dict[str, JSONValue]:
 
     cpu_wl = build_cpu_scalar_mix(config.cpu_iterations, cpu_seed)
     mem_wl = build_mem_stream_triad(config.mem_working_set_bytes, config.mem_passes, mem_seed)
-    mem_wl.metadata["workload_class"] = classify_memory_workload(
-        int(cast("int", mem_wl.metadata["working_set_bytes"])), cache
-    )
+    ws_bytes = int(cast("int", mem_wl.metadata["working_set_bytes"]))
+    mem_wl.metadata["workload_class"] = classify_memory_workload(ws_bytes, cache)
+    mem_wl.metadata["cache_source"] = cache.get("source")
+    mem_wl.metadata["llc_bytes"] = cache.get("llc_bytes")
+    mem_wl.metadata["llc_unverified_reason"] = _memory_llc_unverified_reason(cache)
     q_wl = build_quantum_ref_rt(config.quantum_qubits, config.quantum_layers, q_seed)
 
     workloads: dict[str, JSONValue] = {}
@@ -560,6 +610,7 @@ def run_noise_job(config: NoiseJobConfig) -> dict[str, JSONValue]:
         "warmup": config.warmup,
         "repetitions": config.repetitions,
         "environment": env,
+        "wall_clock": capture_wall_clock_info(),
         "cpu_cache": cache,
         "workloads": workloads,
     }
@@ -1293,6 +1344,7 @@ def _validate_campaign_jobs(jobs: Sequence[Mapping[str, JSONValue]]) -> tuple[st
             seen_run_idx[key] = job_id
 
         arch = _architecture_of(job, job_id)
+        _cpu_model_of(job, job_id)
         warmup, reps = _validate_job_protocol(job, job_id, ref_warmup, ref_reps, ref_job_id)
         if ref_arch is None:
             ref_arch = arch
@@ -1340,15 +1392,15 @@ def _validate_expected_metadata(
             f"{job_id}/{workload_name}: metadata.zero_key inválido ({zero_key!r}; "
             f"se esperaba {expected_zero!r})"
         )
-    if "engine" in meta and meta["engine"] != "reference":
+    if meta.get("engine") != "reference":
         raise ValueError(
-            f"{job_id}/{workload_name}: metadata.engine inválido ({meta['engine']!r}; "
-            "se esperaba 'reference')"
+            f"{job_id}/{workload_name}: metadata.engine obligatorio y debe ser 'reference'; "
+            f"recibido {meta.get('engine')!r}"
         )
-    if "precision" in meta and meta["precision"] != "complex128":
+    if meta.get("precision") != "complex128":
         raise ValueError(
-            f"{job_id}/{workload_name}: metadata.precision inválido ({meta['precision']!r}; "
-            "se esperaba 'complex128')"
+            f"{job_id}/{workload_name}: metadata.precision obligatorio y debe ser 'complex128'; "
+            f"recibido {meta.get('precision')!r}"
         )
 
 
@@ -1357,6 +1409,8 @@ def _validate_workload_metadata(
     workload_name: str,
     job_id: str,
     ref_params: Mapping[str, int] | None,
+    *,
+    cpu_cache: object = None,
 ) -> tuple[str, dict[str, int], Mapping[str, JSONValue]]:
     meta = wl_block.get("metadata")
     if not isinstance(meta, Mapping):
@@ -1380,6 +1434,24 @@ def _validate_workload_metadata(
             raise ValueError(
                 f"{job_id}/{workload_name}: parámetro incompatible metadata.{field}={val!r}; "
                 f"se esperaba {ref_params[field]!r}"
+            )
+    if workload_name == "mem_stream_triad":
+        if not isinstance(cpu_cache, Mapping):
+            raise ValueError(
+                f"{job_id}/{workload_name}: cpu_cache ausente o inválido para verificar "
+                "workload_class"
+            )
+        cache_map = cast("Mapping[str, JSONValue]", cpu_cache)
+        expected_cls = classify_memory_workload(params["working_set_bytes"], cache_map)
+        if wl_class != expected_cls:
+            reason = _memory_llc_unverified_reason(cache_map)
+            detail = f"; motivo={reason}" if reason is not None else ""
+            raise ValueError(
+                f"{job_id}/{workload_name}: metadata.workload_class={wl_class!r} incoherente "
+                f"con cpu_cache (source={cache_map.get('source')!r}, "
+                f"llc_bytes={cache_map.get('llc_bytes')!r}, "
+                f"working_set_bytes={params['working_set_bytes']}): "
+                f"se esperaba {expected_cls!r}{detail}"
             )
     _validate_expected_metadata(meta, workload_name, params, job_id)
     return wl_class, params, meta
@@ -1448,15 +1520,18 @@ def _summarize_cpu_time(cpu_samples_s: Sequence[float]) -> dict[str, JSONValue]:
     }
 
 
-def _cpu_model_of(job: Mapping[str, JSONValue]) -> str:
+def _cpu_model_of(job: Mapping[str, JSONValue], job_id: str) -> str:
     env = job.get("environment")
+    model: object = None
     if isinstance(env, Mapping):
         cpu = env.get("cpu")
         if isinstance(cpu, Mapping):
             model = cpu.get("model")
-            if isinstance(model, str) and model:
-                return model
-    return "unknown"
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(
+            f"{job_id}: environment.cpu.model ausente, vacío o solo espacios ({model!r})"
+        )
+    return model.strip()
 
 
 def _stratify_by_cpu_model(
@@ -1673,6 +1748,11 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
             "meets_min_10_jobs": adequacy["meets_min_10_jobs"],
             "evidence_level": adequacy["evidence_level"],
             "sample_adequacy": adequacy,
+            "llc_unverified_note": (
+                "LLC no verificada: no se afirma que el working set exceda o quepa en la LLC."
+                if wl_class == "llc-unverified"
+                else None
+            ),
             **s_inf,
         }
     return strata_out
@@ -1796,7 +1876,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         wl_block = _get_workload_block(job, workload_name, job_id)
 
         wl_class, params, meta = _validate_workload_metadata(
-            wl_block, workload_name, job_id, ref_params
+            wl_block, workload_name, job_id, ref_params, cpu_cache=job.get("cpu_cache")
         )
         if ref_params is None:
             ref_params = params
@@ -1821,7 +1901,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         groups.append(combined)
         all_cpu_samples.extend(cpu_comb)
 
-        cpu_model = _cpu_model_of(job)
+        cpu_model = _cpu_model_of(job, job_id)
         by_cpu.setdefault(cpu_model, []).append(combined)
         classes_by_cpu.setdefault(cpu_model, set()).add(wl_class)
         by_class.setdefault(wl_class, []).append(combined)
@@ -1945,6 +2025,35 @@ def _build_global_adequacy(
     }
 
 
+def _summarize_wall_clock_info(jobs: Sequence[Mapping[str, JSONValue]]) -> dict[str, JSONValue]:
+    entries: list[Mapping[str, Any]] = []
+    for job in jobs:
+        wc = job.get("wall_clock")
+        if isinstance(wc, Mapping):
+            entries.append(cast("Mapping[str, Any]", wc))
+    if not entries:
+        return {
+            "status": "not_recorded",
+            "note": (
+                "Los registros no incluyen time.get_clock_info('perf_counter'); "
+                "la resolución reportada del reloj no se infiere retrospectivamente."
+            ),
+        }
+    resolutions = sorted(
+        {float(e["clock_resolution_s"]) for e in entries if "clock_resolution_s" in e}
+    )
+    impls = sorted({str(e["clock_implementation"]) for e in entries if "clock_implementation" in e})
+    return {
+        "status": "recorded" if len(entries) == len(jobs) else "partially_recorded",
+        "recorded_jobs": len(entries),
+        "total_jobs": len(jobs),
+        "clock_name": "perf_counter_ns",
+        "unit": "nanoseconds (converted to seconds in wall_s)",
+        "reported_resolutions_s": cast("list[JSONValue]", resolutions),
+        "implementations": cast("list[JSONValue]", impls),
+    }
+
+
 def analyze_noise_campaign(
     jobs: Sequence[Mapping[str, JSONValue]],
     *,
@@ -1958,7 +2067,8 @@ def analyze_noise_campaign(
 
     cpu_counts: dict[str, JSONValue] = {}
     for job in jobs:
-        model = _cpu_model_of(job)
+        jid = str(job.get("job_id", "")).strip()
+        model = _cpu_model_of(job, jid)
         prev = int(cast("int", cpu_counts.get(model, 0)))
         cpu_counts[model] = prev + 1
 
@@ -1979,31 +2089,41 @@ def analyze_noise_campaign(
         by_cls = cast("Mapping[str, Mapping[str, JSONValue]]", wb["stratified_by_workload_class"])
         workload_class_counts[name] = {k: v["n_jobs"] for k, v in by_cls.items()}
 
+    limitations: list[JSONValue] = [
+        "Una única ejecución de J jobs representa una ventana temporal limitada y no "
+        "caracteriza por completo la variabilidad entre días.",
+        "La inferencia (ANOVA, ICC, bootstrap, A/A y potencia) solo se calcula dentro de "
+        "estratos compatibles (cpu.model, workload_class); no se mezclan SKUs ni clases de "
+        "memoria en la misma inferencia.",
+        "Los agregados globales de múltiples estratos son estrictamente descriptivos.",
+        "El umbral >= 10 jobs procede del alcance de Issue #17; un estrato con < 10 jobs se "
+        "etiqueta como exploratory aunque el total global alcance 10 jobs.",
+        "wall_s (perf_counter_ns) es la métrica temporal principal; cpu_s (os.times) es "
+        "descriptiva auxiliar y observed_min_step_s no demuestra la resolución exacta del "
+        "reloj del SO.",
+        "Los valores de warmup, repetitions y min_effect en METHODOLOGY.md permanecen "
+        "provisionales hasta completar la campaña empírica.",
+    ]
+    mem_counts = cast("Mapping[str, JSONValue]", workload_class_counts.get("mem_stream_triad", {}))
+    if "llc-unverified" in mem_counts:
+        limitations.append(
+            "Algunos jobs presentan mem_stream_triad con workload_class='llc-unverified' "
+            "(LLC ausente, inválida o no verificable); no se afirma si el working set excede "
+            "o cabe en la LLC."
+        )
+
     return {
         "schema": NOISE_ANALYSIS_SCHEMA,
         "architecture": arch,
         "warmup": expected_warmup,
         "repetitions_per_arm": expected_reps,
         "n_independent_jobs": len(jobs),
+        "wall_clock_info": _summarize_wall_clock_info(jobs),
         "r07_sample_adequacy": _build_global_adequacy(len(jobs), workloads_out),
         "cpu_model_counts": cpu_counts,
         "workload_class_counts": workload_class_counts,
         "workloads": workloads_out,
-        "limitations": [
-            "Una única ejecución de J jobs representa una ventana temporal limitada y no "
-            "caracteriza por completo la variabilidad entre días.",
-            "La inferencia (ANOVA, ICC, bootstrap, A/A y potencia) solo se calcula dentro de "
-            "estratos compatibles (cpu.model, workload_class); no se mezclan SKUs ni clases de "
-            "memoria en la misma inferencia.",
-            "Los agregados globales de múltiples estratos son estrictamente descriptivos.",
-            "El umbral >= 10 jobs procede del alcance de Issue #17; un estrato con < 10 jobs se "
-            "etiqueta como exploratory aunque el total global alcance 10 jobs.",
-            "wall_s (perf_counter_ns) es la métrica temporal principal; cpu_s (os.times) es "
-            "descriptiva auxiliar y observed_min_step_s no demuestra la resolución exacta del "
-            "reloj del SO.",
-            "Los valores de warmup, repetitions y min_effect en METHODOLOGY.md permanecen "
-            "provisionales hasta completar la campaña empírica.",
-        ],
+        "limitations": limitations,
     }
 
 
