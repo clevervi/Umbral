@@ -115,8 +115,7 @@ def test_01_recovers_known_intra_job_cv() -> None:
     true_sigma = 0.05
     raw = _gen_hierarchical(rng, 8, 200, sigma_inter_log=0.0, sigma_intra_log=true_sigma)
     jobs = [
-        _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i]))
-        for i in range(8)
+        _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(8)
     ]
     res = analyze_noise_campaign(jobs, root_seed=101, cluster_resamples=100)
     wb: Any = res["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
@@ -223,8 +222,7 @@ def test_08_reproducibility_with_fixed_seed() -> None:
     rng = _rng(108)
     raw = _gen_hierarchical(rng, 4, 8, sigma_inter_log=0.08, sigma_intra_log=0.02)
     jobs = [
-        _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i]))
-        for i in range(4)
+        _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(4)
     ]
     r1 = analyze_noise_campaign(jobs, root_seed=17, cluster_resamples=120)
     r2 = analyze_noise_campaign(jobs, root_seed=17, cluster_resamples=120)
@@ -339,9 +337,7 @@ def test_workloads_and_cache_parser_smoke(tmp_path: Path) -> None:
     assert cache["llc_bytes"] == 32 * 1024 * 1024
     assert parse_cache_size_bytes("256K") == 256 * 1024
     assert classify_memory_workload(128 * 1024 * 1024, cache) == "main-memory-exceeding-llc"
-    assert (
-        classify_memory_workload(16 * 1024 * 1024, cache) == "streaming-memory workload"
-    )
+    assert classify_memory_workload(16 * 1024 * 1024, cache) == "streaming-memory workload"
     assert (
         classify_memory_workload(128 * 1024 * 1024, {"llc_bytes": None})
         == "streaming-memory workload"
@@ -351,8 +347,7 @@ def test_workloads_and_cache_parser_smoke(tmp_path: Path) -> None:
     rng = _rng(200)
     raw = _gen_hierarchical(rng, 2, 4, sigma_inter_log=0.05, sigma_intra_log=0.01)
     jobs = [
-        _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i]))
-        for i in range(2)
+        _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(2)
     ]
     out = analyze_noise_campaign(jobs, cluster_resamples=40)
     assert out["schema"] == NOISE_ANALYSIS_SCHEMA

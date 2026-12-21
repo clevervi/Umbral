@@ -22,7 +22,7 @@ import math
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Final, Literal, cast
+from typing import Final, Literal
 
 from umbral.benchmarking.runner import (
     DEFAULT_REPETITIONS,
@@ -886,9 +886,7 @@ def _canonicalize_pairs(
     n = len(b_vals)
     if pair_orders_in is not None:
         if len(pair_orders_in) != n:
-            raise ValueError(
-                f"pair_orders tiene longitud {len(pair_orders_in)}, esperada {n}"
-            )
+            raise ValueError(f"pair_orders tiene longitud {len(pair_orders_in)}, esperada {n}")
         if any(lbl not in ("AB", "BA") for lbl in pair_orders_in):
             raise ValueError("pair_orders solo admite 'AB' o 'BA'")
 
@@ -914,9 +912,7 @@ def _canonicalize_pairs(
     c_sorted = [c_vals[pos] for pos in order_map]
     idx_sorted = tuple(pair_indices[pos] for pos in order_map)
     orders_sorted: tuple[PairOrderLabel, ...] | None = (
-        None
-        if pair_orders_in is None
-        else tuple(cast("PairOrderLabel", pair_orders_in[pos]) for pos in order_map)
+        None if pair_orders_in is None else tuple(pair_orders_in[pos] for pos in order_map)
     )
     return b_sorted, c_sorted, idx_sorted, orders_sorted
 
@@ -1049,9 +1045,7 @@ def compare_paired_samples(  # noqa: PLR0913 - API pública con argumentos keywo
     )
 
 
-def pair_orders(
-    count: int, order: InterleaveOrder, seed: int = 0
-) -> tuple[tuple[Arm, Arm], ...]:
+def pair_orders(count: int, order: InterleaveOrder, seed: int = 0) -> tuple[tuple[Arm, Arm], ...]:
     """Genera la secuencia de pares ``(primero, segundo)`` según ``order``.
 
     - ``alternating``: siempre ``AB``.

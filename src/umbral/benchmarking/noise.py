@@ -246,17 +246,10 @@ def _safe_read_text(path: Path) -> str | None:
         return None
 
 
-def classify_memory_workload(
-    working_set_bytes: int, cache_info: Mapping[str, JSONValue]
-) -> str:
+def classify_memory_workload(working_set_bytes: int, cache_info: Mapping[str, JSONValue]) -> str:
     """Clasifica honestamente el workload de memoria frente a la LLC verificada."""
     llc = cache_info.get("llc_bytes")
-    if (
-        isinstance(llc, int)
-        and not isinstance(llc, bool)
-        and llc > 0
-        and working_set_bytes > llc
-    ):
+    if isinstance(llc, int) and not isinstance(llc, bool) and llc > 0 and working_set_bytes > llc:
         return "main-memory-exceeding-llc"
     return "streaming-memory workload"
 
