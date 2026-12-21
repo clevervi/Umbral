@@ -1,0 +1,227 @@
+# Caracterización del ruido de medición en runners compartidos (#17, R07).
+# Solo disparo manual (workflow_dispatch; nunca cron ni PRs), permisos mínimos y acciones
+# fijadas por SHA completo. El modo `smoke` fuerza exactamente 1 job (job_indices = [0]).
+name: runner-noise
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Modo de ejecución: smoke (1 job) o campaign (10/20 jobs)"
+        type: choice
+        required: true
+        default: "smoke"
+        options:
+          - "smoke"
+          - "campaign"
+      jobs:
+        description: "Número de jobs independientes (solo usado en mode=campaign)"
+        type: choice
+        required: true
+        default: "20"
+        options:
+          - "10"
+          - "20"
+      repetitions:
+        description: "Pares A/A medidos por workload y job (3..40; smoke usa 3)"
+        type: string
+        required: false
+        default: "20"
+      warmup:
+        description: "Pares de warmup descartados por workload (0..10; smoke usa 1)"
+        type: string
+        required: false
+        default: "3"
+      root_seed:
+        description: "Semilla raíz uint64"
+        type: string
+        required: false
+        default: "170001"
+
+permissions: {}
+
+concurrency:
+  group: runner-noise-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Preparar matriz R07
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      job_indices: ${{ steps.plan.outputs.job_indices }}
+      repetitions: ${{ steps.plan.outputs.repetitions }}
+      warmup: ${{ steps.plan.outputs.warmup }}
+      root_seed: ${{ steps.plan.outputs.root_seed }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - name: Validar entradas y calcular matriz
+        id: plan
+        env:
+          R07_MODE: ${{ inputs.mode }}
+          R07_JOBS: ${{ inputs.jobs }}
+          R07_REPETITIONS: ${{ inputs.repetitions }}
+          R07_WARMUP: ${{ inputs.warmup }}
+          R07_ROOT_SEED: ${{ inputs.root_seed }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          mode = os.environ["R07_MODE"].strip()
+          if mode not in {"smoke", "campaign"}:
+              sys.exit(f"mode inválido: {mode!r}")
+
+          jobs_raw = os.environ["R07_JOBS"].strip()
+          if jobs_raw not in {"10", "20"}:
+              sys.exit(f"jobs inválido: {jobs_raw!r}")
+
+          def parse_int(name: str, lo: int, hi: int) -> int:
+              raw = os.environ[name].strip()
+              if not raw.isdigit():
+                  sys.exit(f"{name} debe ser entero no negativo; recibido {raw!r}")
+              val = int(raw)
+              if not (lo <= val <= hi):
+                  sys.exit(f"{name} fuera de rango [{lo}, {hi}]: {val}")
+              return val
+
+          reps = parse_int("R07_REPETITIONS", 3, 40)
+          warmup = parse_int("R07_WARMUP", 0, 10)
+          root_seed = parse_int("R07_ROOT_SEED", 0, (1 << 64) - 1)
+
+          if mode == "smoke":
+              indices = [0]
+              reps = 3
+              warmup = 1
+          else:
+              indices = list(range(int(jobs_raw)))
+
+          out_path = os.environ["GITHUB_OUTPUT"]
+          with open(out_path, "a", encoding="utf-8") as fh:
+              fh.write(f"job_indices={json.dumps(indices)}\n")
+              fh.write(f"repetitions={reps}\n")
+              fh.write(f"warmup={warmup}\n")
+              fh.write(f"root_seed={root_seed}\n")
+              fh.write(f"mode={mode}\n")
+          print(f"Plan R07: mode={mode} jobs={len(indices)} reps={reps} warmup={warmup}")
+          PY
+
+  measure:
+    name: R07 job ${{ matrix.job_index }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        job_index: ${{ fromJson(needs.prepare.outputs.job_indices) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entorno reproducible
+        run: uv sync --locked --no-dev
+
+      - name: Ejecutar job de caracterización R07
+        env:
+          R07_JOB_INDEX: ${{ matrix.job_index }}
+          R07_ROOT_SEED: ${{ needs.prepare.outputs.root_seed }}
+          R07_WARMUP: ${{ needs.prepare.outputs.warmup }}
+          R07_REPETITIONS: ${{ needs.prepare.outputs.repetitions }}
+        run: |
+          uv run --locked --no-sync python scripts/runner_noise.py measure \
+            --job-index "$R07_JOB_INDEX" \
+            --root-seed "$R07_ROOT_SEED" \
+            --warmup "$R07_WARMUP" \
+            --repetitions "$R07_REPETITIONS" \
+            --out-dir out
+
+      - name: Comprobar límite de tamaño del artefacto (<= 25 MiB)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          max_bytes = 25 * 1024 * 1024
+          total = sum(p.stat().st_size for p in Path("out").rglob("*") if p.is_file())
+          print(f"Tamaño artefacto job: {total} bytes")
+          if total > max_bytes:
+              sys.exit(f"artefacto excede el límite de {max_bytes} bytes: {total}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-noise-job-${{ matrix.job_index }}
+          path: out/job-*.json
+          retention-days: 14
+          if-no-files-found: error
+
+  analyze:
+    name: Agregar informe R07
+    needs: [prepare, measure]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entorno reproducible
+        run: uv sync --locked --no-dev
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: runner-noise-job-*
+          path: results
+
+      - name: Analizar resultados R07
+        env:
+          R07_ROOT_SEED: ${{ needs.prepare.outputs.root_seed }}
+        run: |
+          uv run --locked --no-sync python scripts/runner_noise.py analyze \
+            results \
+            --root-seed "$R07_ROOT_SEED" \
+            --out-dir report
+          cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comprobar límite de tamaño del informe (<= 25 MiB)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+
+          max_bytes = 25 * 1024 * 1024
+          total = sum(p.stat().st_size for p in Path("report").rglob("*") if p.is_file())
+          print(f"Tamaño artefacto informe: {total} bytes")
+          if total > max_bytes:
+              sys.exit(f"artefacto excede el límite de {max_bytes} bytes: {total}")
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runner-noise-report-${{ github.run_id }}
+          path: report/
+          retention-days: 14
+          if-no-files-found: error
