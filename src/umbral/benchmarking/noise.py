@@ -30,6 +30,7 @@ from typing import Any, Final, Literal, cast
 from umbral.benchmarking.compare import (
     DEFAULT_ALPHA,
     DEFAULT_MIN_EFFECT,
+    CompareConfig,
     PairOrderLabel,
     compare_paired_samples,
     mann_whitney_u,
@@ -930,14 +931,14 @@ def _validate_warmup_samples(
     *,
     meta: Mapping[str, JSONValue],
     expected_warmup: int,
-) -> None:
+) -> list[list[float]]:
     warm = workload_block.get("warmup_samples")
     if warm is None:
         if expected_warmup > 0:
             raise ValueError(
                 f"{job_id}/{workload_name}: warmup_samples ausente; se esperaban {expected_warmup}"
             )
-        return
+        return []
     if not isinstance(warm, list):
         raise ValueError(f"{job_id}/{workload_name}: warmup_samples debe ser una lista")
     if len(warm) != expected_warmup:
@@ -945,23 +946,29 @@ def _validate_warmup_samples(
             f"{job_id}/{workload_name}: len(warmup_samples)={len(warm)} "
             f"no coincide con warmup declarado ({expected_warmup})"
         )
+    chron_pairs: list[list[float]] = []
     for idx, item in enumerate(warm):
         if not isinstance(item, Mapping):
             raise ValueError(f"{job_id}/{workload_name}: warmup_samples[{idx}] mal formado")
-        _validate_arm_sample(
+        wa, _ = _validate_arm_sample(
             item.get("arm_a"),
             f"{job_id}/{workload_name}/warmup {idx}/arm_a",
             workload_name=workload_name,
             meta=meta,
-            require_timing=False,
+            require_timing=True,
         )
-        _validate_arm_sample(
+        wb, _ = _validate_arm_sample(
             item.get("arm_b"),
             f"{job_id}/{workload_name}/warmup {idx}/arm_b",
             workload_name=workload_name,
             meta=meta,
-            require_timing=False,
+            require_timing=True,
         )
+        order = item.get("order_in_pair", "AB")
+        if order not in ("AB", "BA"):
+            raise ValueError(f"{job_id}/{workload_name}/warmup {idx}: order_in_pair inválido")
+        chron_pairs.append([wa, wb] if order == "AB" else [wb, wa])
+    return chron_pairs
 
 
 def _extract_pairs(  # noqa: PLR0913 - validación de integridad R07 con parámetros explícitos
@@ -972,8 +979,16 @@ def _extract_pairs(  # noqa: PLR0913 - validación de integridad R07 con paráme
     meta: Mapping[str, JSONValue],
     expected_warmup: int,
     expected_reps: int,
-) -> tuple[list[float], list[float], list[float], list[float], list[int], list[PairOrderLabel]]:
-    _validate_warmup_samples(
+) -> tuple[
+    list[float],
+    list[float],
+    list[float],
+    list[float],
+    list[int],
+    list[PairOrderLabel],
+    list[list[float]],
+]:
+    warm_chron = _validate_warmup_samples(
         workload_block, workload_name, job_id, meta=meta, expected_warmup=expected_warmup
     )
     raw_pairs = workload_block.get("paired_samples")
@@ -1030,94 +1045,324 @@ def _extract_pairs(  # noqa: PLR0913 - validación de integridad R07 con paráme
         [arm_b_cpu[p] for p in order_map],
         [indices[p] for p in order_map],
         [orders[p] for p in order_map],
+        warm_chron,
     )
 
 
-def analyze_aa_calibration(
+def _min_attainable_sign_flip_p(n_nonzero: int, method: str, perms_used: int) -> float:
+    if n_nonzero <= 0:
+        return 1.0
+    exact_min = min(1.0, 2.0 / (1 << n_nonzero))
+    if method == "paired_sign_flip_mc" and perms_used > 0:
+        return max(exact_min, 1.0 / (1 + perms_used))
+    return exact_min
+
+
+def _min_attainable_wilcoxon_p(n_nonzero: int) -> float:
+    return 1.0 if n_nonzero <= 0 else min(1.0, 2.0 / (1 << n_nonzero))
+
+
+def _summarize_in_job_calibration(
+    min_ps: Sequence[float],
+    p_vals: Sequence[float],
+    *,
+    alpha: float,
+    label: str,
+) -> dict[str, JSONValue]:
+    j_count = len(p_vals)
+    capable = [i for i, mp in enumerate(min_ps) if mp < alpha]
+    min_p_overall = min(min_ps) if min_ps else 1.0
+    if not capable:
+        return {
+            "status": "not_estimable",
+            "computable": True,
+            "can_reject_at_alpha": False,
+            "min_attainable_p": min_p_overall,
+            "capable_jobs": 0,
+            "rejections": 0,
+            "total": 0,
+            "total_jobs": j_count,
+            "fpr": None,
+            "wilson_ci95": None,
+            "note": (
+                f"{label}: p-valor mínimo alcanzable ({min_p_overall:.4g}) >= alpha={alpha}; "
+                "ningún job puede rechazar H0 por resolución discreta."
+            ),
+        }
+    rejects = sum(1 for i in capable if p_vals[i] < alpha)
+    ci = wilson_ci_95(rejects, len(capable))
+    return {
+        "status": "estimable",
+        "computable": True,
+        "can_reject_at_alpha": True,
+        "min_attainable_p": min_p_overall,
+        "capable_jobs": len(capable),
+        "rejections": rejects,
+        "total": len(capable),
+        "total_jobs": j_count,
+        "fpr": rejects / len(capable),
+        "wilson_ci95": None if ci is None else [ci[0], ci[1]],
+        "note": None,
+    }
+
+
+def _evaluate_mwu_partitions(
+    paired_jobs: Sequence[tuple[list[float], list[float]]],
+    *,
+    alpha: float,
+    partitions: int,
+    seed: int,
+) -> dict[str, JSONValue]:
+    j_count = len(paired_jobs)
+    half = j_count // 2
+    computable = half >= 2
+    mwu_min_p = (2.0 / math.comb(2 * half, half)) if half >= 1 else 1.0
+    can_reject = computable and mwu_min_p < alpha
+    if not can_reject:
+        reason = (
+            f"Insuficientes jobs independientes (n_jobs={j_count} < 4; >= 2 por brazo) "
+            "para particiones independientes Mann-Whitney U."
+            if not computable
+            else (
+                f"Resolución discreta insuficiente: con h={half} jobs/brazo (J={j_count}), "
+                f"p_min = 2/C({2 * half},{half}) = {mwu_min_p:.4g} >= alpha={alpha}; "
+                "FPR=0 sería un artefacto matemático."
+            )
+        )
+        return {
+            "status": "not_estimable",
+            "computable": computable,
+            "can_reject_at_alpha": False,
+            "min_attainable_p": mwu_min_p,
+            "partitions_evaluated": 0,
+            "jobs_per_arm": half,
+            "rejections": 0,
+            "empirical_fpr": None,
+            "wilson_ci95": None,
+            "note": reason,
+        }
+    job_medians = [percentile(sorted(a + b), 0.5) for a, b in paired_jobs]
+    rng = random.Random(derive_seed(seed, "aa_partitions"))  # noqa: S311 - reproducible
+    indep_rejects = 0
+    for _ in range(partitions):
+        order = list(range(j_count))
+        rng.shuffle(order)
+        g1 = [job_medians[i] for i in order[:half]]
+        g2 = [job_medians[i] for i in order[half : 2 * half]]
+        if mann_whitney_u(g1, g2).p_value < alpha:
+            indep_rejects += 1
+    return {
+        "status": "estimable",
+        "computable": True,
+        "can_reject_at_alpha": True,
+        "min_attainable_p": mwu_min_p,
+        "partitions_evaluated": partitions,
+        "jobs_per_arm": half,
+        "rejections": indep_rejects,
+        "empirical_fpr": indep_rejects / partitions,
+        "wilson_ci95": None,
+        "note": (
+            "Particiones solapadas de los mismos J jobs: no son ensayos Bernoulli "
+            "independientes; no se aplica intervalo de Wilson."
+        ),
+    }
+
+
+def analyze_aa_calibration(  # noqa: PLR0913 - API explícita con resultados precalculados
     paired_jobs: Sequence[tuple[list[float], list[float]]],
     *,
     alpha: float = DEFAULT_ALPHA,
     partitions: int = 100,
     seed: int = 0,
+    sign_flip_permutations: int = 2_000,
+    precomputed_results: Sequence[tuple[Any, Any]] | None = None,
 ) -> dict[str, JSONValue]:
-    """Calibración A/A corregida (#17 §5): sin Wilson sobre pares solapados de jobs."""
-    if len(paired_jobs) < 2:
-        raise ValueError("calibración A/A requiere >= 2 jobs independientes")
-
-    sf_rejects = 0
-    wx_rejects = 0
-    for idx, (arm_a, arm_b) in enumerate(paired_jobs):
-        sf = paired_sign_flip_test(
-            arm_a,
-            arm_b,
-            log_scale=True,
-            permutations=2_000,
-            seed=derive_seed(seed, "aa_job", idx),
-        )
-        wx = wilcoxon_signed_rank(arm_a, arm_b, log_scale=True)
-        if sf.p_value < alpha:
-            sf_rejects += 1
-        if wx.p_value < alpha:
-            wx_rejects += 1
-
+    """Calibración A/A con verificación de estimabilidad discreta y semillas unificadas (#17)."""
     j_count = len(paired_jobs)
-    sf_ci = wilson_ci_95(sf_rejects, j_count)
-    wx_ci = wilson_ci_95(wx_rejects, j_count)
+    if j_count < 2:
+        raise ValueError("calibración A/A requiere >= 2 jobs independientes")
+    if precomputed_results is not None and len(precomputed_results) != j_count:
+        raise ValueError("precomputed_results debe tener la misma longitud que paired_jobs")
 
-    # Comparación independiente entre jobs usando **una sola mediana por job** y particiones
-    # disjuntas aleatorizadas (reconociendo explícitamente la dependencia entre particiones:
-    # NO se reporta un intervalo de Wilson como si fuesen ensayos Bernoulli independientes).
-    job_medians = [percentile(sorted(a + b), 0.5) for a, b in paired_jobs]
-    half = j_count // 2
-    indep_rejects = 0
-    valid_parts = 0
-    if half >= 2:
-        rng = random.Random(derive_seed(seed, "aa_partitions"))  # noqa: S311 - reproducible
-        for _ in range(partitions):
-            order = list(range(j_count))
-            rng.shuffle(order)
-            g1 = [job_medians[i] for i in order[:half]]
-            g2 = [job_medians[i] for i in order[half : 2 * half]]
-            mwu = mann_whitney_u(g1, g2)
-            valid_parts += 1
-            if mwu.p_value < alpha:
-                indep_rejects += 1
-
-    indep_status = "estimable" if valid_parts > 0 else "not_estimable"
-    indep_note = (
-        "Particiones solapadas de los mismos J jobs: no son ensayos Bernoulli "
-        "independientes; no se aplica intervalo de Wilson."
-        if valid_parts > 0
-        else (
-            f"Insuficientes jobs independientes (n_jobs={j_count} < 4; >= 2 por brazo) "
-            "para particiones independientes Mann-Whitney U."
+    sf_min_ps: list[float] = []
+    sf_ps: list[float] = []
+    wx_min_ps: list[float] = []
+    wx_ps: list[float] = []
+    for idx, (arm_a, arm_b) in enumerate(paired_jobs):
+        if precomputed_results is not None:
+            sf, wx = precomputed_results[idx]
+        else:
+            sf = paired_sign_flip_test(
+                arm_a,
+                arm_b,
+                log_scale=True,
+                permutations=sign_flip_permutations,
+                seed=derive_seed(seed, "aa_job", idx),
+            )
+            wx = wilcoxon_signed_rank(arm_a, arm_b, log_scale=True)
+        sf_min_ps.append(
+            _min_attainable_sign_flip_p(sf.n_nonzero, sf.method, sf.permutations_used)
         )
-    )
+        sf_ps.append(sf.p_value)
+        wx_min_ps.append(_min_attainable_wilcoxon_p(wx.n_nonzero))
+        wx_ps.append(wx.p_value)
+
     return {
         "n_independent_jobs": j_count,
         "alpha": alpha,
-        "in_job_paired_sign_flip": {
-            "status": "estimable",
-            "rejections": sf_rejects,
-            "total": j_count,
-            "fpr": sf_rejects / j_count,
-            "wilson_ci95": None if sf_ci is None else [sf_ci[0], sf_ci[1]],
+        "in_job_paired_sign_flip": _summarize_in_job_calibration(
+            sf_min_ps, sf_ps, alpha=alpha, label="paired_sign_flip_test"
+        ),
+        "in_job_wilcoxon_sensitivity": _summarize_in_job_calibration(
+            wx_min_ps, wx_ps, alpha=alpha, label="wilcoxon_signed_rank"
+        ),
+        "job_level_independent_partitions": _evaluate_mwu_partitions(
+            paired_jobs, alpha=alpha, partitions=partitions, seed=seed
+        ),
+    }
+
+
+def _ols_slope(xs: Sequence[float], ys: Sequence[float]) -> float | None:
+    n = len(xs)
+    if n < 2:
+        return None
+    mx = math.fsum(xs) / n
+    my = math.fsum(ys) / n
+    sxx = math.fsum((x - mx) ** 2 for x in xs)
+    if sxx <= 0.0:
+        return None
+    return math.fsum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True)) / sxx
+
+
+def _lag1_autocorr(values: Sequence[float]) -> float | None:
+    if len(values) < 3:
+        return None
+    mean = math.fsum(values) / len(values)
+    denom = math.fsum((v - mean) ** 2 for v in values)
+    if denom <= 0.0:
+        return None
+    num = math.fsum((a - mean) * (b - mean) for a, b in pairwise(values))
+    return num / denom
+
+
+def _median_or_none(vals: Sequence[float]) -> float | None:
+    return percentile(sorted(vals), 0.5) if vals else None
+
+
+def _iqr_or_none(vals: Sequence[float]) -> float | None:
+    if len(vals) < 2:
+        return None
+    s = sorted(vals)
+    return percentile(s, 0.75) - percentile(s, 0.25)
+
+
+def _compute_warmup_diagnostics(
+    warm_jobs: Sequence[Sequence[Sequence[float]]],
+    steady_meds: Sequence[float],
+) -> dict[str, JSONValue]:
+    by_idx: dict[int, list[float]] = {}
+    first_ratios: list[float] = []
+    last_ratios: list[float] = []
+    for w_pairs, s_med in zip(warm_jobs, steady_meds, strict=True):
+        if not w_pairs or s_med <= 0.0:
+            continue
+        ratios = [(0.5 * (p[0] + p[1])) / s_med for p in w_pairs]
+        for idx, r in enumerate(ratios):
+            by_idx.setdefault(idx, []).append(r)
+        first_ratios.append(ratios[0])
+        last_ratios.append(ratios[-1])
+    if not by_idx:
+        return _not_estimable("sin warmup_samples registrados (warmup=0)")
+    return {
+        "status": "estimable",
+        "n_warmup_pairs": len(by_idx),
+        "by_warmup_index": {str(k): _median_or_none(v) for k, v in sorted(by_idx.items())},
+        "first_to_steady_ratio": _median_or_none(first_ratios),
+        "last_to_steady_ratio": _median_or_none(last_ratios),
+    }
+
+
+def _compute_intra_job_diagnostics(
+    paired_jobs: Sequence[tuple[list[float], list[float]]],
+    order_lists: Sequence[Sequence[PairOrderLabel]],
+    warm_jobs: Sequence[Sequence[Sequence[float]]],
+    vd_log: VarianceDecomposition,
+    paired_summary: Mapping[str, JSONValue],
+) -> dict[str, JSONValue]:
+    drifts: list[float] = []
+    ac1_chron: list[float] = []
+    ac1_pair: list[float] = []
+    sec_vs_first: list[float] = []
+    ab_logs: list[float] = []
+    ba_logs: list[float] = []
+    steady_meds: list[float] = []
+
+    for (arm_a, arm_b), orders in zip(paired_jobs, order_lists, strict=True):
+        chron: list[float] = []
+        pair_means: list[float] = []
+        for a, b, ord_lbl in zip(arm_a, arm_b, orders, strict=True):
+            first, second = (a, b) if ord_lbl == "AB" else (b, a)
+            chron.extend([math.log(first), math.log(second)])
+            pair_means.append(0.5 * (math.log(first) + math.log(second)))
+            sec_vs_first.append(math.log(second / first))
+            lr = math.log(b / a)
+            (ab_logs if ord_lbl == "AB" else ba_logs).append(lr)
+        steady_meds.append(percentile(sorted(arm_a + arm_b), 0.5))
+        xs = [i / max(1, len(chron) - 1) for i in range(len(chron))]
+        slope = _ols_slope(xs, chron)
+        if slope is not None:
+            drifts.append(slope)
+        ac_c = _lag1_autocorr(chron)
+        if ac_c is not None:
+            ac1_chron.append(ac_c)
+        ac_p = _lag1_autocorr(pair_means)
+        if ac_p is not None:
+            ac1_pair.append(ac_p)
+
+    med_drift = _median_or_none(drifts)
+    med_s2f = _median_or_none(sec_vs_first)
+    unblocked_var = vd_log.sigma_intra_sq
+    paired_var: float | None = (
+        float(cast("float", paired_summary["sigma_paired_log"])) ** 2
+        if paired_summary.get("status") == "estimable"
+        else None
+    )
+    red_ratio = (
+        (paired_var / unblocked_var)
+        if paired_var is not None and unblocked_var > 0.0
+        else None
+    )
+    total_orders = len(ab_logs) + len(ba_logs)
+    return {
+        "scope": "descriptive_diagnostics",
+        "warmup_convergence": _compute_warmup_diagnostics(warm_jobs, steady_meds),
+        "temporal_drift": {
+            "median_log_drift_per_job": med_drift,
+            "median_rel_drift_per_job": None if med_drift is None else math.expm1(med_drift),
+            "iqr_log_drift_per_job": _iqr_or_none(drifts),
         },
-        "in_job_wilcoxon_sensitivity": {
-            "status": "estimable",
-            "rejections": wx_rejects,
-            "total": j_count,
-            "fpr": wx_rejects / j_count,
-            "wilson_ci95": None if wx_ci is None else [wx_ci[0], wx_ci[1]],
+        "lag1_autocorrelation": {
+            "chronological_median": _median_or_none(ac1_chron),
+            "chronological_iqr": _iqr_or_none(ac1_chron),
+            "pair_mean_median": _median_or_none(ac1_pair),
+            "pair_mean_iqr": _iqr_or_none(ac1_pair),
         },
-        "job_level_independent_partitions": {
-            "status": indep_status,
-            "partitions_evaluated": valid_parts,
-            "jobs_per_arm": half,
-            "rejections": indep_rejects,
-            "empirical_fpr": (indep_rejects / valid_parts) if valid_parts > 0 else None,
-            "wilson_ci95": None,
-            "note": indep_note,
+        "order_and_carryover": {
+            "ab_pairs": len(ab_logs),
+            "ba_pairs": len(ba_logs),
+            "ab_fraction": len(ab_logs) / total_orders if total_orders > 0 else None,
+            "mean_second_vs_first_log": (
+                math.fsum(sec_vs_first) / len(sec_vs_first) if sec_vs_first else None
+            ),
+            "median_second_vs_first_rel": None if med_s2f is None else math.expm1(med_s2f),
+            "ab_mean_log_ratio": math.fsum(ab_logs) / len(ab_logs) if ab_logs else None,
+            "ba_mean_log_ratio": math.fsum(ba_logs) / len(ba_logs) if ba_logs else None,
+        },
+        "pairing_variance_reduction": {
+            "unblocked_intra_var_log": unblocked_var,
+            "paired_residual_var_log": paired_var,
+            "variance_reduction_ratio": red_ratio,
+            "variance_fraction_eliminated": None if red_ratio is None else 1.0 - red_ratio,
         },
     }
 
@@ -2153,6 +2398,9 @@ def _stratify_by_workload_class(
 def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregación R07
     groups: Sequence[Sequence[float]],
     paired_jobs: Sequence[tuple[list[float], list[float]]],
+    order_lists: Sequence[Sequence[PairOrderLabel]],
+    warm_jobs: Sequence[Sequence[Sequence[float]]],
+    precomputed_aa: Sequence[tuple[Any, Any]],
     stratum_key: str,
     *,
     reps_per_job: int,
@@ -2174,6 +2422,7 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
             "variance_log": na,
             "variance_linear": na,
             "paired_contrast_summary": na,
+            "intra_job_diagnostics": na,
             "cluster_bootstrap_95": na,
             "aa_calibration": na,
             "power_mde": na,
@@ -2181,6 +2430,9 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
     vd_log = decompose_variance(groups, scale="log")
     vd_lin = decompose_variance(groups, scale="linear")
     paired_diffs, paired_summary = _summarize_paired_contrasts(paired_jobs)
+    diagnostics = _compute_intra_job_diagnostics(
+        paired_jobs, order_lists, warm_jobs, vd_log, paired_summary
+    )
     sigma_paired_val: float | None = (
         float(cast("float", paired_summary["sigma_paired_log"]))
         if paired_summary.get("status") == "estimable"
@@ -2191,7 +2443,11 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
         resamples=cluster_resamples,
         seed=derive_seed(root_seed, "boot", stratum_key),
     )
-    aa_cal = analyze_aa_calibration(paired_jobs, seed=derive_seed(root_seed, "aa", stratum_key))
+    aa_cal = analyze_aa_calibration(
+        paired_jobs,
+        seed=derive_seed(root_seed, "aa", stratum_key),
+        precomputed_results=precomputed_aa,
+    )
     if run_power_analysis:
         power: dict[str, JSONValue] = estimate_power_and_mde(
             sigma_inter_log=math.sqrt(vd_log.sigma_inter_sq),
@@ -2215,6 +2471,7 @@ def _build_group_inference(  # noqa: PLR0913 - parámetros internos de agregaci�
         "variance_log": vd_log.to_dict(),
         "variance_linear": vd_lin.to_dict(),
         "paired_contrast_summary": paired_summary,
+        "intra_job_diagnostics": diagnostics,
         "cluster_bootstrap_95": boot,
         "aa_calibration": aa_cal,
         "power_mde": power,
@@ -2301,6 +2558,9 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
         s_inf = _build_group_inference(
             bkt["groups"],
             bkt["paired_jobs"],
+            bkt["order_lists"],
+            bkt["warm_jobs"],
+            bkt["precomputed_aa"],
             f"{workload_name}:{s_key}",
             reps_per_job=reps_arm,
             root_seed=root_seed,
@@ -2351,6 +2611,7 @@ def _top_level_inference(
                 "variance_log": only["variance_log"],
                 "variance_linear": only["variance_linear"],
                 "paired_contrast_summary": only["paired_contrast_summary"],
+                "intra_job_diagnostics": only["intra_job_diagnostics"],
                 "cluster_bootstrap_95": only["cluster_bootstrap_95"],
                 "aa_calibration": only["aa_calibration"],
                 "power_mde": only["power_mde"],
@@ -2371,6 +2632,7 @@ def _top_level_inference(
             "variance_log": na,
             "variance_linear": na,
             "paired_contrast_summary": na,
+            "intra_job_diagnostics": na,
             "cluster_bootstrap_95": na,
             "aa_calibration": na,
             "power_mde": na,
@@ -2383,6 +2645,9 @@ def _new_stratum_bucket() -> dict[str, Any]:
         "job_ids": [],
         "groups": [],
         "paired_jobs": [],
+        "order_lists": [],
+        "warm_jobs": [],
+        "precomputed_aa": [],
         "intra_cvs": [],
         "intra_rob_cvs": [],
         "job_medians": [],
@@ -2398,6 +2663,9 @@ def _append_to_stratum(  # noqa: PLR0913 - agregación interna de un job en su e
     combined: list[float],
     arm_a: list[float],
     arm_b: list[float],
+    orders: list[PairOrderLabel],
+    warm_chron: list[list[float]],
+    aa_pair_res: tuple[Any, Any],
     cv_val: float | None,
     cv_rob: float | None,
     med_val: float,
@@ -2407,6 +2675,9 @@ def _append_to_stratum(  # noqa: PLR0913 - agregación interna de un job en su e
     bkt["job_ids"].append(job_id)
     bkt["groups"].append(combined)
     bkt["paired_jobs"].append((arm_a, arm_b))
+    bkt["order_lists"].append(orders)
+    bkt["warm_jobs"].append(warm_chron)
+    bkt["precomputed_aa"].append(aa_pair_res)
     if cv_val is not None:
         bkt["intra_cvs"].append(cv_val)
     if cv_rob is not None:
@@ -2462,7 +2733,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         )
         if ref_params is None:
             ref_params = params
-        arm_a, arm_b, cpu_a, cpu_b, p_idx, p_ord = _extract_pairs(
+        arm_a, arm_b, cpu_a, cpu_b, p_idx, p_ord, warm_chron = _extract_pairs(
             wl_block,
             workload_name,
             job_id,
@@ -2489,12 +2760,15 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         by_class.setdefault(wl_class, []).append(combined)
         cpus_by_class.setdefault(wl_class, set()).add(cpu_model)
 
+        s_key = f"{cpu_model} | {wl_class}"
+        job_aa_seed = derive_seed(root_seed, "aa_paired", workload_name, s_key, job_id)
         pair_rep = compare_paired_samples(
             arm_a,
             arm_b,
             pair_indices=p_idx,
             pair_orders=p_ord,
             metric="wall_s",
+            config=CompareConfig(root_seed=job_aa_seed),
             log_scale=True,
             sign_flip_permutations=2_000,
         )
@@ -2502,8 +2776,10 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
             "job_id": job_id,
             "cpu_model": cpu_model,
             "workload_class": wl_class,
+            "seed": job_aa_seed,
             "verdict": pair_rep.verdict,
             "p": pair_rep.sign_flip.p_value,
+            "wilcoxon_p": pair_rep.wilcoxon.p_value,
         }
         paired_reports.append(rep_row)
         _append_to_stratum(
@@ -2512,6 +2788,9 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
             combined=combined,
             arm_a=arm_a,
             arm_b=arm_b,
+            orders=p_ord,
+            warm_chron=warm_chron,
+            aa_pair_res=(pair_rep.sign_flip, pair_rep.wilcoxon),
             cv_val=cv_val,
             cv_rob=cv_rob,
             med_val=med_val,
@@ -2785,6 +3064,12 @@ def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y pr
         "reloj del SO.",
         "Los valores de warmup, repetitions y min_effect en METHODOLOGY.md permanecen "
         "provisionales hasta completar la campaña empírica.",
+        "R07 mide in-process con búferes preasignados y no incluye el overhead de arranque de "
+        "subprocesos de isolate_subprocesses=True usado en benchmark_experiment / ab.py.",
+        "El bootstrap por clústeres remuestreando J jobs completos presenta un sesgo a la baja "
+        "aproximado de (J-1)/J en varianza inter-job para J pequeño.",
+        "En power_mde se separan potencia por run (P(p < alpha)), efecto mínimo y regla compuesta "
+        "de dos runs independientes (prob_two_independent_runs = prob_run_accept**2).",
     ]
     mem_counts = cast("Mapping[str, JSONValue]", workload_class_counts.get("mem_stream_triad", {}))
     if "llc-unverified" in mem_counts:
@@ -2828,6 +3113,118 @@ def _fmt_icc(vd: object) -> str:
     return "-" if not isinstance(icc, int | float) or isinstance(icc, bool) else f"{icc:.3f}"
 
 
+def _render_provenance_lines(prov: object) -> list[str]:
+    if not isinstance(prov, Mapping):
+        return []
+    pm = cast("Mapping[str, Any]", prov)
+    win = cast("Mapping[str, Any]", pm.get("capture_window_utc", {}))
+    return [
+        "## 0. Procedencia y completitud de la campaña",
+        "",
+        f"- **Estado de completitud:** `{pm.get('completeness_status')}` "
+        f"(válida científicamente: `{pm.get('scientific_campaign_valid')}`)",
+        f"- **Jobs recibidos / esperados:** `{pm.get('received_jobs')}` / "
+        f"`{pm.get('expected_jobs')}` (ausentes: `{pm.get('missing_job_indices')}`, "
+        f"extra: `{pm.get('extra_job_indices')}`)",
+        f"- **Resultado `measure`:** `{pm.get('measure_result')}` · "
+        f"`root_seed`: `{pm.get('root_seed')}`",
+        f"- **`GITHUB_RUN_ID`:** `{pm.get('github_run_ids')}` · "
+        f"attempts: `{pm.get('github_run_attempts')}`",
+        f"- **`git.sha`:** `{pm.get('git_shas')}` · imágenes: `{pm.get('image_versions')}`",
+        f"- **Ventana UTC:** `{win.get('start')}` .. `{win.get('end')}` "
+        f"({win.get('recorded_jobs')}/{win.get('total_jobs')} jobs)",
+        "",
+    ]
+
+
+def _fmt_aa_cell(block: object, key: str) -> str:
+    if not isinstance(block, Mapping):
+        return "-"
+    st = block.get("status")
+    return f"`{st}` ({_fmt_pct(block.get(key))})" if st == "estimable" else "`not_estimable`"
+
+
+def _render_diagnostics_row(name: str, s_key: str, sd: Mapping[str, Any]) -> str:
+    pcs = sd.get("paired_contrast_summary")
+    sp_val = pcs.get("sigma_paired_log") if isinstance(pcs, Mapping) else None
+    aa = sd.get("aa_calibration")
+    sf_s = (
+        _fmt_aa_cell(aa.get("in_job_paired_sign_flip"), "fpr")
+        if isinstance(aa, Mapping)
+        else "-"
+    )
+    mw_s = (
+        _fmt_aa_cell(aa.get("job_level_independent_partitions"), "empirical_fpr")
+        if isinstance(aa, Mapping)
+        else "-"
+    )
+    pm = sd.get("power_mde")
+    min_k = (
+        str(cast("Mapping[str, Any]", pm["paired_design"]).get("min_k_for_5pct"))
+        if isinstance(pm, Mapping) and isinstance(pm.get("paired_design"), Mapping)
+        else "-"
+    )
+    dg = sd.get("intra_job_diagnostics")
+    dg_m = cast("Mapping[str, Any]", dg) if isinstance(dg, Mapping) else {}
+    td = cast("Mapping[str, Any]", dg_m.get("temporal_drift", {}))
+    ac = cast("Mapping[str, Any]", dg_m.get("lag1_autocorrelation", {}))
+    od = cast("Mapping[str, Any]", dg_m.get("order_and_carryover", {}))
+    pv = cast("Mapping[str, Any]", dg_m.get("pairing_variance_reduction", {}))
+    ac_raw = ac.get("chronological_median")
+    ac_s = f"{ac_raw:.3f}" if isinstance(ac_raw, float) else "-"
+    return (
+        f"| `{name}` | `{s_key}` | {_fmt_pct(sp_val)} | {sf_s} | {mw_s} | "
+        f"{min_k} | {_fmt_pct(td.get('median_rel_drift_per_job'))} | {ac_s} | "
+        f"{_fmt_pct(od.get('median_second_vs_first_rel'))} | "
+        f"{_fmt_pct(pv.get('variance_fraction_eliminated'))} |"
+    )
+
+
+def _render_diagnostics_section(workloads: Mapping[str, Any]) -> list[str]:
+    rows = [
+        "",
+        "## 4. Calibración A/A, potencia/MDE y diagnósticos intra-job por estrato",
+        "",
+        "| Workload | Estrato | `sigma_paired` | A/A SF | A/A MWU | "
+        "`min_K` 5 % | Deriva med. | AC1 cron. | 2.º vs 1.º | Red. var. |",
+        "|---|---|---:|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for name in WORKLOAD_NAMES:
+        wb = cast("Mapping[str, Any]", workloads.get(name, {}))
+        strata = wb.get("strata", {})
+        if isinstance(strata, Mapping):
+            for s_key, s_data in cast("Mapping[str, Any]", strata).items():
+                rows.append(
+                    _render_diagnostics_row(name, str(s_key), cast("Mapping[str, Any]", s_data))
+                )
+    return rows
+
+
+def _render_cpu_time_section(workloads: Mapping[str, Any]) -> list[str]:
+    rows = [
+        "",
+        "## 3. Resumen descriptivo de `cpu_s` (auxiliar; métrica principal: `wall_s`)",
+        "",
+        "La resolución real del reloj del SO no está verificada desde las muestras.",
+        "",
+        "| Workload | `cpu_s` med. (ms) | Ceros | Paso mín. obs. (ms) | Advertencias |",
+        "|---|---:|---:|---:|---|",
+    ]
+    for name in WORKLOAD_NAMES:
+        wb = cast("Mapping[str, Any]", workloads.get(name, {}))
+        ct = wb.get("cpu_time", {})
+        if not isinstance(ct, Mapping):
+            continue
+        ct_map = cast("Mapping[str, Any]", ct)
+        zeros = f"{ct_map.get('zero_count', 0)}/{ct_map.get('n_samples', 0)}"
+        step_ms = _fmt_ms(ct_map.get("observed_min_step_s"))
+        warns = "; ".join(cast("Sequence[str]", ct_map.get("warnings", ())))
+        rows.append(
+            f"| `{name}` | {_fmt_ms(ct_map.get('median_s'))} | {zeros} | {step_ms} | {warns} |"
+        )
+    return rows
+
+
 def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
     """Renderiza el resumen R07 en Markdown para ``$GITHUB_STEP_SUMMARY`` y ``report.md``."""
     n_jobs = analysis.get("n_independent_jobs", 0)
@@ -2845,30 +3242,7 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
         f"Suficiencia global (referencia Issue #17: `>= 10` jobs): **`{global_level}`**.",
         "",
     ]
-    prov = analysis.get("campaign_provenance")
-    if isinstance(prov, Mapping):
-        pm = cast("Mapping[str, Any]", prov)
-        win = cast("Mapping[str, Any]", pm.get("capture_window_utc", {}))
-        lines.extend(
-            [
-                "## 0. Procedencia y completitud de la campaña",
-                "",
-                f"- **Estado de completitud:** `{pm.get('completeness_status')}` "
-                f"(válida científicamente: `{pm.get('scientific_campaign_valid')}`)",
-                f"- **Jobs recibidos / esperados:** `{pm.get('received_jobs')}` / "
-                f"`{pm.get('expected_jobs')}` (ausentes: `{pm.get('missing_job_indices')}`, "
-                f"extra: `{pm.get('extra_job_indices')}`)",
-                f"- **Resultado `measure`:** `{pm.get('measure_result')}` · "
-                f"`root_seed`: `{pm.get('root_seed')}`",
-                f"- **`GITHUB_RUN_ID`:** `{pm.get('github_run_ids')}` · "
-                f"attempts: `{pm.get('github_run_attempts')}`",
-                f"- **`git.sha`:** `{pm.get('git_shas')}` · "
-                f"imágenes: `{pm.get('image_versions')}`",
-                f"- **Ventana UTC:** `{win.get('start')}` .. `{win.get('end')}` "
-                f"({win.get('recorded_jobs')}/{win.get('total_jobs')} jobs)",
-                "",
-            ]
-        )
+    lines.extend(_render_provenance_lines(analysis.get("campaign_provenance")))
     lines.extend(
         [
             "## 1. Resumen global (descriptivo cuando hay múltiples estratos)",
@@ -2922,31 +3296,9 @@ def render_noise_markdown(analysis: Mapping[str, JSONValue]) -> str:
                 if isinstance(warn, str) and warn:
                     lines.append(f"\n> **{name}:** {warn}")
 
-    lines.extend(
-        [
-            "",
-            "## 3. Resumen descriptivo de `cpu_s` (auxiliar; métrica principal: `wall_s`)",
-            "",
-            "La resolución real del reloj del SO no está verificada desde las muestras.",
-            "",
-            "| Workload | `cpu_s` med. (ms) | Ceros | Paso mín. obs. (ms) | Advertencias |",
-            "|---|---:|---:|---:|---|",
-        ]
-    )
-    for name in WORKLOAD_NAMES:
-        wb = cast("Mapping[str, Any]", workloads.get(name, {}))
-        ct = wb.get("cpu_time", {})
-        if not isinstance(ct, Mapping):
-            continue
-        ct_map = cast("Mapping[str, Any]", ct)
-        zeros = f"{ct_map.get('zero_count', 0)}/{ct_map.get('n_samples', 0)}"
-        step_ms = _fmt_ms(ct_map.get("observed_min_step_s"))
-        warns = "; ".join(cast("Sequence[str]", ct_map.get("warnings", ())))
-        lines.append(
-            f"| `{name}` | {_fmt_ms(ct_map.get('median_s'))} | {zeros} | {step_ms} | {warns} |"
-        )
-
-    lines.extend(["", "## 4. Limitaciones"])
+    lines.extend(_render_cpu_time_section(workloads))
+    lines.extend(_render_diagnostics_section(workloads))
+    lines.extend(["", "## 5. Limitaciones"])
     for item in cast("Sequence[str]", analysis.get("limitations", ())):
         lines.append(f"- {item}")
     lines.append("")

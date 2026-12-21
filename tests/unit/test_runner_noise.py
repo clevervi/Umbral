@@ -127,6 +127,46 @@ def _default_cpu_cache_for_class(mem_class: str) -> dict[str, JSONValue]:
     }
 
 
+def _build_synthetic_env(  # noqa: PLR0913 - helper de test sintético
+    *,
+    cpu_model: str,
+    cpu_model_override: object,
+    architecture: str,
+    ci_runner_arch: str | None,
+    run_id: str | None,
+    run_attempt: str | None,
+    git_sha: str | None,
+    image_os: str,
+    image_version: str | None,
+    captured_at: str | None,
+) -> dict[str, JSONValue]:
+    ci_blk: dict[str, JSONValue] = {"ImageOS": image_os}
+    for key, val in (
+        ("ImageVersion", image_version),
+        ("RUNNER_ARCH", ci_runner_arch),
+        ("GITHUB_RUN_ID", run_id),
+        ("GITHUB_RUN_ATTEMPT", run_attempt),
+        ("GITHUB_SHA", git_sha),
+    ):
+        if val is not None:
+            ci_blk[key] = val
+    cpu_blk: dict[str, Any] = (
+        {"model": cpu_model}
+        if cpu_model_override == "DEFAULT"
+        else ({} if cpu_model_override == "MISSING" else {"model": cpu_model_override})
+    )
+    env_blk: dict[str, JSONValue] = {
+        "cpu": cpu_blk,
+        "os": {"machine": architecture},
+        "ci": ci_blk,
+    }
+    if git_sha is not None:
+        env_blk["git"] = {"sha": git_sha}
+    if captured_at is not None:
+        env_blk["captured_at"] = captured_at
+    return env_blk
+
+
 def _make_synthetic_job(
     job_id: str,
     arm_pairs: dict[str, list[tuple[float, float]]],
@@ -209,17 +249,6 @@ def _make_synthetic_job(
             "warmup_samples": warm_samples,
             "paired_samples": paired_samples,
         }
-    ci_blk: dict[str, JSONValue] = {"ImageOS": image_os}
-    if image_version is not None:
-        ci_blk["ImageVersion"] = image_version
-    if ci_runner_arch is not None:
-        ci_blk["RUNNER_ARCH"] = ci_runner_arch
-    if run_id is not None:
-        ci_blk["GITHUB_RUN_ID"] = run_id
-    if run_attempt is not None:
-        ci_blk["GITHUB_RUN_ATTEMPT"] = run_attempt
-    if git_sha is not None:
-        ci_blk["GITHUB_SHA"] = git_sha
     reps_val = (
         repetitions_override
         if repetitions_override is not None
@@ -230,20 +259,18 @@ def _make_synthetic_job(
         if workload_classes
         else "streaming-memory workload"
     )
-    cpu_blk: dict[str, Any] = (
-        {"model": cpu_model}
-        if cpu_model_override == "DEFAULT"
-        else ({} if cpu_model_override == "MISSING" else {"model": cpu_model_override})
+    env_blk = _build_synthetic_env(
+        cpu_model=cpu_model,
+        cpu_model_override=cpu_model_override,
+        architecture=architecture,
+        ci_runner_arch=ci_runner_arch,
+        run_id=run_id,
+        run_attempt=run_attempt,
+        git_sha=git_sha,
+        image_os=image_os,
+        image_version=image_version,
+        captured_at=captured_at,
     )
-    env_blk: dict[str, JSONValue] = {
-        "cpu": cpu_blk,
-        "os": {"machine": architecture},
-        "ci": ci_blk,
-    }
-    if git_sha is not None:
-        env_blk["git"] = {"sha": git_sha}
-    if captured_at is not None:
-        env_blk["captured_at"] = captured_at
     eff_job_seed = (
         derive_seed(root_seed, "r07", "job", job_index)
         if job_seed_override is None
@@ -905,7 +932,10 @@ def test_i1_sample_adequacy_levels_and_strata_vs_global() -> None:
         assert wb["evidence_level"] == exp_level
         assert wb["meets_min_10_jobs"] is exp_meets
         if n_jobs == 4:
-            assert wb["aa_calibration"]["job_level_independent_partitions"]["status"] == "estimable"
+            part_4 = wb["aa_calibration"]["job_level_independent_partitions"]
+            assert part_4["status"] == "not_estimable"
+            assert part_4["can_reject_at_alpha"] is False
+            assert part_4["min_attainable_p"] >= 0.05
 
     # 10 globales repartidos 5 + 5: global >= 10, pero ningún estrato >= 10.
     split_5_5 = [
@@ -1718,3 +1748,107 @@ def test_i2_and_methodology_composite_decision_rule_and_mc_ci() -> None:
         config=cfg,
     )
     assert out_h["paired_design"]["empirical_residual_sensitivity"]["status"] == "estimable"
+
+
+def test_i1_aa_calibration_discrete_estimability_thresholds() -> None:
+    rng = _rng(701)
+    # J = 4, 6, 7 -> p_min >= 0.05 en Mann-Whitney bilateral -> not_estimable.
+    for j_n in (4, 6, 7):
+        raw = _gen_hierarchical(rng, j_n, 8, sigma_inter_log=0.04, sigma_intra_log=0.01)
+        p_jobs = [([a for a, _ in j], [b for _, b in j]) for j in raw]
+        cal: Any = analyze_aa_calibration(p_jobs, alpha=0.05, partitions=20, seed=701)
+        part = cal["job_level_independent_partitions"]
+        assert part["status"] == "not_estimable"
+        assert part["can_reject_at_alpha"] is False
+        assert part["empirical_fpr"] is None
+        assert part["min_attainable_p"] >= 0.05
+
+    # J = 8 -> h = 4 -> 2/C(8,4) = 2/70 = 0.02857 < 0.05 -> estimable.
+    raw8 = _gen_hierarchical(rng, 8, 8, sigma_inter_log=0.04, sigma_intra_log=0.01)
+    p8 = [([a for a, _ in j], [b for _, b in j]) for j in raw8]
+    cal8: Any = analyze_aa_calibration(p8, alpha=0.05, partitions=20, seed=701)
+    assert cal8["job_level_independent_partitions"]["status"] == "estimable"
+    assert cal8["job_level_independent_partitions"]["can_reject_at_alpha"] is True
+    assert cal8["job_level_independent_partitions"]["min_attainable_p"] < 0.05
+
+    # Sign-flip: K = 5 -> 2/32 = 0.0625 >= 0.05 -> not_estimable; K = 6 -> estimable.
+    raw_k5 = _gen_hierarchical(rng, 4, 5, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    c5: Any = analyze_aa_calibration(
+        [([a for a, _ in j], [b for _, b in j]) for j in raw_k5], alpha=0.05, seed=701
+    )
+    assert c5["in_job_paired_sign_flip"]["status"] == "not_estimable"
+    assert c5["in_job_paired_sign_flip"]["fpr"] is None
+    # K = 6 con un par exactamente empatado -> m = 5 no nulas -> not_estimable.
+    raw_k6_tie = [
+        ([0.02, 0.021, 0.022, 0.023, 0.024, 0.025], [0.02, 0.022, 0.021, 0.024, 0.023, 0.026])
+        for _ in range(3)
+    ]
+    c6_tie: Any = analyze_aa_calibration(raw_k6_tie, alpha=0.05, seed=701)
+    assert c6_tie["in_job_paired_sign_flip"]["status"] == "not_estimable"
+    # K = 6 sin ceros -> 2/64 = 0.03125 < 0.05 -> estimable.
+    raw_k6 = _gen_hierarchical(rng, 4, 6, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    c6: Any = analyze_aa_calibration(
+        [([a for a, _ in j], [b for _, b in j]) for j in raw_k6], alpha=0.05, seed=701
+    )
+    assert c6["in_job_paired_sign_flip"]["status"] == "estimable"
+    assert c6["in_job_paired_sign_flip"]["can_reject_at_alpha"] is True
+
+
+def test_i3_intra_job_diagnostics_warmup_drift_autocorr_and_order() -> None:
+    jobs: list[dict[str, JSONValue]] = []
+    for j in range(4):
+        pairs: list[tuple[float, float]] = []
+        # Orden AB/BA equilibrado: segundo elemento de cada par 10 % más lento (carryover).
+        # Además deriva lineal +20 % a lo largo de los 12 pares.
+        for p in range(12):
+            drift = math.exp(0.20 * (p / 11.0))
+            base = 0.02 * drift
+            first, second = base, base * 1.10
+            pairs.append((first, second) if p % 2 == 0 else (second, first))
+        job = _make_synthetic_job(f"dg-{j}", dict.fromkeys(WORKLOAD_NAMES, pairs), warmup=2)
+        # Warmup 0 deliberadamente 2x lento; warmup 1 cerca de steady-state.
+        for wname in WORKLOAD_NAMES:
+            wl_blk: Any = job["workloads"][wname]  # type: ignore[index]
+            wl_blk["warmup_samples"][0]["arm_a"]["wall_s"] = 0.044
+            wl_blk["warmup_samples"][0]["arm_b"]["wall_s"] = 0.040
+            wl_blk["warmup_samples"][1]["arm_a"]["wall_s"] = 0.022
+            wl_blk["warmup_samples"][1]["arm_b"]["wall_s"] = 0.022
+        jobs.append(job)
+
+    out = analyze_noise_campaign(jobs, cluster_resamples=20, run_power_analysis=False)
+    dg: Any = out["workloads"]["cpu_scalar_mix"]["intra_job_diagnostics"]  # type: ignore[index]
+    assert dg["scope"] == "descriptive_diagnostics"
+    assert dg["warmup_convergence"]["first_to_steady_ratio"] > 1.5
+    assert dg["warmup_convergence"]["last_to_steady_ratio"] < 1.2
+    assert dg["temporal_drift"]["median_rel_drift_per_job"] > 0.15
+    assert dg["lag1_autocorrelation"]["pair_mean_median"] > 0.5
+    assert dg["order_and_carryover"]["ab_fraction"] == pytest.approx(0.5, abs=1e-9)
+    assert dg["order_and_carryover"]["median_second_vs_first_rel"] == pytest.approx(0.10, abs=0.02)
+    assert dg["pairing_variance_reduction"]["unblocked_intra_var_log"] > 0.0
+
+
+def test_i4_unified_seed_hierarchy_matches_individual_and_aggregate_k20() -> None:
+    rng = _rng(704)
+    raw = _gen_hierarchical(rng, 4, 20, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    jobs = [_make_campaign_job(i, raw[i]) for i in range(4)]
+
+    out1 = analyze_noise_campaign(
+        jobs, root_seed=111, cluster_resamples=20, run_power_analysis=False
+    )
+    out2 = analyze_noise_campaign(
+        jobs, root_seed=111, cluster_resamples=20, run_power_analysis=False
+    )
+    out3 = analyze_noise_campaign(
+        jobs, root_seed=222, cluster_resamples=20, run_power_analysis=False
+    )
+
+    w1: Any = out1["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    w2: Any = out2["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    w3: Any = out3["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    assert w1["in_job_paired_aa"] == w2["in_job_paired_aa"]
+    assert w1["in_job_paired_aa"] != w3["in_job_paired_aa"]
+
+    p_rows = w1["strata"]["AMD EPYC 7763 | cpu-bound"]["in_job_paired_aa"]
+    sf_agg = w1["strata"]["AMD EPYC 7763 | cpu-bound"]["aa_calibration"]["in_job_paired_sign_flip"]
+    assert sum(1 for r in p_rows if r["p"] < 0.05) == sf_agg["rejections"]
+    assert {r["seed"] for r in p_rows} != {0}
