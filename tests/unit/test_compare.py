@@ -347,7 +347,8 @@ def test_paired_sign_flip_and_wilcoxon_exact_and_mc() -> None:
     sf_ex = paired_sign_flip_test(base, cand, log_scale=True)
     sf_hl = paired_sign_flip_test(base, cand, log_scale=True, statistic="hodges_lehmann")
     sf_med = paired_sign_flip_test(base, cand, log_scale=True, statistic="median")
-    wx_ex = wilcoxon_signed_rank(base, cand, log_scale=True)
+    cand_dist = [b * (1.05 + 0.02 * i) for i, b in enumerate(base)]
+    wx_ex = wilcoxon_signed_rank(base, cand_dist, log_scale=True)
     assert sf_ex.method == "paired_sign_flip_exact"
     assert sf_ex.statistic_name == "mean"
     assert sf_ex.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
