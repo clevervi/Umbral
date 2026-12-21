@@ -95,9 +95,7 @@ _LCG_C: Final = 1442695040888963407
 _QUANTUM_RETURN_TOL: Final = 1e-10
 _Z_95: Final = 1.959963984540054
 _INVALID_CHECKSUMS: Final = frozenset({"invalid", "missing_probs"})
-_VALID_MEMORY_CLASSES: Final = frozenset(
-    {"main-memory-exceeding-llc", "streaming-memory workload"}
-)
+_VALID_MEMORY_CLASSES: Final = frozenset({"main-memory-exceeding-llc", "streaming-memory workload"})
 _WORKLOAD_REQUIRED_PARAMS: Final[dict[str, tuple[str, ...]]] = {
     "cpu_scalar_mix": ("iterations",),
     "mem_stream_triad": ("working_set_bytes", "passes"),
@@ -157,9 +155,7 @@ class PowerAnalysisConfig:
     trials: int = 300
     sign_flip_permutations: int = 300
     reps_per_job: int = 20
-    independent_method: Literal["direct_median_mc", "asymptotic_normal_approx"] = (
-        "direct_median_mc"
-    )
+    independent_method: Literal["direct_median_mc", "asymptotic_normal_approx"] = "direct_median_mc"
     seed: int = 170001
 
     def __post_init__(self) -> None:
@@ -1220,9 +1216,7 @@ def _validate_workload_metadata(
         raise ValueError(f"{job_id}/{workload_name}: metadata.workload_class ausente o inválido")
     wl_class = wl_class.strip()
     if workload_name == "mem_stream_triad" and wl_class not in _VALID_MEMORY_CLASSES:
-        raise ValueError(
-            f"{job_id}/{workload_name}: metadata.workload_class inválido {wl_class!r}"
-        )
+        raise ValueError(f"{job_id}/{workload_name}: metadata.workload_class inválido {wl_class!r}")
 
     params: dict[str, int] = {}
     for field in _WORKLOAD_REQUIRED_PARAMS[workload_name]:

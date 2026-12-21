@@ -560,9 +560,7 @@ def test_insufficient_jobs_marks_not_estimable() -> None:
     assert wb_one["variance_log"]["status"] == "not_estimable"
     assert wb_one["inference_reason"]
 
-    pair = [
-        _make_synthetic_job(f"j-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(2)
-    ]
+    pair = [_make_synthetic_job(f"j-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(2)]
     out_two = analyze_noise_campaign(pair, cluster_resamples=20, run_power_analysis=False)
     wb_two: Any = out_two["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
     assert wb_two["inference_status"] == "estimable"
@@ -660,9 +658,7 @@ def test_cpu_time_summary_detects_quantization_and_warnings() -> None:
     rng = _rng(305)
     raw = _gen_hierarchical(rng, 2, 6, sigma_inter_log=0.0, sigma_intra_log=0.15)
     jobs = [
-        _make_synthetic_job(
-            f"q-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), cpu_s_quantize_s=0.01
-        )
+        _make_synthetic_job(f"q-{i}", dict.fromkeys(WORKLOAD_NAMES, raw[i]), cpu_s_quantize_s=0.01)
         for i in range(2)
     ]
     out = analyze_noise_campaign(jobs, cluster_resamples=20, run_power_analysis=False)
