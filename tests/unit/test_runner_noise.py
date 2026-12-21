@@ -228,15 +228,9 @@ def test_08_reproducibility_with_fixed_seed() -> None:
     jobs = [
         _make_synthetic_job(f"job-{i:02d}", dict.fromkeys(WORKLOAD_NAMES, raw[i])) for i in range(4)
     ]
-    r1 = analyze_noise_campaign(
-        jobs, root_seed=17, cluster_resamples=120, run_power_analysis=False
-    )
-    r2 = analyze_noise_campaign(
-        jobs, root_seed=17, cluster_resamples=120, run_power_analysis=False
-    )
-    r3 = analyze_noise_campaign(
-        jobs, root_seed=18, cluster_resamples=120, run_power_analysis=False
-    )
+    r1 = analyze_noise_campaign(jobs, root_seed=17, cluster_resamples=120, run_power_analysis=False)
+    r2 = analyze_noise_campaign(jobs, root_seed=17, cluster_resamples=120, run_power_analysis=False)
+    r3 = analyze_noise_campaign(jobs, root_seed=18, cluster_resamples=120, run_power_analysis=False)
     assert json.dumps(r1, sort_keys=True) == json.dumps(r2, sort_keys=True)
     b1: Any = r1["workloads"]["cpu_scalar_mix"]["cluster_bootstrap_95"]  # type: ignore[index]
     b3: Any = r3["workloads"]["cpu_scalar_mix"]["cluster_bootstrap_95"]  # type: ignore[index]
