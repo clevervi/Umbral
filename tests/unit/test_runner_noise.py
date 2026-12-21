@@ -1124,3 +1124,96 @@ def test_wall_clock_info_capture_and_backwards_compatibility() -> None:
     ]
     out_wc = analyze_noise_campaign(with_wc, cluster_resamples=20, run_power_analysis=False)
     assert out_wc["wall_clock_info"]["status"] == "recorded"  # type: ignore[index]
+
+
+def test_llc_provenance_and_incomplete_sysfs(tmp_path: Path) -> None:
+    ws = 128 * 1024 * 1024
+    llc_32m = 32 * 1024 * 1024
+
+    # 1. Sin campo source -> llc-unverified.
+    assert classify_memory_workload(ws, {"llc_bytes": llc_32m}) == "llc-unverified"
+    # 2. source=None -> llc-unverified.
+    assert classify_memory_workload(ws, {"source": None, "llc_bytes": llc_32m}) == "llc-unverified"
+    # 3. source="unknown" -> llc-unverified.
+    assert (
+        classify_memory_workload(ws, {"source": "unknown", "llc_bytes": llc_32m})
+        == "llc-unverified"
+    )
+    # 4. source="sysfs" con unverified_reason no vacío -> llc-unverified.
+    err_cache: dict[str, JSONValue] = {
+        "source": "sysfs",
+        "llc_bytes": llc_32m,
+        "unverified_reason": "read error",
+    }
+    assert classify_memory_workload(ws, err_cache) == "llc-unverified"
+    # 5. source="sysfs" con unverified_reason=None (y vacío/espacios) -> verificada.
+    for clean_reason in (None, "", "   "):
+        ok_cache: dict[str, JSONValue] = {
+            "source": "sysfs",
+            "llc_bytes": llc_32m,
+            "unverified_reason": clean_reason,
+        }
+        assert classify_memory_workload(ws, ok_cache) == "main-memory-exceeding-llc"
+        assert classify_memory_workload(llc_32m, ok_cache) == "streaming-memory workload"
+        assert classify_memory_workload(16 * 1024 * 1024, ok_cache) == "streaming-memory workload"
+
+    # 6. Job con llc_bytes positivo pero sin source y clase declarada -> rechazado.
+    rng = _rng(314)
+    raw = _gen_hierarchical(rng, 1, 4, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    bad_no_src = _make_synthetic_job(
+        "no-src-llc",
+        dict.fromkeys(WORKLOAD_NAMES, raw[0]),
+        workload_classes={"mem_stream_triad": "main-memory-exceeding-llc"},
+        cpu_cache_override={"llc_bytes": llc_32m},
+    )
+    with pytest.raises(ValueError, match=r"no-src-llc.*llc-unverified"):
+        analyze_noise_campaign([bad_no_src], run_power_analysis=False)
+
+    # Auditoría capture_cpu_cache: index3 incompleto no debe promover L2 como LLC verificada.
+    partial = tmp_path / "partial_sysfs"
+    for name, level, ctype, size in (
+        ("index0", "1", "Data", "48K"),
+        ("index2", "2", "Unified", "1024K"),
+    ):
+        d = partial / name
+        d.mkdir(parents=True)
+        (d / "level").write_text(f"{level}\n", encoding="utf-8")
+        (d / "type").write_text(f"{ctype}\n", encoding="utf-8")
+        (d / "size").write_text(f"{size}\n", encoding="utf-8")
+    idx3 = partial / "index3"
+    idx3.mkdir(parents=True)
+    (idx3 / "level").write_text("3\n", encoding="utf-8")
+    (idx3 / "type").write_text("Unified\n", encoding="utf-8")
+    cache_partial = capture_cpu_cache(partial)
+    assert cache_partial["llc_bytes"] is None
+    assert "index3" in str(cache_partial["unverified_reason"])
+    assert classify_memory_workload(ws, cache_partial) == "llc-unverified"
+
+    # Tamaño 0K en index3 también invalida la LLC en lugar de promover L2.
+    (idx3 / "size").write_text("0K\n", encoding="utf-8")
+    cache_zero = capture_cpu_cache(partial)
+    assert cache_zero["llc_bytes"] is None
+    assert "index3" in str(cache_zero["unverified_reason"])
+    assert classify_memory_workload(ws, cache_zero) == "llc-unverified"
+
+    # Entrada solo de instrucciones no se toma como LLC de datos/unificada.
+    instr_only = tmp_path / "instr_only"
+    idx_i = instr_only / "index0"
+    idx_i.mkdir(parents=True)
+    (idx_i / "level").write_text("1\n", encoding="utf-8")
+    (idx_i / "type").write_text("Instruction\n", encoding="utf-8")
+    (idx_i / "size").write_text("32K\n", encoding="utf-8")
+    cache_instr = capture_cpu_cache(instr_only)
+    assert cache_instr["llc_bytes"] is None
+    assert cache_instr["unverified_reason"] is not None
+    assert classify_memory_workload(ws, cache_instr) == "llc-unverified"
+
+    # Directorio existente vacío y directorio inexistente -> unavailable + llc-unverified.
+    empty_dir = tmp_path / "empty_sysfs"
+    empty_dir.mkdir()
+    for missing_or_empty in (empty_dir, tmp_path / "does_not_exist"):
+        cache_unav = capture_cpu_cache(missing_or_empty)
+        assert cache_unav["source"] == "unavailable"
+        assert cache_unav["llc_bytes"] is None
+        assert cache_unav["unverified_reason"] is not None
+        assert classify_memory_workload(ws, cache_unav) == "llc-unverified"

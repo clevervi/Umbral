@@ -254,6 +254,7 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
         }
 
     entries: list[JSONValue] = []
+    incomplete_entries: list[str] = []
     max_level = -1
     llc_bytes: int | None = None
     for index_dir in sorted(root.glob("index*")):
@@ -264,6 +265,7 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
         size_txt = _safe_read_text(index_dir / "size")
         level_val = int(level_txt) if level_txt is not None and level_txt.isdigit() else None
         size_bytes = parse_cache_size_bytes(size_txt) if size_txt is not None else None
+        type_norm = type_txt.lower() if type_txt is not None else ""
         entries.append(
             {
                 "index": index_dir.name,
@@ -273,17 +275,31 @@ def capture_cpu_cache(cache_root: Path | None = None) -> dict[str, JSONValue]:
                 "size_bytes": size_bytes,
             }
         )
-        if level_val is not None and size_bytes is not None:
-            if level_val > max_level:
-                max_level = level_val
-                llc_bytes = size_bytes
-            elif level_val == max_level and (llc_bytes is None or size_bytes > llc_bytes):
-                llc_bytes = size_bytes
+        if (
+            level_val is None
+            or level_val < 1
+            or size_bytes is None
+            or size_bytes <= 0
+            or type_norm not in {"data", "unified", "instruction"}
+        ):
+            incomplete_entries.append(index_dir.name)
+            continue
+        if type_norm not in {"data", "unified"}:
+            continue
+        if level_val > max_level:
+            max_level = level_val
+            llc_bytes = size_bytes
+        elif level_val == max_level and (llc_bytes is None or size_bytes > llc_bytes):
+            llc_bytes = size_bytes
 
     source = "sysfs" if entries else "unavailable"
     reason: str | None = None
     if not entries:
         reason = f"sin entradas index* en {root}"
+    elif incomplete_entries:
+        llc_bytes = None
+        joined = ", ".join(incomplete_entries)
+        reason = f"entradas sysfs incompletas o inválidas en {root}: {joined}"
     elif llc_bytes is None or llc_bytes <= 0:
         reason = f"no se pudo determinar un tamaño LLC válido en {root}"
 
@@ -305,12 +321,17 @@ def _safe_read_text(path: Path) -> str | None:
 def _memory_llc_unverified_reason(cache_info: Mapping[str, JSONValue]) -> str | None:
     source = cache_info.get("source")
     raw_reason = cache_info.get("unverified_reason")
+    has_reason = raw_reason is not None and (
+        not isinstance(raw_reason, str) or bool(raw_reason.strip())
+    )
     extra = f" ({raw_reason})" if isinstance(raw_reason, str) and raw_reason.strip() else ""
-    if "source" in cache_info and source != "sysfs":
+    if source != "sysfs":
         return f"fuente de caché no verificada (source={source!r}){extra}"
+    if has_reason:
+        return f"caché sysfs marcada como no verificada ({raw_reason!r})"
     llc = cache_info.get("llc_bytes")
     if isinstance(llc, bool) or not isinstance(llc, int) or llc <= 0:
-        return f"llc_bytes ausente o inválido ({llc!r}){extra}"
+        return f"llc_bytes ausente o inválido ({llc!r})"
     return None
 
 
