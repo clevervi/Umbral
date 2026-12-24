@@ -341,7 +341,7 @@ def test_paired_sign_flip_and_wilcoxon_exact_and_mc() -> None:
     assert wx_zero.p_value == 1.0
     assert wx_zero.zero_diffs == 4
 
-    # Separación estricta con n=8: 2/2^8 = 2/256 = 0.0078125 (mean, median y hodges_lehmann).
+    # Separación estricta con n=8: 2/2^8 = 2/256 = 0.0078125 (winsorized_mean).
     base = [1.0 + 0.05 * i for i in range(8)]
     cand = [b * 1.15 for b in base]
     sf_ex = paired_sign_flip_test(base, cand, log_scale=True)
@@ -350,7 +350,7 @@ def test_paired_sign_flip_and_wilcoxon_exact_and_mc() -> None:
     cand_dist = [b * (1.05 + 0.02 * i) for i, b in enumerate(base)]
     wx_ex = wilcoxon_signed_rank(base, cand_dist, log_scale=True)
     assert sf_ex.method == "paired_sign_flip_exact"
-    assert sf_ex.statistic_name == "mean"
+    assert sf_ex.statistic_name == "winsorized_mean"
     assert sf_ex.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
     # Con 8 diferencias idénticas: HL alcanza |c| cuando >=6 tienen el mismo signo
     # (2*(C(8,8)+C(8,7)+C(8,6))/256 = 74/256) y mediana cuando >=5 (186/256).
@@ -483,3 +483,33 @@ def test_compare_results_same_job_rejects_mismatched_pairs_and_env() -> None:
             same_job=True,
             pair_orders=["XX"] * 10,  # type: ignore[list-item]
         )
+
+
+def test_paired_comparison_survives_an_isolated_runner_spike() -> None:
+    base = [1.0 + 0.002 * i for i in range(10)]
+    cand = [b * 1.2 for b in base]
+    base[4] = 3.5  # Pico aislado del runner en un brazo; el efecto real sigue siendo +20 %.
+    rep = compare_paired_samples(base, cand)
+    assert rep.verdict == "regressed"
+    assert rep.relative_change == pytest.approx(0.20, abs=1e-9)
+    # La media sin recortar es la que ocultaba la regresión.
+    assert paired_sign_flip_test(base, cand, statistic="mean").p_value > 0.5
+
+
+def test_winsorized_sign_flip_keeps_false_positive_rate_with_spikes() -> None:
+    rng = np.random.default_rng(1197)
+    trials = 400
+    rejects = 0
+    for _ in range(trials):
+        noise = rng.normal(0.0, 0.02, size=(2, 8)) + 1.1 * (rng.random((2, 8)) < 0.1)
+        a, b = np.exp(noise)
+        rejects += paired_sign_flip_test(a.tolist(), b.tolist()).p_value < 0.05
+    assert rejects / trials <= 0.08
+
+
+@pytest.mark.parametrize(("pairs", "verdict"), [(5, "inconclusive"), (6, "improved")])
+def test_too_few_pairs_are_reported_as_the_reason(pairs: int, verdict: str) -> None:
+    base = [1.0 + 0.01 * i for i in range(pairs)]
+    rep = compare_paired_samples(base, [0.5 * b for b in base])
+    assert rep.verdict == verdict
+    assert ("pares insuficientes" in rep.reason) is (verdict == "inconclusive")

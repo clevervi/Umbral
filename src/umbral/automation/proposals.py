@@ -443,7 +443,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         metric="wall_s",
         config=CompareConfig(
             warmup=1,
-            repetitions=max(3, args.ab_repetitions),
+            repetitions=max(6, args.ab_repetitions),
             alpha=0.05,
             min_effect=0.05,
             order="paired_balanced",

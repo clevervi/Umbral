@@ -6,6 +6,7 @@ sysfs y comprobaciones estructurales de ``.github/workflows/runner-noise.yml``.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import random
@@ -45,6 +46,7 @@ from umbral.core.seeding import derive_seed
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github" / "workflows" / "runner-noise.yml"
+CLI = ROOT / "scripts" / "runner_noise.py"
 
 
 def _rng(seed: int) -> random.Random:
@@ -1601,9 +1603,11 @@ def test_c1_rejects_extra_indices_mixed_runs_seeds_sha_and_image() -> None:
         analyze_noise_campaign(
             [j0, _make_campaign_job(1, raw[1], run_id="999")], run_power_analysis=False
         )
-    with pytest.raises(ValueError, match=r"GITHUB_RUN_ATTEMPT incompatible"):
+    with pytest.raises(ValueError, match=r"GITHUB_RUN_ATTEMPT='2' no coincide"):
         analyze_noise_campaign(
-            [j0, _make_campaign_job(1, raw[1], run_attempt="2")], run_power_analysis=False
+            [j0, _make_campaign_job(1, raw[1], run_attempt="2")],
+            expected_run_attempt="1",
+            run_power_analysis=False,
         )
     with pytest.raises(ValueError, match=r"root_seed incompatible"):
         analyze_noise_campaign(
@@ -1617,11 +1621,6 @@ def test_c1_rejects_extra_indices_mixed_runs_seeds_sha_and_image() -> None:
         analyze_noise_campaign(
             [j0, _make_campaign_job(1, raw[1], git_sha="b" * 40)], run_power_analysis=False
         )
-    with pytest.raises(ValueError, match=r"ImageVersion incompatible"):
-        analyze_noise_campaign(
-            [j0, _make_campaign_job(1, raw[1], image_version="20261215.99.0")],
-            run_power_analysis=False,
-        )
     # Permite multi-run únicamente cuando se solicita explícitamente.
     multi = analyze_noise_campaign(
         [j0, _make_campaign_job(1, raw[1], run_id="999", run_attempt="2")],
@@ -1634,8 +1633,102 @@ def test_c1_rejects_extra_indices_mixed_runs_seeds_sha_and_image() -> None:
     assert "allow_multi_run" not in str(j1)
 
 
+def _load_cli() -> Any:
+    spec = importlib.util.spec_from_file_location("runner_noise_cli", CLI)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _campaign(count: int, seed: int, **overrides: Any) -> list[dict[str, JSONValue]]:
+    raw = _gen_hierarchical(_rng(seed), count, 6, sigma_inter_log=0.02, sigma_intra_log=0.01)
+    return [_make_campaign_job(i, raw[i], **overrides) for i in range(count)]
+
+
+def test_rerun_of_failed_jobs_completes_the_campaign() -> None:
+    jobs = [*_campaign(4, 701)[:3], _campaign(4, 701, run_attempt="2")[3]]
+    out = analyze_noise_campaign(
+        jobs,
+        expected_jobs=4,
+        expected_run_id="500001",
+        cluster_resamples=20,
+        run_power_analysis=False,
+    )
+    prov: Any = out["campaign_provenance"]
+    assert prov["completeness_status"] == "complete"
+    assert prov["github_run_attempts"] == ["1", "2"]
+
+
+def test_mixed_runner_images_are_analyzed_in_separate_strata() -> None:
+    jobs = [*_campaign(5, 702)[:3], *_campaign(5, 702, image_version="20261215.99.0")[3:]]
+    out = analyze_noise_campaign(
+        jobs, expected_jobs=5, cluster_resamples=20, run_power_analysis=False
+    )
+    prov: Any = out["campaign_provenance"]
+    assert prov["scientific_campaign_valid"] is True
+    assert prov["image_versions"] == ["ubuntu26 (20261214.36.1)", "ubuntu26 (20261215.99.0)"]
+    wb: Any = out["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    assert {s["runner_image"]: s["n_jobs"] for s in wb["strata"].values()} == {
+        "ubuntu26 (20261214.36.1)": 3,
+        "ubuntu26 (20261215.99.0)": 2,
+    }
+    assert wb["is_homogeneous"] is False
+    assert wb["inference_status"] == "not_estimable"
+
+
+def test_multi_run_accepts_overlapping_job_indices() -> None:
+    jobs = [*_campaign(3, 703), *_campaign(3, 704, run_id="500002")]
+    with pytest.raises(ValueError, match=r"duplicado"):
+        analyze_noise_campaign(jobs, run_power_analysis=False)
+    out = analyze_noise_campaign(
+        jobs, allow_multi_run=True, cluster_resamples=20, run_power_analysis=False
+    )
+    wb: Any = out["workloads"]["cpu_scalar_mix"]  # type: ignore[index]
+    ids = [row["job_id"] for row in wb["in_job_paired_aa"]]
+    assert out["n_independent_jobs"] == 6
+    assert len(set(ids)) == 6
+    assert "500002/job-00" in ids
+    # El mismo job del mismo run sigue sin poder contarse dos veces.
+    with pytest.raises(ValueError, match=r"duplicado"):
+        analyze_noise_campaign([jobs[0], jobs[0]], allow_multi_run=True, run_power_analysis=False)
+
+
+def _run_partial_cli(tmp_path: Path, jobs: list[dict[str, JSONValue]]) -> tuple[int, Any, str]:
+    for pos, job in enumerate(jobs):
+        (tmp_path / f"job-{pos:02d}.json").write_text(json.dumps(job), encoding="utf-8")
+    out_dir = tmp_path / "report"
+    argv = ["analyze", str(tmp_path), "--out-dir", str(out_dir), "--allow-partial-report"]
+    rc = _load_cli().main([*argv, "--expected-jobs", str(len(jobs)), "--power-trials", "2"])
+    data = json.loads((out_dir / "analysis.json").read_text(encoding="utf-8"))
+    return rc, data, (out_dir / "report.md").read_text(encoding="utf-8")
+
+
+def test_partial_report_excludes_only_the_invalid_job(tmp_path: Path) -> None:
+    jobs: Any = _campaign(4, 705)
+    jobs[2]["workloads"]["cpu_scalar_mix"]["paired_samples"][0]["arm_a"]["check_ok"] = False
+    rc, data, report = _run_partial_cli(tmp_path, jobs)
+    prov = data["campaign_provenance"]
+    assert rc == 1
+    assert data["n_independent_jobs"] == 3
+    assert prov["completeness_status"] == "incomplete_diagnostic"
+    assert prov["missing_job_indices"] == [2]
+    assert [row["job_id"] for row in prov["excluded_jobs"]] == ["job-02"]
+    assert "check_ok" in report
+
+
+def test_partial_report_survives_incompatible_jobs(tmp_path: Path) -> None:
+    jobs = [_campaign(2, 706)[0], _campaign(2, 706, root_seed=9)[1]]
+    rc, data, report = _run_partial_cli(tmp_path, jobs)
+    assert rc == 1
+    assert data["campaign_provenance"]["received_jobs"] == 2
+    assert data["campaign_provenance"]["scientific_campaign_valid"] is False
+    assert "root_seed incompatible" in report
+
+
 def test_c1_cli_partial_report_and_workflow_completeness_gate(tmp_path: Path) -> None:
-    import runner_noise as rn_cli  # noqa: PLC0415
+    rn_cli = _load_cli()
 
     empty_in = tmp_path / "empty"
     empty_in.mkdir()
@@ -1664,6 +1757,8 @@ def test_c1_cli_partial_report_and_workflow_completeness_gate(tmp_path: Path) ->
     wf_text = WORKFLOW.read_text(encoding="utf-8")
     assert "--expected-jobs" in wf_text
     assert "--expected-run-id" in wf_text
+    # Relanzar solo los jobs fallidos debe poder completar la campaña.
+    assert "--expected-run-attempt" not in wf_text
     assert "--allow-partial-report" in wf_text
     assert "Verificar completitud de la campaña R07" in wf_text
 
@@ -1704,6 +1799,10 @@ def test_c2_paired_power_uses_empirical_contrast_dispersion_under_drift() -> Non
     assert p20_5["power"] >= 0.90
     assert pm["paired_design"]["min_k_for_5pct"] is not None
     assert pm["paired_design"]["min_k_for_5pct"] <= 10
+    # Un efecto real igual a min_effect se acepta ~50 % de las veces: el veredicto pide más.
+    assert p20_5["prob_run_accept"] < 0.80
+    assert pm["paired_design"]["mde_verdict_by_k"]["20"] == 0.08
+    assert "8.00% (K=20)" in render_noise_markdown(out)
     assert pm["paired_design"]["empirical_residual_sensitivity"]["status"] == "estimable"
 
 

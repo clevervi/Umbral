@@ -48,7 +48,7 @@ on:
         required: false
         default: "1"
       repetitions:
-        description: "Pares medidos por brazo (3..50; provisional METHODOLOGY §3: 10)"
+        description: "Pares medidos por brazo (6..50; provisional METHODOLOGY §3: 10)"
         type: string
         required: false
         default: "10"
@@ -124,7 +124,7 @@ jobs:
 
           parse_int("UMBRAL_CASE", 0, 999)
           parse_int("UMBRAL_WARMUP", 0, 10)
-          parse_int("UMBRAL_REPETITIONS", 3, 50)
+          parse_int("UMBRAL_REPETITIONS", 6, 50)
           parse_int("UMBRAL_SEED", 0, (1 << 64) - 1)
           print("Entradas A/B validadas correctamente.")
           PY

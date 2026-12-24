@@ -176,7 +176,8 @@ jobs:
     needs: [prepare, measure]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # ~1 min de simulación de potencia por estrato con >= 2 jobs; 20 jobs admiten hasta 30.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -204,7 +205,6 @@ jobs:
           R07_ROOT_SEED: ${{ needs.prepare.outputs.root_seed }}
           R07_EXPECTED_JOBS: ${{ needs.prepare.outputs.expected_jobs }}
           R07_RUN_ID: ${{ github.run_id }}
-          R07_RUN_ATTEMPT: ${{ github.run_attempt }}
           R07_GIT_SHA: ${{ github.sha }}
           R07_MEASURE_RESULT: ${{ needs.measure.result }}
         run: |
@@ -215,7 +215,6 @@ jobs:
             --root-seed "$R07_ROOT_SEED" \
             --expected-jobs "$R07_EXPECTED_JOBS" \
             --expected-run-id "$R07_RUN_ID" \
-            --expected-run-attempt "$R07_RUN_ATTEMPT" \
             --expected-git-sha "$R07_GIT_SHA" \
             --expected-root-seed "$R07_ROOT_SEED" \
             --measure-result "$R07_MEASURE_RESULT" \

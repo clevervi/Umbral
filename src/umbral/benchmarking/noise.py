@@ -33,7 +33,9 @@ from umbral.benchmarking.compare import (
     CompareConfig,
     PairOrderLabel,
     compare_paired_samples,
+    hodges_lehmann,
     mann_whitney_u,
+    min_attainable_paired_p,
     pair_orders,
     paired_sign_flip_test,
     wilcoxon_signed_rank,
@@ -1052,14 +1054,10 @@ def _extract_pairs(  # noqa: PLR0913 - validación de integridad R07 con paráme
 def _min_attainable_sign_flip_p(n_nonzero: int, method: str, perms_used: int) -> float:
     if n_nonzero <= 0:
         return 1.0
-    exact_min = min(1.0, 2.0 / (1 << n_nonzero))
+    exact_min = min_attainable_paired_p(n_nonzero)
     if method == "paired_sign_flip_mc" and perms_used > 0:
         return max(exact_min, 1.0 / (1 + perms_used))
     return exact_min
-
-
-def _min_attainable_wilcoxon_p(n_nonzero: int) -> float:
-    return 1.0 if n_nonzero <= 0 else min(1.0, 2.0 / (1 << n_nonzero))
 
 
 def _summarize_in_job_calibration(
@@ -1202,7 +1200,7 @@ def analyze_aa_calibration(  # noqa: PLR0913 - API explícita con resultados pre
             wx = wilcoxon_signed_rank(arm_a, arm_b, log_scale=True)
         sf_min_ps.append(_min_attainable_sign_flip_p(sf.n_nonzero, sf.method, sf.permutations_used))
         sf_ps.append(sf.p_value)
-        wx_min_ps.append(_min_attainable_wilcoxon_p(wx.n_nonzero))
+        wx_min_ps.append(min_attainable_paired_p(wx.n_nonzero))
         wx_ps.append(wx.p_value)
 
     return {
@@ -1594,11 +1592,11 @@ def _simulate_paired_power(
                     permutations=cfg.sign_flip_permutations,
                     seed=derive_seed(cfg.seed, "pw_p", k_pairs, f"{eff:.6f}", trial),
                 )
-                med_log = percentile(
-                    sorted(math.log(c / b) for b, c in zip(b_vals, c_vals, strict=True)), 0.5
+                hl_log = hodges_lehmann(
+                    [math.log(c / b) for b, c in zip(b_vals, c_vals, strict=True)]
                 )
                 is_sig = res.p_value < cfg.alpha
-                meets_eff = abs(math.expm1(med_log)) >= cfg.min_effect
+                meets_eff = abs(math.expm1(hl_log)) >= cfg.min_effect
                 sig_rej += int(is_sig)
                 eff_hits += int(meets_eff)
                 both_hits += int(is_sig and meets_eff)
@@ -1710,6 +1708,10 @@ def estimate_power_and_mde(
         asymptotic_eff_job_sd_log=asymptotic_eff_job_sd_log,
     )
     emp_sens = _empirical_paired_sensitivity(cfg, paired_log_ratios)
+    mde_verdict_by_k: dict[str, JSONValue] = {
+        k: cast("Mapping[str, Mapping[str, JSONValue]]", unc)["single_run_decision"]["point"]
+        for k, unc in paired_unc_by_k.items()
+    }
 
     assumptions: list[JSONValue] = [
         "Modelo generador log-normal en ln(wall_s) con repeticiones intra-job independientes.",
@@ -1753,6 +1755,11 @@ def estimate_power_and_mde(
             "mde_by_k": paired_mde_by_k,
             "mde_uncertainty_by_k": paired_unc_by_k,
             "min_k_for_5pct": min_k_for_5pct,
+            "min_k_for_5pct_note": (
+                "Solo significación (p < alpha); el veredicto exige además |efecto| >= min_effect: "
+                "usar mde_verdict_by_k para fijar repetitions."
+            ),
+            "mde_verdict_by_k": mde_verdict_by_k,
             "empirical_residual_sensitivity": emp_sens,
         },
         "independent_design": {
@@ -1826,6 +1833,10 @@ def _extract_image_pair(job: Mapping[str, JSONValue]) -> tuple[str | None, str |
     if img_ver is None and run_blk:
         img_ver = _clean_nonempty_str(run_blk.get("image_version"))
     return img_os, img_ver
+
+
+def _image_label(img_os: str | None, img_ver: str | None) -> str:
+    return f"{img_os or 'unknown'} ({img_ver or 'unknown'})"
 
 
 def _extract_git_sha(job: Mapping[str, JSONValue], job_id: str) -> str | None:
@@ -2011,17 +2022,8 @@ def _build_provenance_summary(  # noqa: PLR0913 - agregación explícita de proc
     seen_runs: set[str | None],
     seen_attempts: set[str | None],
     seen_shas: set[str | None],
-    seen_img_os: set[str | None],
-    seen_img_ver: set[str | None],
+    seen_images: set[str],
 ) -> dict[str, JSONValue]:
-    img_pairs = sorted(
-        {
-            f"{os_v or 'unknown'} ({ver_v or 'unknown'})"
-            for os_v in seen_img_os
-            for ver_v in seen_img_ver
-            if os_v is not None or ver_v is not None
-        }
-    )
     return {
         **comp,
         "measure_result": measure_result,
@@ -2031,7 +2033,7 @@ def _build_provenance_summary(  # noqa: PLR0913 - agregación explícita de proc
             "list[JSONValue]", sorted(x for x in seen_attempts if x is not None)
         ),
         "git_shas": cast("list[JSONValue]", sorted(x for x in seen_shas if x is not None)),
-        "image_versions": cast("list[JSONValue]", img_pairs),
+        "image_versions": cast("list[JSONValue]", sorted(seen_images)),
         "capture_window_utc": _capture_window_utc(jobs),
     }
 
@@ -2078,14 +2080,13 @@ def _validate_campaign_jobs(  # noqa: PLR0913 - validación integral de campaña
         raise ValueError("no se recibieron jobs para analizar")
     exp_indices = _resolve_expected_indices(expected_jobs, expected_job_indices)
 
-    seen_ids: set[str] = set()
+    seen_ids: set[tuple[str | None, str]] = set()
     seen_run_idx: dict[tuple[str, int], str] = {}
     seen_plain_idx: dict[int, str] = {}
     seen_runs: set[str | None] = set()
     seen_attempts: set[str | None] = set()
     seen_shas: set[str | None] = set()
-    seen_img_os: set[str | None] = set()
-    seen_img_ver: set[str | None] = set()
+    seen_images: set[str] = set()
     received_indices: list[int] = []
     ref_arch: str | None = None
     ref_warmup: int | None = None
@@ -2098,17 +2099,18 @@ def _validate_campaign_jobs(  # noqa: PLR0913 - validación integral de campaña
         if not isinstance(raw_id, str) or not raw_id.strip():
             raise ValueError("cada job debe tener un job_id no vacío")
         job_id = raw_id.strip()
-        if job_id in seen_ids:
+        run_id = _extract_github_run_id(job)
+        identity = (run_id if allow_multi_run else None, job_id)
+        if identity in seen_ids:
             raise ValueError(
                 f"job_id duplicado detectado ({job_id!r}): las repeticiones anidadas no pueden "
                 "pasarse como jobs independientes (protección contra pseudorreplicación)"
             )
-        seen_ids.add(job_id)
+        seen_ids.add(identity)
 
         job_idx, r_seed = _validate_job_seeds(
             job, job_id, expected_root_seed=expected_root_seed, ref_root_seed=ref_root_seed
         )
-        run_id = _extract_github_run_id(job)
         img_os, img_ver = _extract_image_pair(job)
         _check_provenance_value(
             "GITHUB_RUN_ID",
@@ -2124,13 +2126,14 @@ def _validate_campaign_jobs(  # noqa: PLR0913 - validación integral de campaña
             seen_attempts,
             job_id,
             expected=expected_run_attempt,
-            allow_multi=allow_multi_run,
+            # «Re-run failed jobs» conserva los artefactos de intentos previos del mismo run.
+            allow_multi=True,
         )
         _check_provenance_value(
             "git.sha", _extract_git_sha(job, job_id), seen_shas, job_id, expected=expected_git_sha
         )
-        _check_provenance_value("ImageOS", img_os, seen_img_os, job_id)
-        _check_provenance_value("ImageVersion", img_ver, seen_img_ver, job_id)
+        if img_os is not None or img_ver is not None:
+            seen_images.add(_image_label(img_os, img_ver))
         _record_job_index(
             run_id,
             job_idx,
@@ -2167,8 +2170,7 @@ def _validate_campaign_jobs(  # noqa: PLR0913 - validación integral de campaña
         seen_runs=seen_runs,
         seen_attempts=seen_attempts,
         seen_shas=seen_shas,
-        seen_img_os=seen_img_os,
-        seen_img_ver=seen_img_ver,
+        seen_images=seen_images,
     )
     return cast("str", ref_arch), cast("int", ref_warmup), cast("int", ref_reps), provenance
 
@@ -2533,8 +2535,14 @@ def _sample_adequacy(n_jobs: int, *, inference_status: str, label: str) -> dict[
     }
 
 
+def _stratum_key(cpu_model: str, wl_class: str, image: str, *, split_images: bool) -> str:
+    """Clave del estrato; añade la imagen del runner solo cuando la campaña mezcla varias."""
+    base = f"{cpu_model} | {wl_class}"
+    return f"{base} | {image}" if split_images else base
+
+
 def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
-    strata_raw: Mapping[tuple[str, str], Mapping[str, Any]],
+    strata_raw: Mapping[tuple[str, str, str], Mapping[str, Any]],
     workload_name: str,
     *,
     expected_reps: int,
@@ -2545,8 +2553,9 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
     run_power_analysis: bool,
 ) -> dict[str, JSONValue]:
     strata_out: dict[str, JSONValue] = {}
-    for (cpu_model, wl_class), bkt in sorted(strata_raw.items()):
-        s_key = f"{cpu_model} | {wl_class}"
+    split_images = len({image for _, _, image in strata_raw}) > 1
+    for (cpu_model, wl_class, image), bkt in sorted(strata_raw.items()):
+        s_key = _stratum_key(cpu_model, wl_class, image, split_images=split_images)
         rep_counts = {len(a) for a, _ in bkt["paired_jobs"]}
         if len(rep_counts) != 1 or next(iter(rep_counts)) != expected_reps:
             raise ValueError(
@@ -2579,6 +2588,7 @@ def _finalize_strata(  # noqa: PLR0913 - agregación interna de estratos R07
         strata_out[s_key] = {
             "cpu_model": cpu_model,
             "workload_class": wl_class,
+            "runner_image": image,
             "job_ids": bkt["job_ids"],
             "reps_per_job_arm": reps_arm,
             "samples_per_job_aa": reps_arm * 2,
@@ -2722,7 +2732,8 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
     classes_by_cpu: dict[str, set[str]] = {}
     by_class: dict[str, list[list[float]]] = {}
     cpus_by_class: dict[str, set[str]] = {}
-    strata_raw: dict[tuple[str, str], dict[str, Any]] = {}
+    strata_raw: dict[tuple[str, str, str], dict[str, Any]] = {}
+    split_images = len({_image_label(*_extract_image_pair(job)) for job in jobs}) > 1
     paired_reports: list[JSONValue] = []
     ref_params: dict[str, int] | None = None
 
@@ -2762,7 +2773,8 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         by_class.setdefault(wl_class, []).append(combined)
         cpus_by_class.setdefault(wl_class, set()).add(cpu_model)
 
-        s_key = f"{cpu_model} | {wl_class}"
+        image = _image_label(*_extract_image_pair(job))
+        s_key = _stratum_key(cpu_model, wl_class, image, split_images=split_images)
         job_aa_seed = derive_seed(root_seed, "aa_paired", workload_name, s_key, job_id)
         pair_rep = compare_paired_samples(
             arm_a,
@@ -2785,7 +2797,7 @@ def _analyze_workload_across_jobs(  # noqa: PLR0913 - parámetros internos de ag
         }
         paired_reports.append(rep_row)
         _append_to_stratum(
-            strata_raw.setdefault((cpu_model, wl_class), _new_stratum_bucket()),
+            strata_raw.setdefault((cpu_model, wl_class, image), _new_stratum_bucket()),
             job_id=job_id,
             combined=combined,
             arm_a=arm_a,
@@ -2915,12 +2927,14 @@ def build_empty_diagnostic_analysis(  # noqa: PLR0913 - metadatos explícitos de
     expected_root_seed: int | None = None,
     measure_result: str | None = None,
     reason: str = "no se encontraron archivos job-*.json",
+    received_jobs: int = 0,
 ) -> dict[str, JSONValue]:
     """Construye un informe diagnóstico parcial cuando no hay ningún job utilizable."""
-    missing = list(range(expected_jobs)) if expected_jobs is not None else []
+    # Con jobs recibidos pero no analizables, los índices ausentes no se conocen con certeza.
+    missing = list(range(expected_jobs)) if expected_jobs is not None and not received_jobs else []
     prov: dict[str, JSONValue] = {
         "expected_jobs": expected_jobs,
-        "received_jobs": 0,
+        "received_jobs": received_jobs,
         "missing_job_indices": cast("list[JSONValue]", missing),
         "extra_job_indices": [],
         "completeness_status": "incomplete_diagnostic",
@@ -2964,6 +2978,57 @@ def build_empty_diagnostic_analysis(  # noqa: PLR0913 - metadatos explícitos de
         "workloads": empty_wls,
         "limitations": [f"Diagnóstico parcial sin evidencia científica completa: {reason}."],
     }
+
+
+def _exclude_invalid_jobs(
+    jobs: Sequence[Mapping[str, JSONValue]],
+    *,
+    expected_run_id: str | None,
+    expected_run_attempt: str | None,
+    expected_git_sha: str | None,
+    expected_root_seed: int | None,
+) -> tuple[list[Mapping[str, JSONValue]], list[JSONValue]]:
+    """Separa los jobs inválidos por sí mismos, con su motivo, para el diagnóstico parcial."""
+    valid: list[Mapping[str, JSONValue]] = []
+    excluded: list[JSONValue] = []
+    for job in jobs:
+        job_id = str(job.get("job_id", "unknown")).strip()
+        try:
+            _, warmup, reps, _ = _validate_campaign_jobs(
+                [job],
+                expected_run_id=expected_run_id,
+                expected_run_attempt=expected_run_attempt,
+                expected_git_sha=expected_git_sha,
+                expected_root_seed=expected_root_seed,
+            )
+            for name in WORKLOAD_NAMES:
+                wl_block = _get_workload_block(job, name, job_id)
+                _, _, meta = _validate_workload_metadata(
+                    wl_block, name, job_id, None, cpu_cache=job.get("cpu_cache")
+                )
+                _extract_pairs(
+                    wl_block, name, job_id, meta=meta, expected_warmup=warmup, expected_reps=reps
+                )
+        except ValueError as exc:
+            excluded.append({"job_id": job_id, "reason": str(exc)})
+        else:
+            valid.append(job)
+    if not valid and excluded:
+        first = cast("Mapping[str, str]", excluded[0])
+        raise ValueError(f"ningún job válido de {len(excluded)}; primer motivo: {first['reason']}")
+    return valid, excluded
+
+
+def _qualify_job_ids_by_run(
+    jobs: Sequence[Mapping[str, JSONValue]],
+) -> list[Mapping[str, JSONValue]]:
+    """Antepone ``GITHUB_RUN_ID`` al ``job_id``: cada run numera sus jobs desde ``job-00``."""
+    out: list[Mapping[str, JSONValue]] = []
+    for job in jobs:
+        run_id = _extract_github_run_id(job)
+        job_id = str(job["job_id"]).strip()
+        out.append(job if run_id is None else {**job, "job_id": f"{run_id}/{job_id}"})
+    return out
 
 
 def _summarize_wall_clock_info(jobs: Sequence[Mapping[str, JSONValue]]) -> dict[str, JSONValue]:
@@ -3013,7 +3078,21 @@ def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y pr
     allow_incomplete: bool = False,
     allow_multi_run: bool = False,
 ) -> dict[str, JSONValue]:
-    """Analiza una colección de jobs independientes R07 (estratificado y sin pseudorreplicación)."""
+    """Analiza una colección de jobs independientes R07 (estratificado y sin pseudorreplicación).
+
+    Con ``allow_incomplete=True``, los jobs inválidos por sí mismos se excluyen y se listan en
+    ``campaign_provenance.excluded_jobs`` (la campaña queda como ``incomplete_diagnostic``). Las
+    incompatibilidades entre jobs siguen lanzando ``ValueError``.
+    """
+    excluded: list[JSONValue] = []
+    if allow_incomplete:
+        jobs, excluded = _exclude_invalid_jobs(
+            jobs,
+            expected_run_id=expected_run_id,
+            expected_run_attempt=expected_run_attempt,
+            expected_git_sha=expected_git_sha,
+            expected_root_seed=expected_root_seed,
+        )
     arch, expected_warmup, expected_reps, provenance = _validate_campaign_jobs(
         jobs,
         expected_jobs=expected_jobs,
@@ -3026,6 +3105,12 @@ def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y pr
         allow_incomplete=allow_incomplete,
         allow_multi_run=allow_multi_run,
     )
+    provenance["excluded_jobs"] = excluded
+    if excluded:
+        provenance["completeness_status"] = "incomplete_diagnostic"
+        provenance["scientific_campaign_valid"] = False
+    if allow_multi_run:
+        jobs = _qualify_job_ids_by_run(jobs)
 
     cpu_counts: dict[str, JSONValue] = {}
     for job in jobs:
@@ -3074,6 +3159,11 @@ def analyze_noise_campaign(  # noqa: PLR0913 - API explícita de integridad y pr
         "de dos runs independientes (prob_two_independent_runs = prob_run_accept**2).",
     ]
     mem_counts = cast("Mapping[str, JSONValue]", workload_class_counts.get("mem_stream_triad", {}))
+    if len(cast("Sequence[str]", provenance["image_versions"])) > 1:
+        limitations.append(
+            "La campaña mezcla varias imágenes de runner: se analizan en estratos separados y los "
+            "resúmenes por cpu.model o workload_class que las agregan son solo descriptivos."
+        )
     if "llc-unverified" in mem_counts:
         limitations.append(
             "Algunos jobs presentan mem_stream_triad con workload_class='llc-unverified' "
@@ -3133,6 +3223,10 @@ def _render_provenance_lines(prov: object) -> list[str]:
         f"- **`GITHUB_RUN_ID`:** `{pm.get('github_run_ids')}` · "
         f"attempts: `{pm.get('github_run_attempts')}`",
         f"- **`git.sha`:** `{pm.get('git_shas')}` · imágenes: `{pm.get('image_versions')}`",
+        *(
+            f"- **Job excluido:** `{row['job_id']}` — {row['reason']}"
+            for row in cast("Sequence[Mapping[str, str]]", pm.get("excluded_jobs", ()))
+        ),
         f"- **Ventana UTC:** `{win.get('start')}` .. `{win.get('end')}` "
         f"({win.get('recorded_jobs')}/{win.get('total_jobs')} jobs)",
         "",
@@ -3145,6 +3239,22 @@ def _fmt_aa_cell(block: object, key: str) -> str:
     blk = cast("Mapping[str, Any]", block)
     st = blk.get("status")
     return f"`{st}` ({_fmt_pct(blk.get(key))})" if st == "estimable" else "`not_estimable`"
+
+
+def _fmt_verdict_mde(paired_design: object, reps: object) -> str:
+    """MDE con la regla completa del veredicto para el mayor ``K`` simulado ``<= reps``."""
+    if not isinstance(paired_design, Mapping) or not isinstance(reps, int):
+        return "-"
+    by_k = cast("Mapping[str, Any]", paired_design).get("mde_verdict_by_k")
+    if not isinstance(by_k, Mapping):
+        return "-"
+    mde_map = cast("Mapping[str, Any]", by_k)
+    usable = [int(k) for k in mde_map if int(k) <= reps]
+    if not usable:
+        return "-"
+    k_ref = max(usable)
+    mde = mde_map[str(k_ref)]
+    return f"no alcanzado (K={k_ref})" if mde is None else f"{_fmt_pct(mde)} (K={k_ref})"
 
 
 def _render_diagnostics_row(name: str, s_key: str, sd: Mapping[str, Any]) -> str:
@@ -3162,11 +3272,7 @@ def _render_diagnostics_row(name: str, s_key: str, sd: Mapping[str, Any]) -> str
     pm = sd.get("power_mde")
     pm_m = cast("Mapping[str, Any]", pm) if isinstance(pm, Mapping) else None
     pd_raw = pm_m.get("paired_design") if pm_m is not None else None
-    min_k = (
-        str(cast("Mapping[str, Any]", pd_raw).get("min_k_for_5pct"))
-        if isinstance(pd_raw, Mapping)
-        else "-"
-    )
+    mde_s = _fmt_verdict_mde(pd_raw, sd.get("reps_per_job_arm"))
     dg = sd.get("intra_job_diagnostics")
     dg_m: Mapping[str, Any] = cast("Mapping[str, Any]", dg) if isinstance(dg, Mapping) else {}
     td = cast("Mapping[str, Any]", dg_m.get("temporal_drift", {}))
@@ -3177,7 +3283,7 @@ def _render_diagnostics_row(name: str, s_key: str, sd: Mapping[str, Any]) -> str
     ac_s = f"{ac_raw:.3f}" if isinstance(ac_raw, float) else "-"
     return (
         f"| `{name}` | `{s_key}` | {_fmt_pct(sp_val)} | {sf_s} | {mw_s} | "
-        f"{min_k} | {_fmt_pct(td.get('median_rel_drift_per_job'))} | {ac_s} | "
+        f"{mde_s} | {_fmt_pct(td.get('median_rel_drift_per_job'))} | {ac_s} | "
         f"{_fmt_pct(od.get('median_second_vs_first_rel'))} | "
         f"{_fmt_pct(pv.get('variance_fraction_eliminated'))} |"
     )
@@ -3189,7 +3295,7 @@ def _render_diagnostics_section(workloads: Mapping[str, Any]) -> list[str]:
         "## 4. Calibración A/A, potencia/MDE y diagnósticos intra-job por estrato",
         "",
         "| Workload | Estrato | `sigma_paired` | A/A SF | A/A MWU | "
-        "`min_K` 5 % | Deriva med. | AC1 cron. | 2.º vs 1.º | Red. var. |",
+        "MDE veredicto | Deriva med. | AC1 cron. | 2.º vs 1.º | Red. var. |",
         "|---|---|---:|---|---|---:|---:|---:|---:|---:|",
     ]
     for name in WORKLOAD_NAMES:
@@ -3200,6 +3306,14 @@ def _render_diagnostics_section(workloads: Mapping[str, Any]) -> list[str]:
                 rows.append(
                     _render_diagnostics_row(name, str(s_key), cast("Mapping[str, Any]", s_data))
                 )
+    rows.extend(
+        [
+            "",
+            "`MDE veredicto`: menor efecto de la rejilla que un run acepta con la potencia "
+            "objetivo aplicando la regla completa (`p < alpha` y `|efecto| >= min_effect`) con "
+            "`K` pares.",
+        ]
+    )
     return rows
 
 

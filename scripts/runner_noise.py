@@ -26,6 +26,7 @@ from umbral.benchmarking.noise import (
     render_noise_markdown,
     run_noise_job,
 )
+from umbral.core.contracts import JSONValue
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -88,21 +89,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"job_id": payload["job_id"], "path": str(out_path)}))
         return 0
 
+    jobs: list[dict[str, JSONValue]] = []
     try:
         jobs = load_job_files(args.input_dir)
-    except ValueError as exc:
-        if not args.allow_partial_report:
-            raise
-        analysis = build_empty_diagnostic_analysis(
-            expected_jobs=args.expected_jobs,
-            expected_run_id=args.expected_run_id,
-            expected_run_attempt=args.expected_run_attempt,
-            expected_git_sha=args.expected_git_sha,
-            expected_root_seed=args.expected_root_seed,
-            measure_result=args.measure_result,
-            reason=str(exc),
-        )
-    else:
         analysis = analyze_noise_campaign(
             jobs,
             root_seed=args.root_seed,
@@ -117,6 +106,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             measure_result=args.measure_result,
             allow_incomplete=args.allow_partial_report,
             allow_multi_run=args.allow_multi_run,
+        )
+    except ValueError as exc:
+        if not args.allow_partial_report:
+            raise
+        analysis = build_empty_diagnostic_analysis(
+            expected_jobs=args.expected_jobs,
+            expected_run_id=args.expected_run_id,
+            expected_run_attempt=args.expected_run_attempt,
+            expected_git_sha=args.expected_git_sha,
+            expected_root_seed=args.expected_root_seed,
+            measure_result=args.measure_result,
+            reason=str(exc),
+            received_jobs=len(jobs),
         )
     json_text = json.dumps(analysis, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
     md_text = render_noise_markdown(analysis)

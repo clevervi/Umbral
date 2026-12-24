@@ -85,7 +85,9 @@ __all__ = [
     "compare_paired_samples",
     "compare_results",
     "compare_samples",
+    "hodges_lehmann",
     "mann_whitney_u",
+    "min_attainable_paired_p",
     "pair_orders",
     "paired_sign_flip_test",
     "wilcoxon_signed_rank",
@@ -100,6 +102,8 @@ DEFAULT_SIGN_FLIP_PERMUTATIONS: Final = 10_000
 _EXACT_MWU_MAX_PRODUCT: Final = 400
 _EXACT_WILCOXON_MAX_N: Final = 50
 _STAT_TIE_TOL: Final = 1e-12
+_WINSOR_MEDIAN_FACTOR: Final = 1.5
+"""Recorte de contrastes en múltiplos de la mediana de ``|d_i|`` (``winsorized_mean``, #17)."""
 
 ComparisonVerdict = Literal["improved", "regressed", "inconclusive"]
 Direction = Literal["lower_is_better", "higher_is_better"]
@@ -107,7 +111,7 @@ InterleaveOrder = Literal["alternating", "paired_balanced", "randomized_balanced
 PairOrderLabel = Literal["AB", "BA"]
 Arm = Literal["baseline", "candidate"]
 MWUMethod = Literal["exact", "asymptotic"]
-SignFlipStatistic = Literal["hodges_lehmann", "median", "mean"]
+SignFlipStatistic = Literal["winsorized_mean", "hodges_lehmann", "median", "mean"]
 TestMethod = Literal[
     "exact",
     "asymptotic",
@@ -654,7 +658,8 @@ def _paired_contrasts(
     return [c - b for b, c in zip(b_vals, c_vals, strict=True)]
 
 
-def _hodges_lehmann(values: Sequence[float]) -> float:
+def hodges_lehmann(values: Sequence[float]) -> float:
+    """Estimador de Hodges-Lehmann: mediana de las medias de Walsh ``(x_i + x_j) / 2``."""
     n = len(values)
     averages = [(values[i] + values[j]) / 2.0 for i in range(n) for j in range(i, n)]
     averages.sort()
@@ -663,10 +668,23 @@ def _hodges_lehmann(values: Sequence[float]) -> float:
 
 def _pair_statistic(values: Sequence[float], statistic: SignFlipStatistic) -> float:
     if statistic == "hodges_lehmann":
-        return _hodges_lehmann(values)
+        return hodges_lehmann(values)
     if statistic == "median":
         return percentile(sorted(values), 0.5)
     return math.fsum(values) / len(values)
+
+
+def _winsorize_contrasts(diffs: Sequence[float]) -> list[float]:
+    """Recorta cada contraste a ``±1.5 * mediana(|d_i|)`` sobre los contrastes no nulos.
+
+    El umbral depende solo de ``|d_i|`` y el recorte es simétrico, así que conmuta con el cambio de
+    signo: la prueba de permutación sobre los valores recortados sigue siendo exacta bajo ``H0``.
+    """
+    magnitudes = sorted(abs(d) for d in diffs if d != 0.0)
+    if not magnitudes:
+        return list(diffs)
+    limit = _WINSOR_MEDIAN_FACTOR * percentile(magnitudes, 0.5)
+    return [max(-limit, min(limit, d)) for d in diffs]
 
 
 def _count_abs_ties(values: Sequence[float]) -> int:
@@ -688,7 +706,7 @@ def _sign_flip_exact_extreme(  # noqa: PLR0913 - helper interno
 ) -> int:
     total = 1 << len(nonzero_vals)
     extreme = 0
-    if statistic == "mean":
+    if statistic in ("mean", "winsorized_mean"):
         for mask in range(total):
             signed_sum = 0.0
             for bit, val in enumerate(nonzero_vals):
@@ -718,7 +736,7 @@ def _sign_flip_mc_extreme(  # noqa: PLR0913 - helper interno
 ) -> int:
     rng = random.Random(derive_seed(seed, "paired_sign_flip"))  # noqa: S311 - reproducible
     extreme = 0
-    if statistic == "mean":
+    if statistic in ("mean", "winsorized_mean"):
         for _ in range(permutations):
             signed_sum = 0.0
             for val in nonzero_vals:
@@ -735,12 +753,17 @@ def _sign_flip_mc_extreme(  # noqa: PLR0913 - helper interno
     return extreme
 
 
+def min_attainable_paired_p(n_nonzero: int) -> float:
+    """P-valor bilateral mínimo de una prueba pareada con ``n_nonzero`` diferencias no nulas."""
+    return 1.0 if n_nonzero <= 0 else min(1.0, 2.0 / (1 << n_nonzero))
+
+
 def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keyword-only
     baseline: Sequence[float],
     candidate: Sequence[float],
     *,
     log_scale: bool = True,
-    statistic: SignFlipStatistic = "mean",
+    statistic: SignFlipStatistic = "winsorized_mean",
     max_exact_n: int = DEFAULT_SIGN_FLIP_MAX_EXACT,
     permutations: int = DEFAULT_SIGN_FLIP_PERMUTATIONS,
     seed: int = 0,
@@ -751,14 +774,15 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
     Bajo ``H0`` intercambiable dentro de cada par, invertir el signo de cada diferencia
     (o log-razón cuando ``log_scale=True``) deja invariante la distribución del estadístico.
 
-    - Por defecto usa ``statistic="mean"`` (test clásico de Fisher en ``O(n)`` por permutación);
-      ``"median"`` y ``"hodges_lehmann"`` siguen disponibles explícitamente.
+    - Por defecto usa ``statistic="winsorized_mean"``: la media de los contrastes recortados a
+      ``±1.5 * mediana(|d_i|)``, para que un pico aislado del runner no oculte un efecto claro.
+      ``"mean"`` (test clásico de Fisher), ``"median"`` y ``"hodges_lehmann"`` siguen disponibles.
     - Enumera exactamente las ``2**m`` asignaciones de signo sobre las ``m`` diferencias no
       nulas cuando ``m <= max_exact_n``.
     - Usa Monte Carlo determinista con corrección de Phipson-Smyth
       ``(1 + extremos) / (1 + permutaciones)`` cuando ``m > max_exact_n``.
     """
-    if statistic not in ("hodges_lehmann", "median", "mean"):
+    if statistic not in ("winsorized_mean", "hodges_lehmann", "median", "mean"):
         raise ValueError(f"statistic no soportada: {statistic!r}")
     if isinstance(max_exact_n, bool) or max_exact_n < 1:
         raise ValueError(f"max_exact_n debe ser entero >= 1; recibido {max_exact_n!r}")
@@ -767,6 +791,8 @@ def paired_sign_flip_test(  # noqa: PLR0913 - API pública con argumentos keywor
 
     b_vals, c_vals = _validate_paired_series(baseline, candidate, log_scale=log_scale)
     diffs = _paired_contrasts(b_vals, c_vals, log_scale=log_scale)
+    if statistic == "winsorized_mean":
+        diffs = _winsorize_contrasts(diffs)
     nonzero_indices = [i for i, d in enumerate(diffs) if d != 0.0]
     nonzero_vals = [diffs[i] for i in nonzero_indices]
     n_pairs = len(diffs)
@@ -1069,14 +1095,20 @@ def compare_paired_samples(  # noqa: PLR0913 - API pública con argumentos keywo
     )
 
     med_abs_diff = percentile(sorted(abs_diffs), 0.5)
-    hl_abs_diff = _hodges_lehmann(abs_diffs)
-    hl_log_ratio = _hodges_lehmann(log_ratios) if log_ratios is not None else None
+    hl_abs_diff = hodges_lehmann(abs_diffs)
+    hl_log_ratio = hodges_lehmann(log_ratios) if log_ratios is not None else None
     hl_rel = math.expm1(hl_log_ratio) if hl_log_ratio is not None else None
     rel_change = hl_rel if hl_rel is not None else _relative_change(b_sum.median, c_sum.median)
     diff_lo, diff_hi, rel_lo, rel_hi = _paired_bootstrap_cis(
         b_vals, c_vals, abs_diffs, log_ratios, cfg
     )
     verdict, reason = _classify_verdict(sf.p_value, rel_change, cfg)
+    min_p = min_attainable_paired_p(len(b_vals))
+    if verdict == "inconclusive" and min_p >= cfg.alpha:
+        reason = (
+            f"pares insuficientes: con {len(b_vals)} pares el p-valor mínimo alcanzable es "
+            f"{min_p:.4g} >= alpha={cfg.alpha}; aumenta repetitions"
+        )
 
     return PairedComparisonReport(
         metric=metric,
