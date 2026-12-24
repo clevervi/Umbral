@@ -160,11 +160,68 @@ def report(results: list[dict[str, Any]], run_url: str | None = None) -> str:
             f"| {_num(smoke.get('import_s'), '.2f')} | {_num(smoke.get('max_error'), '.1e')} "
             f"| {detail_text} |"
         )
+    numpy_lines = _numpy_summary(rows)
+    if numpy_lines:
+        lines += ["", "### Versiones de NumPy en entornos aislados", "", *numpy_lines]
     licenses = _non_osi_licenses(rows)
     if licenses:
         lines += ["", "### Licencias no OSI declaradas por dependencias", ""]
         lines += [f"- `{name}`: {lic} (motor: {eng})" for eng, name, lic in licenses]
+    undeclared = _undeclared_engine_licenses(rows)
+    if undeclared:
+        lines += ["", "### Paquetes raíz sin licencia declarada en METADATA", ""]
+        lines += [f"- `{name}`==`{ver}` (motor: {eng})" for eng, name, ver in undeclared]
     return "\n".join(lines) + "\n"
+
+
+def _numpy_summary(rows: list[dict[str, Any]]) -> list[str]:
+    """Resume NumPy por Python en entornos aislados sin equiparar diferencias a conflictos."""
+    versions_by_py: dict[str, dict[str, set[str]]] = {}
+    for r in rows:
+        smoke: dict[str, Any] = r.get("smoke") or {}
+        dists: list[dict[str, str | None]] = smoke.get("distributions", [])
+        py = str(r["python_requested"])
+        for dist in dists:
+            name = (dist.get("name") or "").lower()
+            ver = dist.get("version") or ""
+            if name == "numpy" and ver:
+                versions_by_py.setdefault(py, {}).setdefault(ver, set()).add(str(r["engine"]))
+    out: list[str] = []
+    for py, ver_map in sorted(versions_by_py.items()):
+        if len(ver_map) == 1:
+            ver, engines = next(iter(ver_map.items()))
+            out.append(
+                f"- Python {py}: versión compartida entre entornos aislados — "
+                f"`numpy=={ver}` ({', '.join(sorted(engines))})"
+            )
+            continue
+        for ver, engines in sorted(ver_map.items()):
+            out.append(f"- Python {py}: `numpy=={ver}` ({', '.join(sorted(engines))})")
+        out.append(
+            f"- Nota: versiones diferentes de NumPy entre entornos aislados en Python {py} "
+            "(no demuestra conflicto real; verificar restricciones o instalación conjunta)."
+        )
+    return out
+
+
+def _undeclared_engine_licenses(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    seen: set[tuple[str, str, str]] = set()
+    out: list[tuple[str, str, str]] = []
+    for r in rows:
+        eng = str(r["engine"])
+        specs = r.get("specs") or ENGINE_SPECS.get(eng, ())
+        primary = {str(s).partition("==")[0].lower() for s in specs}
+        smoke: dict[str, Any] = r.get("smoke") or {}
+        dists: list[dict[str, str | None]] = smoke.get("distributions", [])
+        for dist in dists:
+            name = dist.get("name") or ""
+            ver = dist.get("version") or "?"
+            if name.lower() in primary and not dist.get("license"):
+                key = (eng, name, ver)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(key)
+    return out
 
 
 def _non_osi_licenses(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:

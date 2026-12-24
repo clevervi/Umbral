@@ -68,24 +68,74 @@ Esta sección se rellenará con resultados enlazados a runs reales por [#11](htt
 
 ### 5.1 Matriz de instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12))
 
-Workflow manual [`install-matrix.yml`](../../.github/workflows/install-matrix.yml): matriz {motor} x {Python 3.12, 3.13, 3.14} en `ubuntu-latest`. Cada celda crea un entorno aislado con `uv`, instala el motor con las versiones de la §1 ([`install_matrix.py`](../../scripts/install_matrix.py)), mide tiempo de instalación, tamaño del entorno y tiempo de import, y ejecuta un GHZ de 3 qubits ([`engine_smoke.py`](../../scripts/engine_smoke.py)) que debe dar {000: 0.5, 111: 0.5}. El job final publica la tabla en el resumen del run; cada celda guarda su JSON (con versión y licencia declarada de todas las dependencias) y su log de instalación como artefacto durante 14 días.
+Workflow manual [`install-matrix.yml`](../../.github/workflows/install-matrix.yml): matriz `{motor} × {Python 3.12, 3.13, 3.14}` en `ubuntu-latest` (runners estándar gratuitos, sin GPU ni QPU). Cada celda crea un entorno aislado con `uv`, instala el motor con las versiones fijadas de la §1 ([`install_matrix.py`](../../scripts/install_matrix.py)), mide tiempo de instalación, tamaño del entorno en disco y tiempo de import, y ejecuta un GHZ de 3 qubits ([`engine_smoke.py`](../../scripts/engine_smoke.py)) que debe dar `{000: 0.5, 111: 0.5}`. Desde `UMBRAL-0010` incluye además el job `extras`, que instala cada extra declarado en `pyproject.toml` desde `uv.lock` en Python 3.12 y 3.14.
 
-Tolerancia del GHZ: 1e-9 en doble precisión. qsim (`QSimSimulator`) y `stim.TableauSimulator.state_vector()` trabajan en complex64, así que para ellos se exige 1e-6 (precisión de float32).
+**Tolerancias numéricas diferenciadas (aclaración del criterio de #12, aprobada por el responsable del proyecto el 2026-12-24):**
+- El criterio original de [#12](https://github.com/clevervi/Umbral/issues/12) fijaba `1e-9` sin distinguir precisión interna. La aclaración aprobada mantiene `1e-9` para los motores en `complex128` y exige `1e-6` a los que devuelven `complex64`; el criterio del issue se actualizó el mismo día para reflejarla.
+- **`complex128` (`1e-9`):** `cirq`, `cotengra`, `cudaq`, `qiskit`, `qiskit-aer` (`1,1e-16` medido) y `quimb` (`7,2e-16` medido).
+- **`complex64` (`1e-6`, precisión de `float32`):** `qsimcirq` (`QSimSimulator`) y `stim` (`TableauSimulator.state_vector()`), ambos con error máximo medido **`3,0e-08`**.
+  - En `quantumlib/qsim` `v0.22.1` ([`qsimcirq/qsim_simulator.py`](https://github.com/quantumlib/qsim/blob/v0.22.1/qsimcirq/qsim_simulator.py#L467-L500)), `QSimSimulator` exige estrictamente `np.complex64`/`np.float32` (`raise TypeError(f"initial_state vector must have dtype np.complex64.")`, también en L656–658 y L787–789) y no ofrece modo `complex128` de vector de estado.
+  - En `Stim` `v1.16.0` ([`glue/python/src/stim/__init__.pyi`](https://github.com/quantumlib/Stim/blob/v1.16.0/glue/python/src/stim/__init__.pyi#L13543-L13547)), `TableauSimulator.state_vector()` declara retorno `np.ndarray[np.complex64]` sin parámetro `dtype`.
+  - Convertir el resultado `complex64 → complex128` tras simular no mejora la precisión (`|1/√2|² − 0,5 ≈ −3,0e-08` es inherente a `float32`). Ni `qsimcirq` ni `stim` pueden cumplir `1e-9` sobre las probabilidades calculadas directamente de su vector de estado.
+  - **Alternativa existente para `stim`, no usada en esta prueba:** el adaptador del repositorio ([`_exact_stabilizer_probabilities`](../../src/umbral/engines/stim.py)) proyecta esas probabilidades a los valores exactos de un estado estabilizador (`0` o `1/2^k`); en el GHZ de 3 qubits el error pasa de `3,0e-08` a `0`. Se mantiene `1e-6` porque, tras la proyección, el GHZ solo comprobaría qué estados aparecen (el soporte) y no la precisión numérica de las amplitudes que devuelve el motor. La proyección no es aplicable a `qsimcirq`, que simula circuitos no Clifford.
 
-| Motor | 3.12 | 3.13 | 3.14 | Run |
-|---|---|---|---|---|
-| cirq-core 1.7.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| qsimcirq 0.22.1 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| qiskit 2.6.3 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| qiskit-aer 0.18.4 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| stim 1.16.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| quimb 1.16.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| cotengra 0.8.4 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
-| cudaq 0.17.0 | ok | ok | ok | [run 48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) |
+#### Evidencia histórica (`2026-12-10`)
+- [Run #48537576461](https://github.com/clevervi/Umbral/actions/runs/48537576461) (SHA `437a972`, `workflow_dispatch`, antes de incorporar el job `extras`): **24/24 celdas `ok`** (3.12, 3.13 y 3.14). Sus artefactos permanecen disponibles hasta `2026-12-24T11:39:42Z`.
 
-«ok» = la celda instaló el motor y el GHZ cumplió la tolerancia (job en verde, 2026-12-10). Tiempos, tamaños y licencias por celda están en el resumen y los artefactos del run (14 días). Conclusiones aplicadas en [UMBRAL-0010](../decisions/UMBRAL-0010-version-de-python-y-extras.md).
+#### Auditoría completa actualizada (`2026-12-20`)
+- [Run #50639054118](https://github.com/clevervi/Umbral/actions/runs/50639054118) (SHA `b3d3801600505ef2569500a0dcd6db9394f9fd88`, `workflow_dispatch`, `2026-12-20T14:43:02Z` → `14:52:58Z`): **33/33 jobs `success`** (**24/24** celdas de motor + **8/8** jobs `extras` desde `uv.lock` + `report`). Cero celdas fallidas.
 
-**Observación preliminar (fuera de GitHub Actions, pendiente de confirmar en el run):** `cudaq` 0.17.0 instala en Linux x86-64 `cupy-cuda13x` y paquetes `nvidia-*` (cuBLAS, cuSOLVER, cuSPARSE, cuRAND, NVRTC, runtime CUDA) que declaran `LicenseRef-NVIDIA-Proprietary`, aunque el código de CUDA-Q sea Apache-2.0. El informe del workflow lista estas licencias no OSI por motor. Es un dato a considerar en [#36](https://github.com/clevervi/Umbral/issues/36) y [#14](https://github.com/clevervi/Umbral/issues/14).
+| Motor (versión fijada) | Python | Estado | Inst. (s) | Entorno (MiB) | Import (s) | Tol. | Error máx. GHZ | NumPy |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| `cirq` (`cirq-core 1.7.0`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 1,4 / 1,2 / 0,9 | 316 / 316 / 318 | 6,74 / 4,92 / 6,50 | `1e-9` | `1,1e-16` | `2.5.5` |
+| `qsimcirq` (`0.22.1` + `cirq-core 1.7.0`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 1,2 / 1,2 / 33,3 | 326 / 326 / 329 | 4,16 / 6,74 / 5,64 | `1e-6` | `3,0e-08` | `2.5.5` |
+| `qiskit` (`2.6.3`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 1,0 / 0,7 / 0,6 | 193 / 193 / 193 | 1,15 / 1,27 / 1,14 | `1e-9` | `1,1e-16` | `2.5.5` |
+| `qiskit-aer` (`0.18.4` + `qiskit 2.6.3`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 0,8 / 0,8 / 0,4 | 249 / 249 / 249 | 1,15 / 1,00 / 0,90 | `1e-9` | `1,1e-16` | `2.5.5` |
+| `stim` (`1.16.0`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 0,4 / 0,4 / 0,4 | 65 / 65 / 65 | 0,01 / 0,01 / 0,01 | `1e-6` | `3,0e-08` | `2.5.5` |
+| `quimb` (`1.16.0` + `cotengra 0.8.4`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 0,8 / 0,9 / 1,3 | 366 / 366 / 366 | 1,61 / 1,83 / 1,76 | `1e-9` | `7,2e-16` | `2.5.5` |
+| `cotengra` (`0.8.4` + `numpy`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 0,4 / 0,3 / 0,2 | 53 / 53 / 53 | 0,15 / 0,19 / 0,14 | `1e-9` | `1,1e-16` | `2.5.5` |
+| `cudaq` (`0.17.0`, target `qpp-cpu`) | 3.12.16 / 3.13.18 / 3.14.4 | ok / ok / ok | 6,7 / 5,0 / 6,7 | 2369 / 2368 / 2517 | 1,11 / 1,07 / 1,09 | `1e-9` | `1,1e-16` | `2.5.5` |
+
+- **Extras desde `uv.lock` (`#50639054118`):** `qsim`, `aer`, `stim` y `tn` pasaron instalación limpia + GHZ en **Python 3.12 y 3.14** (**8/8 `success`**). Conclusiones de selección de Python y extras aplicadas en [UMBRAL-0010](../decisions/UMBRAL-0010-version-de-python-y-extras.md).
+
+#### Dependencias compartidas y NumPy en entornos aislados
+- Cada celda de la matriz instala su motor en un entorno virtual **independiente**. Por ello conviene distinguir tres situaciones:
+  - **Versión compartida entre entornos aislados:** las 24 celdas resolvieron exactamente `numpy==2.5.5` (`BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`).
+  - **Versiones diferentes entre entornos aislados:** si llegaran a aparecer, **no** demuestran un conflicto de dependencias (solo diferencias de resolución independiente).
+  - **Conflicto real:** incompatibilidad dentro de un mismo entorno o restricciones incompatibles del resolvedor. Para los extras adoptados (`qsim`, `aer`, `stim`, `tn`), la coexistencia conjunta se comprueba en `uv.lock` y su instalación limpia por extra en el job `extras` (`8/8 success`).
+- **Otras dependencias compartidas consistentes entre entornos aislados:** `scipy==1.18.1` (`cirq`, `qsimcirq`, `qiskit`, `qiskit-aer`, `quimb`, `cudaq`), `sympy==1.14.0` (`cirq`, `qsimcirq`), `autoray==0.11.0` (`cotengra`, `quimb`), `rustworkx==0.18.1` (`qiskit`, `qiskit-aer`).
+- **Hallazgo real en `qsimcirq` / Python 3.14:** la instalación tardó **33,3 s** (frente a `1,2 s` en 3.12/3.13; `31,3 s` en `#48537576461`) porque el log `install-qsimcirq-3.14.log` confirma compilación desde fuente de la dependencia transitiva `contourpy==1.3.2`.
+- **Diferencia de `cudaq` entre Python `< 3.14` y `≥ 3.14`:** `cuda-quantum-cu13==0.17.0` pide `cupy-cuda13x~=13.6.0` en 3.12/3.13 (resolviendo `13.6.0` + `fastrlock==0.8.4`) y `cupy-cuda13x>=14.0.0` en 3.14 (resolviendo `14.3.0` + `cuda-bindings==13.5.1`, `cuda-core==1.3.1`, `cuda-pathfinder==1.10.1` y `nvmath-python==1.1.0`, todos `Apache-2.0`, elevando el entorno de `2369` a `2517 MiB`).
+
+#### Auditoría de licencias de CUDA-Q y dependencias (6 categorías verificadas)
+Evidencia consultada el `2026-12-20` sin re-descargar los `1 230,5 MiB` de wheels binarios NVIDIA: artefactos `cell-cudaq-*.json` e `install-cudaq-3.12.log` de `#50639054118`, *sdist* `cudaq-0.17.0.tar.gz` (`36 KiB`), cabeceras PEP 658 `.metadata` en PyPI, `LICENSE`/`NOTICE`/`LICENSES/README.md` de [`NVIDIA/cuda-quantum`](https://github.com/NVIDIA/cuda-quantum) y verificación `HTTP 200` de acuerdos oficiales en `docs.nvidia.com`.
+
+1. **Código fuente CUDA-Q (`Apache-2.0`):** el repositorio [`NVIDIA/cuda-quantum`](https://github.com/NVIDIA/cuda-quantum) publica `LICENSE` (`Apache-2.0`) y `NOTICE` (con avisos de terceros como LLVM bajo `Apache-2.0` con excepciones LLVM y Eigen bajo `MPL2`/`BSD`). El *sdist* `cudaq-0.17.0.tar.gz` incluye `LICENSE`, `NOTICE`, `LICENSES/*` y `pyproject.toml` con `license-files`, pero **omite** `License`/`License-Expression` en `PKG-INFO`/`METADATA` (`license=None`) y declara `Requires-Dist` dinámicamente vía `hatch_build.py`.
+2. **Distribución binaria `cuda-quantum-cu13==0.17.0` (y `cudaq-core==0.17.0`, `cudaq-logical==0.2.0`, `cudaq-edem==0.1.0`):** sus cabeceras PEP 658 `METADATA` declaran `License-Expression: Apache-2.0` y empaquetan `LICENSE`, `NOTICE` y los textos de terceros documentados en `LICENSES/README.md`: `LICENSE.LGPLv3` + `LICENSE.GPLv3` (`libgmp`/`libmpfr`, enlazadas dinámicamente por `cudaq-synth`), `LICENSE.nanobind` (`BSD-3-Clause`), `LICENSE.robin-map` (`MIT`), `LICENSE.reflect-cpp` (`MIT`), `LICENSE.yaml-cpp` (`MIT`), `LICENSE.ctre` (`Apache-2.0` con excepciones LLVM) y `LICENSE.enchantum` (`MIT`). En Linux (`sys_platform != "darwin"`), `cuda-quantum-cu13` arrastra además 10 dependencias propietarias directas.
+3. **Componentes `cuQuantum` y `cuTENSOR` (5 paquetes):** `METADATA` PEP 658 declara `License: NVIDIA Proprietary Software` (sin `License-Expression` ni `License-File`). Acuerdos oficiales enlazados (`HTTP 200`): [cuQuantum Software License Agreement](https://docs.nvidia.com/cuda/cuquantum/latest/license.html) y [cuTENSOR Software License Agreement](https://docs.nvidia.com/cuda/cutensor/latest/license.html).
+4. **Dependencias binarias NVIDIA CUDA Toolkit (7 paquetes):** `METADATA` PEP 658 declara `License-Expression: LicenseRef-NVIDIA-Proprietary` y `License-File: LICENSE`. Acuerdo oficial enlazado (`HTTP 200`): [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
+
+| Paquete | Versión | Categoría / licencia declarada en `METADATA` | Vínculo desde `cuda-quantum-cu13==0.17.0` |
+|---|---|---|---|
+| `cudensitymat-cu13` | `0.7.1` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=0.7.0`) |
+| `custabilizer-cu13` | `0.5.0` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=0.5.0`) |
+| `custatevec-cu13` | `1.15.1` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=1.15.0`) |
+| `cutensornet-cu13` | `2.14.0` | cuQuantum · `NVIDIA Proprietary Software` | Directa (`~=2.14.0`) |
+| `cutensor-cu13` | `2.9.0` | cuTENSOR · `NVIDIA Proprietary Software` | Transitiva (`cudensitymat-cu13`, `cutensornet-cu13`) |
+| `nvidia-cublas` | `13.11.0.59` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`) |
+| `nvidia-cuda-nvrtc` | `13.5.79` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`; también `nvidia-cublas`) |
+| `nvidia-cuda-runtime` | `13.5.76` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=13.0`; también `nvidia-curand`) |
+| `nvidia-curand` | `10.4.5.76` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=10.4`) |
+| `nvidia-cusolver` | `12.4.2.4` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=12.0`) |
+| `nvidia-cusparse` | `12.9.8.2` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Directa (`~=12.6`; también `nvidia-cusolver`) |
+| `nvidia-nvjitlink` | `13.5.79` | CUDA Toolkit · `LicenseRef-NVIDIA-Proprietary` | Transitiva (`nvidia-cusolver`, `nvidia-cusparse`) |
+
+5. **Dependencias de terceros con licencia abierta (de `cell-cudaq-*.json` en `#50639054118`):** `astpretty==3.0.0` (`MIT`), `certifi==2026.11.20` (`MPL-2.0`), `charset-normalizer==3.5.3` (`MIT`), `cupy-cuda13x` (`13.6.0` en 3.12/3.13 y `14.3.0` en 3.14; `MIT`), `fastrlock==0.8.4` (`MIT`, solo 3.12/3.13), `idna==3.22` (`BSD-3-Clause`), `numpy==2.5.5` (`BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0`), `requests==2.34.2` (`Apache-2.0`), `scipy==1.18.1` (`BSD`), `urllib3==2.8.0` (`MIT`); y en Python 3.14: `cuda-bindings==13.5.1`, `cuda-core==1.3.1`, `cuda-pathfinder==1.10.1` y `nvmath-python==1.1.0` (todos `Apache-2.0`).
+6. **Elementos `no determinado` (sin conclusiones jurídicas no verificadas):**
+   - Los textos literales de `LICENSE`/`NOTICE` contenidos dentro de los 12 wheels binarios propietarios (`1 230,5 MiB`) **no** se descargaron ni extrajeron en esta revisión.
+   - Las condiciones jurídicas completas de redistribución (incluido *Attachment A* del CUDA Toolkit, cláusulas exactas aplicables a cuQuantum/cuTENSOR) y las obligaciones de cumplimiento `LGPLv3`/`GPLv3` (`libgmp`/`libmpfr`) ante una eventual redistribución binaria permanecen como **`no determinado`** sin revisión legal del texto íntegro.
+   - **Cláusula publicada de `cuTENSOR` (uso orientado a GPU NVIDIA):** el acuerdo oficial público de [cuTENSOR](https://docs.nvidia.com/cuda/cutensor/latest/license.html) incluye una sección *License Scope* según la cual el SDK se licencia para desarrollar aplicaciones destinadas únicamente a sistemas con GPU NVIDIA (*"The SDK is licensed for you to develop applications only for use in systems with NVIDIA GPUs."*). Aunque CUDA-Q con target `qpp-cpu` superó las pruebas técnicas de instalación y GHZ (`#50639054118`), en esta revisión no se descargaron ni inspeccionaron los textos completos contenidos dentro de los wheels propietarios; la aplicabilidad exacta de dicha condición a `cutensor-cu13==2.9.0` instalado como dependencia transitiva en un entorno que ejecuta `qpp-cpu` queda como **`no determinado`** (no se concluye que el uso en CPU sea legal ni ilegal) y deberá evaluarse expresamente en [#36](https://github.com/clevervi/Umbral/issues/36).
+   - **Implicación operativa:** ejecutar CUDA-Q en CPU no implica que sus binarios sean libres ni libremente redistribuibles; UMBRAL mantiene `cudaq` fuera de `uv.lock` y de los extras predeterminados, pendiente de la evaluación de viabilidad en [#36](https://github.com/clevervi/Umbral/issues/36).
 
 ## Fuentes
 
