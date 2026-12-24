@@ -13,11 +13,16 @@ import pytest
 from umbral.benchmarking import (
     BenchmarkRequest,
     CompareConfig,
+    PairOrderLabel,
     compare_callables,
     compare_experiments,
+    compare_paired_samples,
     compare_results,
     compare_samples,
     mann_whitney_u,
+    pair_orders,
+    paired_sign_flip_test,
+    wilcoxon_signed_rank,
 )
 from umbral.core.contracts import EngineInfo, EngineOptions, Result, Verdict
 from umbral.core.registry import default_registry
@@ -323,3 +328,188 @@ def test_compare_config_validation() -> None:
         CompareConfig(order="random")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match=r"direction"):
         CompareConfig(direction="sideways")  # type: ignore[arg-type]
+
+
+def test_paired_sign_flip_and_wilcoxon_exact_and_mc() -> None:
+    # Todos los pares cero -> p = 1.0 exacto.
+    same = [1.0, 2.0, 3.0, 4.0]
+    sf_zero = paired_sign_flip_test(same, same, log_scale=True)
+    wx_zero = wilcoxon_signed_rank(same, same, log_scale=True)
+    assert sf_zero.p_value == 1.0
+    assert sf_zero.zero_diffs == 4
+    assert sf_zero.method == "paired_sign_flip_exact"
+    assert wx_zero.p_value == 1.0
+    assert wx_zero.zero_diffs == 4
+
+    # Separación estricta con n=8: 2/2^8 = 2/256 = 0.0078125 (winsorized_mean).
+    base = [1.0 + 0.05 * i for i in range(8)]
+    cand = [b * 1.15 for b in base]
+    sf_ex = paired_sign_flip_test(base, cand, log_scale=True)
+    sf_hl = paired_sign_flip_test(base, cand, log_scale=True, statistic="hodges_lehmann")
+    sf_med = paired_sign_flip_test(base, cand, log_scale=True, statistic="median")
+    cand_dist = [b * (1.05 + 0.02 * i) for i, b in enumerate(base)]
+    wx_ex = wilcoxon_signed_rank(base, cand_dist, log_scale=True)
+    assert sf_ex.method == "paired_sign_flip_exact"
+    assert sf_ex.statistic_name == "winsorized_mean"
+    assert sf_ex.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
+    # Con 8 diferencias idénticas: HL alcanza |c| cuando >=6 tienen el mismo signo
+    # (2*(C(8,8)+C(8,7)+C(8,6))/256 = 74/256) y mediana cuando >=5 (186/256).
+    assert sf_hl.p_value == pytest.approx(74.0 / 256.0, rel=1e-12)
+    assert sf_med.p_value == pytest.approx(186.0 / 256.0, rel=1e-12)
+    assert wx_ex.method == "wilcoxon_exact"
+    assert wx_ex.p_value == pytest.approx(2.0 / 256.0, rel=1e-12)
+    assert wx_ex.rank_biserial == pytest.approx(1.0)
+
+    # Monte Carlo (n=16 > max_exact_n=14) usa Phipson-Smyth (nunca 0.0) y es reproducible.
+    rng = np.random.default_rng(17)
+    b_mc = (1.0 + rng.uniform(0.0, 0.2, size=16)).tolist()
+    c_mc = [x * 1.25 for x in b_mc]
+    sf_mc1 = paired_sign_flip_test(b_mc, c_mc, permutations=500, seed=99)
+    sf_mc2 = paired_sign_flip_test(b_mc, c_mc, permutations=500, seed=99)
+    assert sf_mc1.method == "paired_sign_flip_mc"
+    assert sf_mc1.p_value > 0.0
+    assert sf_mc1 == sf_mc2
+
+    # Empates -> Wilcoxon asintótico.
+    wx_ties = wilcoxon_signed_rank([1.0] * 12, [1.2] * 12, log_scale=True)
+    assert wx_ties.method == "wilcoxon_asymptotic"
+    assert wx_ties.p_value < 0.01
+
+    # Validación de entradas.
+    with pytest.raises(ValueError, match=r"incompletos"):
+        paired_sign_flip_test([1.0, 2.0], [1.0])
+    with pytest.raises(ValueError, match=r"> 0"):
+        paired_sign_flip_test([0.0, 1.0], [1.0, 2.0], log_scale=True)
+    with pytest.raises(ValueError, match=r"> 0"):
+        wilcoxon_signed_rank([-1.0, 1.0], [1.0, 2.0], log_scale=True)
+
+
+def test_compare_paired_samples_and_randomized_balanced_order() -> None:
+    sched1 = pair_orders(10, "randomized_balanced", seed=17)
+    sched2 = pair_orders(10, "randomized_balanced", seed=17)
+    sched3 = pair_orders(10, "randomized_balanced", seed=18)
+    assert sched1 == sched2
+    assert sched1 != sched3
+    assert sched1.count(("baseline", "candidate")) == 5
+    assert sched1.count(("candidate", "baseline")) == 5
+
+    # Fuerte deriva de bloque compartida: emparejado detecta mejora exacta de -12 %.
+    drift = [1.0 + 0.5 * math.sin(i) for i in range(12)]
+    base = list(drift)
+    cand = [d * 0.88 for d in drift]
+    labels: list[PairOrderLabel] = [
+        "AB" if p == ("baseline", "candidate") else "BA"
+        for p in pair_orders(12, "randomized_balanced", 7)
+    ]
+    cfg = CompareConfig(
+        alpha=0.05,
+        min_effect=0.05,
+        order="randomized_balanced",
+        bootstrap_resamples=200,
+        root_seed=7,
+    )
+    rep = compare_paired_samples(
+        base, cand, pair_indices=list(range(12)), pair_orders=labels, config=cfg
+    )
+    assert rep.verdict == "improved"
+    assert rep.hl_relative_change == pytest.approx(-0.12, abs=1e-9)
+    assert rep.relative_ci_high is not None
+    assert rep.relative_ci_high < -0.05
+    decoded = json.loads(json.dumps(rep.to_dict(), allow_nan=False))
+    assert decoded["interleaved"] is True
+    assert decoded["sign_flip"]["method"] == "paired_sign_flip_exact"
+
+    # Pares duplicados o faltantes se rechazan.
+    with pytest.raises(ValueError, match=r"duplicados"):
+        compare_paired_samples(base, cand, pair_indices=[0, 0, *range(2, 12)])
+    with pytest.raises(ValueError, match=r"huecos"):
+        compare_paired_samples(base, cand, pair_indices=[*range(11), 99])
+    with pytest.raises(ValueError, match=r"pair_orders"):
+        compare_paired_samples(base, cand, pair_orders=["XX"] * 12)  # type: ignore[list-item]
+
+
+def test_environment_mismatches_checks_ci_image_os_and_version() -> None:
+    def _env_result(wall: list[float], image_os: str, image_ver: str) -> Result:
+        env = {
+            "format": "environment.v1",
+            "cpu": {"model": "AMD EPYC 7763"},
+            "ci": {"ImageOS": image_os, "ImageVersion": image_ver},
+        }
+        n = len(wall)
+        return Result(
+            run_id=f"01950000-0000-7000-8000-{n:012d}",
+            experiment_id="grover.v1",
+            result_kind="simulated",
+            evidence_class="simulated",
+            params={"num_qubits": 3, "marked": [5]},
+            seeds=seed_tree(0, "grover.v1", {"num_qubits": 3, "marked": [5]}, n),
+            environment=env,
+            engine=EngineInfo("reference", "0.1.0", "statevector", "complex128"),
+            selection_reason=None,
+            metrics=tuple({"wall_s": x} for x in wall),
+            summary={"wall_s_median": sorted(wall)[n // 2]},
+            verdict=Verdict("pass", "ok"),
+        )
+
+    r_base = _env_result([1.0 + 0.01 * i for i in range(10)], "ubuntu24", "20261201.1")
+    r_diff_os = _env_result([0.5 + 0.01 * i for i in range(10)], "ubuntu26", "20261201.1")
+    r_diff_ver = _env_result([0.5 + 0.01 * i for i in range(10)], "ubuntu24", "20261214.2")
+
+    rep_os = compare_results(r_base, r_diff_os, same_job=False)
+    assert rep_os.verdict == "inconclusive"
+    assert rep_os.environment_compatible is False
+    assert "ci.ImageOS" in rep_os.reason
+
+    rep_ver = compare_results(r_base, r_diff_ver, same_job=False)
+    assert rep_ver.verdict == "inconclusive"
+    assert rep_ver.environment_compatible is False
+    assert "ci.ImageVersion" in rep_ver.reason
+
+
+def test_compare_results_same_job_rejects_mismatched_pairs_and_env() -> None:
+    base_10 = _synthetic_result([1.0 + 0.01 * i for i in range(10)])
+    cand_8 = _synthetic_result([0.9 + 0.01 * i for i in range(8)])
+    cand_other_cpu = _synthetic_result(
+        [0.9 + 0.01 * i for i in range(10)], cpu_model="AMD EPYC 9V45"
+    )
+    with pytest.raises(ValueError, match=r"igual número de pares"):
+        compare_results(base_10, cand_8, same_job=True)
+    with pytest.raises(ValueError, match=r"entornos compatibles"):
+        compare_results(base_10, cand_other_cpu, same_job=True)
+    with pytest.raises(ValueError, match=r"pair_orders"):
+        compare_results(
+            base_10,
+            _synthetic_result([0.9 + 0.01 * i for i in range(10)]),
+            same_job=True,
+            pair_orders=["XX"] * 10,  # type: ignore[list-item]
+        )
+
+
+def test_paired_comparison_survives_an_isolated_runner_spike() -> None:
+    base = [1.0 + 0.002 * i for i in range(10)]
+    cand = [b * 1.2 for b in base]
+    base[4] = 3.5  # Pico aislado del runner en un brazo; el efecto real sigue siendo +20 %.
+    rep = compare_paired_samples(base, cand)
+    assert rep.verdict == "regressed"
+    assert rep.relative_change == pytest.approx(0.20, abs=1e-9)
+    # La media sin recortar es la que ocultaba la regresión.
+    assert paired_sign_flip_test(base, cand, statistic="mean").p_value > 0.5
+
+
+def test_winsorized_sign_flip_keeps_false_positive_rate_with_spikes() -> None:
+    rng = np.random.default_rng(1197)
+    trials = 400
+    rejects = 0
+    for _ in range(trials):
+        noise = rng.normal(0.0, 0.02, size=(2, 8)) + 1.1 * (rng.random((2, 8)) < 0.1)
+        a, b = np.exp(noise)
+        rejects += paired_sign_flip_test(a.tolist(), b.tolist()).p_value < 0.05
+    assert rejects / trials <= 0.08
+
+
+@pytest.mark.parametrize(("pairs", "verdict"), [(5, "inconclusive"), (6, "improved")])
+def test_too_few_pairs_are_reported_as_the_reason(pairs: int, verdict: str) -> None:
+    base = [1.0 + 0.01 * i for i in range(pairs)]
+    rep = compare_paired_samples(base, [0.5 * b for b in base])
+    assert rep.verdict == verdict
+    assert ("pares insuficientes" in rep.reason) is (verdict == "inconclusive")

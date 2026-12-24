@@ -23,8 +23,9 @@ from umbral.benchmarking.compare import (
     Arm,
     CompareConfig,
     ComparisonReport,
-    InterleaveOrder,
-    compare_samples,
+    PairOrderLabel,
+    compare_paired_samples,
+    pair_orders,
 )
 from umbral.benchmarking.runner import aggregate_verdicts
 from umbral.core.config import load_experiments_dir, validate_parameters
@@ -120,12 +121,6 @@ class ABBenchmarkResult:
         }
 
 
-def _pair_order(pair_index: int, order: InterleaveOrder) -> tuple[Arm, Arm]:
-    if order == "paired_balanced" and pair_index % 2 == 1:
-        return ("candidate", "baseline")
-    return ("baseline", "candidate")
-
-
 def _run_arm_worker(
     endpoint: ArmEndpoint,
     cfg: ABBenchmarkConfig,
@@ -201,8 +196,11 @@ def run_ab_between_interpreters(
         cmp_cfg.repetitions,
     )
 
-    for idx in range(cmp_cfg.warmup):
-        for side in _pair_order(idx, cmp_cfg.order):
+    warm_schedule = pair_orders(
+        cmp_cfg.warmup, cmp_cfg.order, derive_seed(cmp_cfg.root_seed, "ab_warmup_order")
+    )
+    for idx, pair in enumerate(warm_schedule):
+        for side in pair:
             warm_seed = derive_seed(cmp_cfg.root_seed, "ab_warmup", side, idx)
             _run_arm_worker(base if side == "baseline" else head, config, warm_seed)
 
@@ -211,10 +209,13 @@ def run_ab_between_interpreters(
     base_verdicts: list[Verdict] = []
     head_verdicts: list[Verdict] = []
     executed: list[Arm] = []
+    order_labels: list[PairOrderLabel] = []
+    measured_schedule = pair_orders(cmp_cfg.repetitions, cmp_cfg.order, cmp_cfg.root_seed)
 
-    for idx in range(cmp_cfg.repetitions):
+    for idx, pair in enumerate(measured_schedule):
+        order_labels.append("AB" if pair == ("baseline", "candidate") else "BA")
         eng_seed = component_seed(seeds.repetitions[idx], "engine")
-        for side in _pair_order(idx, cmp_cfg.order):
+        for side in pair:
             executed.append(side)
             if side == "baseline":
                 row, verd = _run_arm_worker(base, config, eng_seed)
@@ -230,13 +231,18 @@ def run_ab_between_interpreters(
 
     reports: dict[str, ComparisonReport] = {}
     for metric in _METRICS:
-        rep = compare_samples(
-            [r[metric] for r in base_rows],
-            [r[metric] for r in head_rows],
+        b_series = [r[metric] for r in base_rows]
+        h_series = [r[metric] for r in head_rows]
+        all_positive = all(x > 0.0 for x in b_series) and all(x > 0.0 for x in h_series)
+        rep = compare_paired_samples(
+            b_series,
+            h_series,
+            pair_indices=list(range(len(b_series))),
+            pair_orders=order_labels,
             metric=metric,
             config=cmp_cfg,
-            interleaved=True,
-        )
+            log_scale=all_positive,
+        ).to_comparison_report()
         reports[metric] = _apply_head_correctness_gate(rep, head_verdict)
 
     return ABBenchmarkResult(
@@ -350,7 +356,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repetitions", type=int, default=10)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--order", choices=("alternating", "paired_balanced"), default="paired_balanced"
+        "--order",
+        choices=("alternating", "paired_balanced", "randomized_balanced"),
+        default="paired_balanced",
     )
     parser.add_argument("--alpha", type=float, default=0.05)
     parser.add_argument("--min-effect", type=float, default=0.05)
