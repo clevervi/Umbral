@@ -31,6 +31,8 @@ tn = ["quimb>=1.16.0", "cotengra>=0.8.4"]
 ibm = ["qiskit>=2.6.3", "qiskit-ibm-runtime>=0.52.1"]
 # Criptografía poscuántica (UMBRAL-0016, #62): ML-DSA/ECDSA vía cryptography, SLH-DSA vía pqcrypto.
 pqc = ["cryptography>=51.0.1", "pqcrypto>=1.0.0"]
+# Corrección de errores cuánticos (#42): circuitos de ruido con Stim y MWPM con PyMatching.
+qec = ["stim>=1.16.0", "pymatching>=2.4.0"]
 
 [project.urls]
 Repository = "https://github.com/clevervi/Umbral"
