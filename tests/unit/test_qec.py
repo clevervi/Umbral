@@ -190,3 +190,32 @@ def test_render_qec_svg_per_round_low_count_does_not_fail() -> None:
     root = ET.fromstring(svg)  # noqa: S314 - SVG generado localmente en memoria
     assert root.tag.endswith("svg")
     assert "qec-low-count" in svg
+
+
+def test_render_qec_svg_keeps_zero_error_distance_as_upper_bound() -> None:
+    # Bajo umbral, la distancia mayor puede no registrar ningún error lógico: no debe desaparecer.
+    pts = (
+        _pt(3, 0.002, 2, shots=5_000, code="repetition_memory"),
+        _pt(3, 0.005, 8, shots=5_000, code="repetition_memory"),
+        _pt(7, 0.002, 0, shots=5_000, code="repetition_memory"),
+        _pt(7, 0.005, 0, shots=5_000, code="repetition_memory"),
+    )
+    svg = render_qec_svg(
+        pts,
+        code="repetition_memory",
+        title="Repetition zero errors",
+        run_id="qec-zero-errors",
+    )
+    root = ET.fromstring(svg)  # noqa: S314 - SVG generado localmente en memoria
+    assert root.tag.endswith("svg")
+    assert "d = 7" in svg
+    assert "0 errores" in svg
+    assert "cota superior" in svg
+    # d = 3 no tiene puntos con 0 errores: su leyenda no lleva la nota.
+    assert ">d = 3<" in svg
+
+
+def test_render_qec_svg_all_zero_errors_still_raises() -> None:
+    pts = (_pt(3, 0.0, 0, code="repetition_memory"),)
+    with pytest.raises(ValueError, match="sin puntos"):
+        render_qec_svg(pts, code="repetition_memory", title="t", run_id="r")

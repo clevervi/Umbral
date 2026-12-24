@@ -528,6 +528,7 @@ def render_qec_svg(
 ) -> str:
     """Genera el gráfico SVG log-log reutilizando ``umbral.reporting.plots.plot_qec_curve_svg``."""
     grouped: dict[int, list[DataPoint]] = {}
+    zero_error_counts: dict[int, int] = {}
     for pt in points:
         if pt.code != code or pt.physical_error_rate <= 0.0:
             continue
@@ -536,6 +537,15 @@ def render_qec_svg(
             continue
         val, lo, hi = triple
         if val <= 0.0:
+            # Con 0 errores la estimación puntual (0) no cabe en un eje logarítmico. En lugar de
+            # descartar el punto (y, si todos son 0, la distancia entera), se dibuja en la cota
+            # superior Wilson 95 % y se indica en la leyenda; no se inventa una cota inferior.
+            if hi <= 0.0:
+                continue
+            zero_error_counts[pt.distance] = zero_error_counts.get(pt.distance, 0) + 1
+            grouped.setdefault(pt.distance, []).append(
+                DataPoint(x=pt.physical_error_rate, y=hi, y_low=hi, y_high=hi, run_id=run_id)
+            )
             continue
         floor = min(val * 0.5, 0.5 / float(pt.shots))
         y_low = lo if lo > 0.0 else floor
@@ -554,8 +564,14 @@ def render_qec_svg(
     if not grouped:
         raise ValueError(f"sin puntos positivos de {code!r} para graficar {metric!r}")
 
+    def _series_name(d: int) -> str:
+        zeros = zero_error_counts.get(d, 0)
+        if zeros == 0:
+            return f"d = {d}"
+        return f"d = {d} ({zeros} con 0 errores: cota superior IC 95 %)"
+
     series = tuple(
-        ChartSeries(name=f"d = {d}", points=tuple(pts)) for d, pts in sorted(grouped.items())
+        ChartSeries(name=_series_name(d), points=tuple(pts)) for d, pts in sorted(grouped.items())
     )
     y_label = (
         "Tasa de error logico por ronda (epsilon_L)"
