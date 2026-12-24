@@ -1,0 +1,148 @@
+# Caracterización del ruido de medición en runners compartidos (R07, #17)
+
+Issue: [#17](https://github.com/clevervi/Umbral/issues/17) (`M0`, `R07`).  
+Estado: **diseño implementado, auditoría técnica corregida en rama y dos Smoke reales ejecutados; R07 NO está completado y la campaña de `J = 20` jobs NO se ha ejecutado**.  
+Los parámetros provisionales `warmup`, `repetitions` y `min_effect` de [METHODOLOGY.md](../methodology/METHODOLOGY.md) **no** se modifican hasta disponer de evidencia empírica de la campaña.
+
+## 1. Decisiones metodológicas aprobadas
+
+- **Campaña prevista (aún NO ejecutada):** `J = 20` jobs independientes en un único disparo manual de `ubuntu-latest` (x86_64). Arquitectura ARM64 fuera de esta primera campaña.
+- **Protocolo intra-job:** `W = 3` pares de warmup descartados (registrados aparte) y `K = 20` pares A/A medidos por workload (`40` mediciones cronometradas por workload/job) en orden `randomized_balanced` (`AB`/`BA` equilibrado y aleatorizado por `derive_seed`).
+- **Criterios inferenciales:** `alpha = 0.05` bilateral, potencia objetivo `0.80`; `min_effect = 5 %` permanece provisional.
+- **Limitación temporal explícita:** un único disparo de `20` jobs caracteriza una ventana temporal limitada y no sustituye campañas separadas en distintos días para medir deriva temporal entre días.
+
+## 2. Corrección estadística: emparejado vs. independiente
+
+En `umbral.benchmarking.compare` se separaron estrictamente los dos diseños:
+
+- **Diseño emparejado / intercalado (mismo job):**
+  - `paired_sign_flip_test` (inferencia principal basada en la asignación aleatorizada `AB`/`BA` por par; enumeración exacta para `m <= 14` y Monte Carlo determinista con corrección `(1 + extremos) / (1 + permutaciones)` para `m > 14`). Usa la media de los contrastes recortados a `±1,5 · mediana(|d_i|)` para que un pico aislado del runner no oculte un efecto claro; el recorte es simétrico y solo depende de `|d_i|`, así que la prueba sigue siendo exacta bajo `H0`.
+  - `wilcoxon_signed_rank` (sensibilidad complementaria; requiere simetría alrededor de cero bajo `H0`, por lo que no se presenta como prueba universal).
+  - `compare_paired_samples` (valida `pair_index` y `order_in_pair`, calcula diferencias absolutas, log-razones, Hodges–Lehmann y bootstrap emparejado remuestreando índices de par conjuntamente). Con `alpha = 0.05` necesita al menos 6 pares (`2 / 2**6 < 0.05`); con menos, el veredicto es `inconclusive` y el motivo lo indica. `benchmark.yml` exige `repetitions >= 6`.
+- **Diseño independiente (entre jobs distintos):**
+  - `mann_whitney_u` y `compare_samples` permanecen sin cambios para unidades independientes (medianas por job).
+- **Corrección de metadatos de entorno:** `_environment_mismatches` lee ahora `ci.ImageOS` y `ci.ImageVersion` (con fallback a `runner.image_os` / `runner.image_version` para registros históricos o sintéticos).
+
+## 3. Workloads deterministas fijos
+
+Constantes fijas por campaña en la rama (dirección operativa provisional **Opción B**: no se adaptan por host y **no** implican que la campaña esté validada):
+
+| Workload | Clase | Configuración actual | Verificación fuera de cronómetro |
+|---|---|---|---|
+| `cpu_scalar_mix` | CPU-bound (Python puro, stdlib) | `iterations = 160_000` | Checksum entero exacto de 64 bits |
+| `mem_stream_triad` | `main-memory-exceeding-llc` (LLC verificada y `working_set > LLC`), `streaming-memory workload` (LLC verificada y `working_set <= LLC`) o `llc-unverified` (LLC ausente, inválida o fuente no verificable) | `128 MiB`, `3` arrays `float64`, `passes = 8` (inicial `1`) | Suma `float64` determinista |
+| `quantum_ref_rt` | `ReferenceEngine` (`statevector`, `complex128`, `shots=None`) | `12` qubits, `layers = 40` ida + `40` vuelta brickwork (`ry`, `rz`, `cx`; inicial `3`) | `abs(probs["0"*12] - 1.0) < 1e-10` |
+
+> **Nota sobre `15–75 ms`:** es exclusivamente una **ventana operativa provisional** que engloba observaciones parciales: **Smoke #2 completo bajo Opción B** en `Intel(R) Xeon(R) 6973P-C` (`26,549 / 66,408 / 51,084 ms`, muestras `26,402–70,172 ms`) más `cpu_scalar_mix` en **Smoke #1** (`AMD EPYC 9V45`: `22,334 ms`). Las cargas `mem_stream_triad(passes=8)` y `quantum_ref_rt(layers=40)` **no** han sido medidas en `AMD EPYC 9V45`. **No** es un requisito metodológico de R07, **no** constituye garantía para todos los runners de GitHub Actions y **no** modifica `METHODOLOGY.md` ni los criterios de aceptación de `#17`.
+
+## 4. Validación de integridad, estratificación real, potencia y `cpu_s`
+
+Implementados en `umbral.benchmarking.noise` (`scripts/runner_noise.py`) y `umbral.benchmarking.compare`:
+
+- **Integridad estricta antes del análisis:**
+  - Exige `check_ok is True` y valida semánticamente `checksum` **contra el resultado esperado** en muestras medidas y en `warmup_samples`: igualdad exacta con `expected_checksum` (`0x` + 16 dígitos hex) en `cpu_scalar_mix`, desviación dentro de `max(1e-9, |expected_sum| * 1e-11)` (sin `NaN`/`inf`) en `mem_stream_triad`, y `|float(checksum) - 1.0| < 1e-10` con `zero_key` exacto y `engine="reference"`/`precision="complex128"` **obligatorios** en `quantum_ref_rt`. `check_ok is True` no sustituye esta comprobación.
+  - Exige coherencia entre `cpu_cache` (`source`, `llc_bytes`), `working_set_bytes` y `metadata.workload_class` en `mem_stream_triad`; una LLC ausente, inválida o no verificable se clasifica como **`llc-unverified`** (nunca como `streaming-memory workload`) y se conserva su razón explícita.
+  - Exige `environment.cpu.model` presente, no nulo, no vacío y no compuesto solo por espacios; los jobs con modelo de CPU desconocido se rechazan.
+  - Exige `warmup` y `repetitions` (`K`) homogéneos entre todos los jobs, verifica `len(paired_samples) == job["repetitions"]` y `len(warmup_samples) == job["warmup"]`, y elimina cualquier truncamiento silencioso por `min(...)` (impidiendo mezclar Smoke y Campaign).
+  - Rechaza arquitecturas incompatibles (p. ej. mezcla `x86_64` y `arm64`) y discrepancias entre `os.machine` y `ci.RUNNER_ARCH`.
+  - Rechaza parámetros incompatibles entre jobs (`iterations`, `working_set_bytes`, `passes`, `num_qubits`, `layers`) y valores inválidos/ausentes de `workload_class`.
+  - Rechaza `job_id` duplicados y combinaciones duplicadas de `(GITHUB_RUN_ID, job_index)` cuando están presentes.
+  - Permite distintos `cpu.model` dentro de la misma arquitectura para analizarlos en estratos separados.
+- **Estratificación efectiva (sin inferencia mixta):**
+  - **Resultados descriptivos:** `global_descriptive`, `stratified_by_cpu_model` y `stratified_by_workload_class` se etiquetan explícitamente como descriptivos cuando mezclan múltiples estratos.
+  - **Resultados inferenciales:** CV intra/inter-job, ANOVA de efectos aleatorios, `ICC(1,1)`, bootstrap por clústeres de jobs completos, calibración A/A y potencia/MDE se calculan **exclusivamente dentro de estratos compatibles `(cpu.model, workload_class, imagen del runner)`** (`strata` en `analysis.json` y sección 2 de `report.md`).
+  - Nunca se combinan inferencialmente `main-memory-exceeding-llc`, `streaming-memory workload` y `llc-unverified`, ni distintos `cpu.model`, ni distintas imágenes (`ImageOS`/`ImageVersion`). La imagen solo aparece en la clave del estrato cuando la campaña mezcla varias.
+  - **Estimabilidad computacional vs. suficiencia experimental (Issue #17: `>= 10` jobs):** distingue explícitamente `not_estimable` (`n_jobs < 2` o mezcla heterogénea), `exploratory` (`2 <= n_jobs < 10`, estimable computacionalmente pero insuficiente frente al alcance de `>= 10` jobs) y `meets_min_10_jobs` (`n_jobs >= 10`), tanto a nivel global (`r07_sample_adequacy`) como informativo por estrato sin inventar un criterio nuevo de 10 jobs por estrato. Para particiones independientes A/A se exigen `n_jobs >= 4` (`>= 2` por brazo).
+- **FPR A/A corregida:** nunca aplica intervalo de Wilson a pares solapados de los mismos jobs.
+- **Potencia y MDE (`PowerAnalysisConfig`, `estimate_power_and_mde`):**
+  - Valida `reps_per_job >= 1` (rechaza `<= 0` y booleanos), `alpha`/`target_power` en `(0, 1)`, `min_effect >= 0`, `trials >= 1` y `sign_flip_permutations >= 1`.
+  - Propaga el número real de repeticiones por brazo (`reps_per_job = K` pares/brazo; muestras A/A por job = `2*K`), `power_trials` y `power_sign_flip_permutations` (defaults `500/500`, sin hardcode) desde cada estrato hacia `PowerAnalysisConfig`.
+  - **C2 (dispersión pareada empírica):** el diseño pareado usa `sigma_paired_log = max(SD(d_i), RMS(d_i)) / sqrt(2)` calculado sobre `d_i = ln(arm_b_i / arm_a_i)` en lugar de `sigma_intra_log` del ANOVA no bloqueado (sin término muerto de bloque compartido), y añade `empirical_residual_sensitivity` para contrastes no normales o con colas pesadas.
+  - **I2 y regla compuesta de `METHODOLOGY.md`:** cada punto reporta `power` (`P(p < alpha)`), `prob_min_effect`, `prob_run_accept` (`P(p < alpha ∧ |efecto_rel| >= min_effect)`), `prob_two_independent_runs` (`prob_run_accept**2`), sus intervalos de confianza Wilson al 95 % de incertidumbre Monte Carlo (`mc_ci95`), y `mc_step_uncertain` cuando la incertidumbre MC puede desplazar el escalón de MDE. `report.md` muestra el MDE con la regla completa del veredicto (`mde_verdict_by_k`); `min_k_for_5pct` solo mide significación y no basta para fijar `repetitions`.
+  - **I1 (estimabilidad discreta en calibración A/A):** `analyze_aa_calibration()` exige `p_min < alpha` (`2 / C(2h, h) < alpha` en Mann–Whitney, i.e. `J >= 8` a `alpha = 0.05`; `2 / 2**m < alpha` en sign-flip/Wilcoxon sobre `m` diferencias no nulas, i.e. `m >= 6`). De lo contrario devuelve `status = "not_estimable"`.
+  - **I3 (diagnósticos intra-job):** valida tiempos de `warmup_samples`, reconstruye el orden cronológico real mediante `(pair_index, order_in_pair)` y publica por estrato convergencia de warmup, deriva temporal OLS, autocorrelación lag-1, efecto de posición `2.º vs 1.º` bajo `AB`/`BA` y fracción de varianza eliminada por emparejamiento.
+  - **I4 (semillas unificadas):** `in_job_paired_aa` y `aa_calibration` comparten los mismos resultados precalculados con semilla derivada de `(root_seed, workload_name, stratum, job_id)`.
+  - **C1 (integridad y procedencia de campaña):** `analyze_noise_campaign()` y `scripts/runner_noise.py analyze` validan `expected_jobs`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, `git.sha`, `root_seed`, `job_seed == derive_seed(root_seed, "r07", "job", job_index)`, y publican `ImageOS`/`ImageVersion` y `campaign_provenance` (`missing_job_indices`, `extra_job_indices`, `completeness_status`, `scientific_campaign_valid`, ventana UTC). En `runner-noise.yml`, los fallos parciales conservan un informe diagnóstico marcado `incomplete_campaign_diagnostic` y terminan el job `analyze` con estado fallido. En modo parcial, los jobs inválidos se excluyen uno a uno (`excluded_jobs`, con su motivo); si los jobs son incompatibles entre sí, el informe conserva la causa sin resultados. Se admiten varios `GITHUB_RUN_ATTEMPT` del mismo run, de modo que relanzar solo los jobs fallidos completa la campaña. `--allow-multi-run` combina varios runs e identifica cada job por `(GITHUB_RUN_ID, job_id)`.
+  - El diseño independiente usa por defecto **`direct_median_mc`** y conserva **`asymptotic_normal_approx`** (factor `π/2`).
+  - Si `sigma_inter_log == 0`, `sigma_intra_log == 0` y `sigma_paired_log == 0`, devuelve `status: "not_estimable"`.
+- **Auditoría de `cpu_s` (`wall_s` como métrica principal):**
+  - `analysis.json` (`cpu_time`) y `report.md` (sección 3) reportan mediana, mínimo, máximo, IQR, ceros, `observed_min_step_s`, `inferred_quantization_step_s` (como hipótesis), `clock_resolution_verified: false` y advertencias explícitas para `cpu_s` (`os.times()`), distinguiéndolo de `wall_s` (`time.perf_counter_ns()`).
+  - Un paso mínimo discreto observado (p. ej. `10 ms` o `20 ms`) puede ser un múltiplo de la resolución real del reloj del SO; no se afirma un tick exacto ni se generaliza a otras plataformas.
+- **Contrato estricto de `compare_results(..., same_job=True)`:**
+  - Si `same_job=True` pero las longitudes difieren, faltan pares o los entornos no coinciden (`cpu.model`, `ci.ImageOS`, `ci.ImageVersion`), lanza `ValueError` en lugar de caer silenciosamente a Mann–Whitney independiente.
+
+## 5. Validación Smoke y estado de calibración
+
+- **Ejecución Smoke (1 único job en `ubuntu-latest`, disparador `pull_request` temporal ya retirado):**
+  - Run: [#50717971266](https://github.com/clevervi/Umbral/actions/runs/50717971266) (`2026-12-21T02:59:24Z`, SHA de rama `00d5864d851f626c4e6403eb96cf415bd18bb02b`, merge temporal `5890e35f15d2a3639bdea6e246398ced64c1d15a`, `root_seed = 170001`, `job_seed = 30853694411752221`, `warmup = 1`, `repetitions = 3`).
+  - Jobs ejecutados: `Preparar matriz R07`, `R07 job 0` (único job de medición) y `Agregar informe R07` — los tres en `success`.
+  - Artefactos: `runner-noise-job-0` (`2 036` B) y `runner-noise-report-50717971266` (`1 489` B).
+- **Entorno y caché capturados (`job-00.json`):**
+  - CPU: `AMD EPYC 9V45 96-Core Processor`, `4` vCPU lógicas (`affinity_cpus = 4`), `AVX` / `AVX2` / `AVX-512` (13 flags) / `FMA`.
+  - SO / imagen / Python: `Ubuntu 26.04.1 LTS`, kernel `7.0.0-1024-azure`, `ubuntu26` (`20261214.36.1`), CPython `3.12.16`.
+  - RAM: `16 759 394 304` B (`15,61 GiB`) total · `15 231 844 352` B (`14,19 GiB`) disponible · swap `3,00 GiB`.
+  - Caché sysfs (`source = "sysfs"`): L1d `48K`, L1i `32K`, L2 `1024K`, L3 `32768K` (`llc_bytes = 33 554 432` B = `32 MiB`).
+  - Clasificación real de `mem_stream_triad`: **`main-memory-exceeding-llc`** (`134 217 720` B ≈ `128 MiB` > `33 554 432` B = `32 MiB` en este host; en otros hosts con LLC mayor deberá reevaluarse por job).
+
+### Resultados medidos (`6` muestras medidas por workload, `18/18` checks correctos)
+
+| Workload | Configuración medida | Warmup (ms, A / B) | Muestras medidas (ms: min / med / max) | `cpu_s` med. (ms) | RSS máx. (MiB) | CV intra (clásico / rob.) | Checksum (`6/6` ok) | Frente a `15–45 ms` |
+|---|---|---|---|---:|---:|---:|---|---|
+| `cpu_scalar_mix` | `iterations = 160_000` | `23,554` / `25,064` | `22,141` / **`22,334`** / `22,698` | `20,0` | `188,2` | `0,99 %` / `1,05 %` | `0xd209a56b8ef872ca` | **En rango** |
+| `mem_stream_triad` | `134 217 720` B (`5 592 405` elem.), `passes = 1` | `4,103` / `5,870` | `3,568` / **`3,668`** / `4,009` | `5,0` | `188,2` | `4,70 %` / `4,58 %` | `1.464161727405e+07` | **Fuera (bajo)** |
+| `quantum_ref_rt` | `12` qubits, `layers = 3`, `178` puertas, `depth = 18`, `is_clifford = False` | `3,515` / `2,303` | `2,119` / **`2,139`** / `3,132` | `0,0` | `190,3` | `17,50 %` / `2,31 %` | `1.000000000000000` | **Fuera (bajo)** |
+
+Muestras individuales medidas (`wall_s`, ms):
+- `cpu_scalar_mix`: par 0 `BA` (`22,299` / `22,698`), par 1 `AB` (`22,194` / `22,369`), par 2 `BA` (`22,594` / `22,141`).
+- `mem_stream_triad`: par 0 `AB` (`4,009` / `3,896`), par 1 `BA` (`3,631` / `3,705`), par 2 `AB` (`3,619` / `3,568`).
+- `quantum_ref_rt`: par 0 `AB` (`2,204` / `2,152`), par 1 `BA` (`3,132` / `2,126`), par 2 `AB` (`2,124` / `2,119`).
+
+### Desviaciones y ajustes tras Smoke #1
+
+- **`cpu_scalar_mix`:** `iterations = 160_000` alcanzó `22,334 ms` (dentro de `15–45 ms`). Se conservó sin cambios.
+- **`mem_stream_triad`:** `passes = 1` resultó `~4,1×` por debajo del mínimo (`15 ms`). Se probó `DEFAULT_MEM_PASSES = 8` en Smoke #2.
+- **`quantum_ref_rt`:** `layers = 3` resultó `~7,0×` por debajo del mínimo (`15 ms`) y cayó por debajo de la resolución de `os.times()` (`cpu_med = 0,0 ms`). Se probó `DEFAULT_QUANTUM_LAYERS = 40` en Smoke #2.
+
+### Smoke #2 — Confirmación con constantes candidatas (`passes = 8`, `layers = 40`)
+
+- **Ejecución Smoke #2 (1 único job en `ubuntu-latest`, disparador `pull_request` temporal ya retirado):**
+  - Run: [#50728754121](https://github.com/clevervi/Umbral/actions/runs/50728754121) (`2026-12-21T04:32:04Z`, SHA de rama `ec5feb2251d110b8245cf4d56b941cb6cd67513e`, merge temporal `33e997b9fbf4cbda65784a6e4804aedb7f513abb`, `root_seed = 170001`, `job_seed = 30853694411752221`, `warmup = 1`, `repetitions = 3`).
+  - Jobs ejecutados: `Preparar matriz R07`, `R07 job 0` (único job de medición) y `Agregar informe R07` — los tres en `success`.
+  - Artefactos: `runner-noise-job-0` (`2 058` B) y `runner-noise-report-50728754121` (`1 488` B).
+- **Entorno y caché capturados (`job-00.json`):**
+  - CPU: **`Intel(R) Xeon(R) 6973P-C`** (SKU distinto al de Smoke #1), `4` vCPU lógicas (`affinity_cpus = 4`), `AVX` / `AVX2` / `AVX-512` (13 flags) / `FMA`.
+  - SO / imagen / Python: `Ubuntu 26.04.1 LTS`, kernel `7.0.0-1024-azure`, `ubuntu26` (`20261214.36.1`), CPython `3.12.16`.
+  - RAM: `16 758 362 112` B (`15,61 GiB`) total · `15 242 321 920` B (`14,19 GiB`) disponible · swap `3,00 GiB`.
+  - Caché sysfs (`source = "sysfs"`): L1d `48K`, L1i `64K`, L2 `2048K`, L3 `491520K` (`llc_bytes = 503 316 480` B = `480 MiB`; corresponde al LLC de socket expuesto por sysfs en la VM).
+  - Clasificación real de `mem_stream_triad`: **`streaming-memory workload`** (`134 217 720` B ≈ `128 MiB` < `503 316 480` B = `480 MiB` en este host; **no** excede la LLC expuesta por sysfs en `Intel(R) Xeon(R) 6973P-C`, a diferencia de Smoke #1 en `AMD EPYC 9V45` con `32 MiB` de L3).
+
+| Workload | Configuración medida | Warmup (ms, A / B) | Muestras medidas (ms: min / med / max) | `cpu_s` med. (ms) | RSS máx. (MiB) | CV intra (clásico / rob.) | Outliers IQR | Checksum (`6/6` ok) | Frente a `15–45 ms` |
+|---|---|---|---|---:|---:|---:|---|---|---|
+| `cpu_scalar_mix` | `iterations = 160_000` | `26,544` / `26,621` | `26,402` / **`26,549`** / `26,769` | `30,0` | `188,3` | `0,47 %` / `0,26 %` | `1` (`26,769` ms; valla `[26,351, 26,716]`) | `0xd209a56b8ef872ca` | **En rango** |
+| `mem_stream_triad` | `134 217 720` B (`5 592 405` elem.), `passes = 8` | `70,557` / `76,532` | `64,486` / **`66,408`** / `70,172` | `70,0` | `188,3` | `3,49 %` / `3,89 %` | `0` (valla `[59,821, 73,751]`) | `1.464161727405e+07` | **Fuera (alto)** |
+| `quantum_ref_rt` | `12` qubits, `layers = 40`, `2 360` puertas, `depth = 240`, `is_clifford = False` | `48,974` / `51,591` | `44,767` / **`51,084`** / `57,718` | `50,0` | `190,6` | `9,35 %` / `7,25 %` | `0` (valla `[39,576, 59,547]`) | `1.000000000000000` | **Fuera (alto)** |
+
+Muestras individuales medidas (`wall_s`, ms) y `cpu_s` (ms):
+- `cpu_scalar_mix`: par 0 `BA` (`26,402` / `26,536`; cpu `30` / `20`), par 1 `AB` (`26,584` / `26,472`; cpu `30` / `20`), par 2 `BA` (`26,769` / `26,563`; cpu `30` / `30`).
+- `mem_stream_triad`: par 0 `AB` (`70,172` / `69,173`; cpu `70` / `70`), par 1 `BA` (`64,652` / `66,592`; cpu `70` / `70`), par 2 `AB` (`64,486` / `66,225`; cpu `60` / `60`).
+- `quantum_ref_rt`: par 0 `AB` (`50,944` / `45,773`; cpu `50` / `40`), par 1 `BA` (`57,718` / `51,224`; cpu `60` / `50`), par 2 `AB` (`52,336` / `44,767`; cpu `50` / `50`).
+
+### Resolución de relojes y lectura técnica
+
+- **`wall_s` (`time.perf_counter_ns()`):** su unidad de retorno son **nanosegundos** (convertidos a segundos en `wall_s`), y no se observó cuantización visible en las muestras de Smoke #1 ni #2. Sin embargo, **`time.get_clock_info("perf_counter").resolution` y `implementation` no se registraron en los artefactos de Smoke #1 y Smoke #2**, por lo que la resolución reportada por Python en aquellas ejecuciones queda como **no medida retrospectivamente**. Para futuras campañas, `run_noise_job` incorpora el bloque `wall_clock` (`capture_wall_clock_info()`) manteniendo compatibilidad con registros históricos (`wall_clock_info.status = "not_recorded"`).
+- **`cpu_s` (`os.times()`):** en Smoke #1 y #2 todas las lecturas fueron múltiplos de `10 ms` (en Linux, paso mínimo discreto observado consistente con cuantización inferida de `~10 ms`, sin haberse verificado independientemente la resolución exacta del reloj del SO desde una fuente del kernel). En Smoke #2 los tres workloads superan varios pasos discretos (`cpu_med = 30 / 70 / 50 ms`).
+- **Heterogeneidad real de `ubuntu-latest`:** las dos ejecuciones asignaron CPUs muy distintas (`AMD EPYC 9V45` con `L3 = 32 MiB` en Smoke #1 frente a `Intel(R) Xeon(R) 6973P-C` con `L3 = 480 MiB` expuesto por sysfs en Smoke #2). Eso explica por qué `mem_stream_triad` pasó de `~3,67 ms/pasada` a `~8,30 ms/pasada` (`~2,26×`) y `quantum_ref_rt` de `~0,71 ms/capa` a `~1,28 ms/capa` (`~1,80×`).
+- **Veredicto operativo frente a `15–45 ms` y Opción B provisional:**
+  - Frente al objetivo previo `15–45 ms`, solo `cpu_scalar_mix` (`26,549 ms`) quedó dentro en ambos SKUs (`22,334 ms` en EPYC, `26,549 ms` en Xeon); `mem_stream_triad` (`66,408 ms`) y `quantum_ref_rt` (`51,084 ms`) superaron `45 ms` en `Intel(R) Xeon(R) 6973P-C`.
+  - **Opción B adoptada como dirección operativa provisional** (constantes `iterations = 160_000`, `passes = 8`, `layers = 40`): solo **Smoke #2 (`Intel(R) Xeon(R) 6973P-C`)** midió las tres cargas bajo Opción B (`26,549 / 66,408 / 51,084 ms`; muestras `26,402–70,172 ms`), mientras que en **Smoke #1 (`AMD EPYC 9V45`)** únicamente `cpu_scalar_mix` (`22,334 ms`) coincidió con la configuración B (`mem_stream_triad(passes=8)` y `quantum_ref_rt(layers=40)` **no** se han medido en EPYC). El intervalo operativo provisional **`15–75 ms`** engloba esas observaciones parciales; **no** es un rango verificado para Opción B en ambos SKUs, **no** modifica `METHODOLOGY.md` ni redefine los criterios de aceptación de `#17`.
+
+### Limitaciones y datos no disponibles
+
+- **Campaña empírica (`mode=campaign`, `J = 20` jobs):** **NO ejecutada**. No existen aún datos reales de variabilidad inter-job, `ICC(1,1)`, FPR A/A real ni proporción real de SKUs `EPYC` vs. `Xeon` en `ubuntu-latest`.
+- Un único job Smoke (`J = 1`) **no** permite estimar variabilidad inter-job, `ICC(1,1)`, calibración A/A ni potencia (`not_estimable`).
+- El pico puntual de `3,132 ms` en Smoke #1 (`quantum_ref_rt`) y el outlier leve de `26,769 ms` en Smoke #2 (`cpu_scalar_mix`, valla IQR muy estrecha `0,365 ms`) ilustran las limitaciones de `n = 6` muestras.
+- La clasificación de `mem_stream_triad` depende del LLC real expuesto por sysfs en cada runner (`main-memory-exceeding-llc` en EPYC `32 MiB`, `streaming-memory workload` en Xeon `480 MiB`). `analyze_noise_campaign` separa ambas clases en `strata` y marca como `not_estimable` cualquier inferencia global heterogénea.
+- El diseño de potencia asume log-normalidad e independencia intra-job; el ruido real de VMs compartidas puede presentar colas pesadas o deriva temporal entre días no capturada en una sola ejecución.
+- Los múltiplos de `10 ms` observados en Smoke #1/#2 corresponden únicamente al paso mínimo discreto observado de `os.times()` en los runners Linux evaluados; no prueban por sí solos la resolución exacta del kernel ni se generalizan a otras plataformas.
+- El workflow `.github/workflows/runner-noise.yml` declara exclusivamente `workflow_dispatch`.
+- **Estado de R07 (#17):** **NO completado**; campaña y aprobación final pendientes de revisión humana.
