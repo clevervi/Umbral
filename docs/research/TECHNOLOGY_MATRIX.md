@@ -70,8 +70,8 @@ Esta sección se rellenará con resultados enlazados a runs reales por [#11](htt
 
 Workflow manual [`install-matrix.yml`](../../.github/workflows/install-matrix.yml): matriz `{motor} × {Python 3.12, 3.13, 3.14}` en `ubuntu-latest` (runners estándar gratuitos, sin GPU ni QPU). Cada celda crea un entorno aislado con `uv`, instala el motor con las versiones fijadas de la §1 ([`install_matrix.py`](../../scripts/install_matrix.py)), mide tiempo de instalación, tamaño del entorno en disco y tiempo de import, y ejecuta un GHZ de 3 qubits ([`engine_smoke.py`](../../scripts/engine_smoke.py)) que debe dar `{000: 0.5, 111: 0.5}`. Desde `UMBRAL-0010` incluye además el job `extras`, que instala cada extra declarado en `pyproject.toml` desde `uv.lock` en Python 3.12 y 3.14.
 
-**Tolerancias numéricas diferenciadas (aclaración formal propuesta, pendiente de aprobación humana):**
-- El criterio original de [#12](https://github.com/clevervi/Umbral/issues/12) fija `1e-9` sin distinguir precisión interna. No se ha modificado silenciosamente el cuerpo del issue.
+**Tolerancias numéricas diferenciadas (aclaración del criterio de #12, aprobada por el responsable del proyecto el 2026-12-24):**
+- El criterio original de [#12](https://github.com/clevervi/Umbral/issues/12) fija `1e-9` sin distinguir precisión interna. La aclaración aprobada mantiene `1e-9` para los motores en `complex128` y exige `1e-6` a los que devuelven `complex64`; el cuerpo del issue no se ha modificado.
 - **`complex128` (`1e-9`):** `cirq`, `cotengra`, `cudaq`, `qiskit`, `qiskit-aer` (`1,1e-16` medido) y `quimb` (`7,2e-16` medido).
 - **`complex64` (`1e-6`, precisión de `float32`):** `qsimcirq` (`QSimSimulator`) y `stim` (`TableauSimulator.state_vector()`), ambos con error máximo medido **`3,0e-08`**.
   - En `quantumlib/qsim` `v0.22.1` ([`qsimcirq/qsim_simulator.py`](https://github.com/quantumlib/qsim/blob/v0.22.1/qsimcirq/qsim_simulator.py#L467-L500)), `QSimSimulator` exige estrictamente `np.complex64`/`np.float32` (`raise TypeError(f"initial_state vector must have dtype np.complex64.")`, también en L656–658 y L787–789) y no ofrece modo `complex128` de vector de estado.
