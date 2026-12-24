@@ -110,6 +110,86 @@ def test_report_table_and_licenses() -> None:
     assert "numpy" not in text
 
 
+def test_report_numpy_versions_and_undeclared_licenses() -> None:
+    results = [
+        _cell(
+            "cirq",
+            "3.12",
+            status="ok",
+            stage="done",
+            specs=["cirq-core==1.7.0"],
+            smoke={
+                "python": "3.12.16",
+                "max_error": 0.0,
+                "distributions": [
+                    {"name": "cirq-core", "version": "1.7.0", "license": "Apache-2.0"},
+                    {"name": "numpy", "version": "2.4.0", "license": "BSD-3-Clause"},
+                ],
+            },
+        ),
+        _cell(
+            "cudaq",
+            "3.12",
+            status="ok",
+            stage="done",
+            specs=["cudaq==0.17.0"],
+            smoke={
+                "python": "3.12.16",
+                "max_error": 0.0,
+                "distributions": [
+                    {"name": "cudaq", "version": "0.17.0", "license": None},
+                    {"name": "numpy", "version": "2.5.5", "license": "BSD-3-Clause"},
+                ],
+            },
+        ),
+        _cell(
+            "stim",
+            "3.13",
+            status="ok",
+            stage="done",
+            specs=["stim==1.16.0"],
+            smoke={
+                "python": "3.13.18",
+                "max_error": 0.0,
+                "distributions": [
+                    {"name": "stim", "version": "1.16.0", "license": "Apache-2.0"},
+                    {"name": "numpy", "version": "2.5.5", "license": "BSD-3-Clause"},
+                ],
+            },
+        ),
+        _cell(
+            "qiskit",
+            "3.13",
+            status="ok",
+            stage="done",
+            specs=["qiskit==2.6.3"],
+            smoke={
+                "python": "3.13.18",
+                "max_error": 0.0,
+                "distributions": [
+                    {"name": "qiskit", "version": "2.6.3", "license": "Apache-2.0"},
+                    {"name": "numpy", "version": "2.5.5", "license": "BSD-3-Clause"},
+                ],
+            },
+        ),
+    ]
+    text = install_matrix.report(results)
+    assert "### Versiones de NumPy en entornos aislados" in text
+    assert "- Python 3.12: `numpy==2.4.0` (cirq)" in text
+    assert "- Python 3.12: `numpy==2.5.5` (cudaq)" in text
+    assert (
+        "- Nota: versiones diferentes de NumPy entre entornos aislados en Python 3.12 "
+        "(no demuestra conflicto real; verificar restricciones o instalación conjunta)."
+    ) in text
+    assert (
+        "- Python 3.13: versión compartida entre entornos aislados — `numpy==2.5.5` (qiskit, stim)"
+    ) in text
+    assert "versiones diferentes de NumPy entre entornos aislados en Python 3.13" not in text
+    assert "### Paquetes raíz sin licencia declarada en METADATA" in text
+    assert "- `cudaq`==`0.17.0` (motor: cudaq)" in text
+    assert "### Licencias no OSI" not in text
+
+
 def test_report_main_reads_cells(tmp_path: Path) -> None:
     sub = tmp_path / "cell-stim-3.13"
     sub.mkdir()
