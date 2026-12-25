@@ -64,7 +64,7 @@ Decisión cerrada en [#16](https://github.com/clevervi/Umbral/issues/16) ([UMBRA
 
 ## 5. Verificación empírica
 
-La §5.1 recoge la instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12)); el entorno del runner está en [runner-probe.md](runner-probe.md) ([#11](https://github.com/clevervi/Umbral/issues/11)). Faltan los límites de qubits ([#13](https://github.com/clevervi/Umbral/issues/13)). Las celdas "Doc" siguen sin verificar.
+La §5.1 recoge la instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12)); el entorno del runner está en [runner-probe.md](runner-probe.md) ([#11](https://github.com/clevervi/Umbral/issues/11)). Faltan los límites de qubits ([#13](https://github.com/clevervi/Umbral/issues/13)): los medirá [`engine-limits.yml`](../../.github/workflows/engine-limits.yml), aún sin campaña. Las celdas "Doc" siguen sin verificar.
 
 ### 5.1 Matriz de instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12))
 

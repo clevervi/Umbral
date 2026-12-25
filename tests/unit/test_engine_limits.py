@@ -623,3 +623,21 @@ def test_load_results_rejects_duplicates(tmp_path: Path) -> None:
         (tmp_path / name / f"{key}.json").write_text(json.dumps(_job(key)), encoding="utf-8")
     with pytest.raises(ValueError, match="repetida"):
         load_results(tmp_path)
+
+
+# --- Workflow ----------------------------------------------------------------------------------
+
+
+def test_workflow_is_manual_and_minimal() -> None:
+    text = (ROOT / ".github" / "workflows" / "engine-limits.yml").read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in text
+    assert not re.search(r"^\s*(schedule|push|pull_request\w*):", text, re.M)
+    assert re.search(r"^permissions: \{\}$", text, re.M)
+    assert "write" not in text
+    uses = re.findall(r"uses: \S+@(\S+)", text)
+    assert uses
+    assert all(re.fullmatch(r"[0-9a-f]{40}", ref) for ref in uses)
+    assert "timeout-minutes: 60" in text
+    assert "fail-fast: false" in text
+    assert "enable-cache: true" not in text
+    assert not re.search(r"run:.*\$\{\{", text)
