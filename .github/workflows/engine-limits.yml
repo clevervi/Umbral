@@ -1,0 +1,147 @@
+# Techo de qubits por método y motor en el runner estándar (#13, R03).
+# Solo disparo manual (workflow_dispatch; nunca cron ni PRs), permisos mínimos y acciones
+# fijadas por SHA completo. `smoke` comprueba las 26 combinaciones en 1 job; `campaign` mide cada
+# una en su propio job. El barrido se detiene a los 48 min para conservar lo medido.
+name: engine-limits
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Modo de ejecución: smoke (1 job) o campaign (26 jobs de hasta 60 min)"
+        type: choice
+        required: true
+        default: "smoke"
+        options:
+          - "smoke"
+          - "campaign"
+
+permissions: {}
+
+concurrency:
+  group: engine-limits-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Preparar matriz R03
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      combos: ${{ steps.plan.outputs.combos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entorno reproducible
+        run: uv sync --locked --no-dev
+
+      - name: Calcular matriz
+        id: plan
+        env:
+          R03_MODE: ${{ inputs.mode }}
+        run: |
+          combos="$(uv run --locked --no-sync python scripts/engine_limits.py plan --mode "$R03_MODE")"
+          echo "combos=$combos" >> "$GITHUB_OUTPUT"
+
+  measure:
+    name: R03 ${{ matrix.combo }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        combo: ${{ fromJson(needs.prepare.outputs.combos) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar motores
+        run: uv sync --locked --no-dev --extra aer --extra qsim --extra stim --extra tn
+
+      - name: Medir límites
+        env:
+          R03_COMBO: ${{ matrix.combo }}
+          R03_MODE: ${{ inputs.mode }}
+        run: |
+          uv run --locked --no-sync python scripts/engine_limits.py sweep \
+            --combo "$R03_COMBO" \
+            --mode "$R03_MODE" \
+            --out-dir out
+
+      - name: Comprobar límite de tamaño del artefacto (<= 25 MiB)
+        if: ${{ !cancelled() }}
+        run: test "$(du -sb out | cut -f1)" -le 26214400
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: engine-limits-job-${{ matrix.combo }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
+
+  analyze:
+    name: Agregar informe R03
+    needs: [prepare, measure]
+    if: ${{ !cancelled() && inputs.mode == 'campaign' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar entorno reproducible
+        run: uv sync --locked --no-dev
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-limits-job-*
+          path: results
+
+      - name: Analizar resultados R03
+        # Falla si falta algún job, pero el informe parcial se publica igualmente.
+        run: |
+          mkdir -p results report
+          rc=0
+          uv run --locked --no-sync python scripts/engine_limits.py analyze results --out-dir report || rc=$?
+          if [ -f report/report.md ]; then
+            cat report/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: engine-limits-report-${{ github.run_id }}
+          path: report/
+          retention-days: 14
+          if-no-files-found: error
