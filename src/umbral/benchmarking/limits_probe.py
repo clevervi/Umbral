@@ -14,7 +14,7 @@ import json
 import math
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final, cast
 
@@ -29,6 +29,7 @@ from umbral.benchmarking.limits import (
     Family,
     build_circuit,
     combo_from_key,
+    mentions_memory,
 )
 from umbral.core.contracts import EngineOptions
 from umbral.engines.aer import (
@@ -49,7 +50,13 @@ from umbral.engines.stim import (
     _counts_from_samples,  # pyright: ignore[reportPrivateUsage]
     to_stim_circuit,
 )
-from umbral.engines.tn import TensorNetworkEngine, decompose_to_2q
+from umbral.engines.tn import (
+    TensorNetworkEngine,
+    _build_quimb_circuit,  # pyright: ignore[reportPrivateUsage]
+    _import_tn,  # pyright: ignore[reportPrivateUsage]
+    _resolve_optimizer,  # pyright: ignore[reportPrivateUsage]
+    decompose_to_2q,
+)
 from umbral.engines.unitary import gate_matrix
 
 __all__ = [
@@ -73,35 +80,31 @@ _DETAIL_CHARS: Final = 500
 _MAX_GATES_FOR_DEPTH: Final = 1_000_000
 """Con más puertas no se calcula la profundidad: gastaría tiempo de la prueba."""
 
-_MEMORY_MESSAGES: Final = (
-    "insufficient memory",
-    "bad_alloc",
-    "unable to allocate",
-    "out of memory",
-)
-
 
 # --------------------------------------------------------------------------------------------
 # Ejecución
 # --------------------------------------------------------------------------------------------
 
 
-def _aer_native(combo: Combo, circuit: Circuit, seed: int, samples: int) -> ProbeValue:
-    qiskit: Any = importlib.import_module("qiskit")
+def _aer_native(
+    combo: Combo, circuit: Circuit, seed: int, samples: int, on_translated: Callable[[], None]
+) -> ProbeValue:
     aer: Any = importlib.import_module("qiskit_aer")
+    qc = _to_qiskit(circuit)
+    if combo.sampled:
+        qc.measure_all()
+    else:
+        qc.save_amplitudes([0])
+    on_translated()
     simulator: Any = aer.AerSimulator(
         method=AER_METHODS[combo.method],
         precision=_PRECISION[combo.precision],
         # Aer admite semillas de hasta 63 bits con signo.
         seed_simulator=seed % (1 << 63),
     )
-    qc = _to_qiskit(circuit)
-    if combo.sampled:
-        qc.measure_all()
-    else:
-        qc.save_amplitudes([0])
-    compiled = qiskit.transpile(qc, simulator, optimization_level=0)
-    result: Any = simulator.run(compiled, shots=samples if combo.sampled else 1).result()
+    # Sin transpile: rechaza circuitos mayores que el tamaño nominal del simulador (63 qubits en
+    # MPS), que no es un límite del método. Aer ya admite todas las puertas de estas familias.
+    result: Any = simulator.run(qc, shots=samples if combo.sampled else 1).result()
     if not result.success:
         raise RuntimeError(str(result.status))
     if combo.sampled:
@@ -110,51 +113,80 @@ def _aer_native(combo: Combo, circuit: Circuit, seed: int, samples: int) -> Prob
     return complex(result.data(0)["amplitudes"][0])
 
 
-def _qsim_native(circuit: Circuit) -> complex:
+def _qsim_native(circuit: Circuit, on_translated: Callable[[], None]) -> complex:
     cirq: Any = importlib.import_module("cirq")
     qsimcirq: Any = importlib.import_module("qsimcirq")
     program, qubits = _to_cirq(cirq, circuit)
+    on_translated()
     engine = QsimEngine()
     options = qsimcirq.QSimOptions(
         max_fused_gate_size=engine.max_fused_gate_size, cpu_threads=engine.cpu_threads
     )
     simulator: Any = qsimcirq.QSimSimulator(qsim_options=options)
-    return complex(simulator.compute_amplitudes(program, [0], qubit_order=qubits)[0])
+    amplitudes: Any = simulator.compute_amplitudes(program, [0], qubit_order=qubits)
+    if len(amplitudes) == 0:
+        raise MemoryError("qsim no pudo reservar el estado: devolvió una lista vacía")
+    return complex(amplitudes[0])
 
 
-def _tn_native(combo: Combo, circuit: Circuit) -> complex:
+def _tn_native(combo: Combo, circuit: Circuit, on_translated: Callable[[], None]) -> complex:
     engine = TensorNetworkEngine()
+    qtn, ctg = _import_tn()
     zeros = "0" * circuit.num_qubits
     if combo.method == "tn-contract":
-        return engine.amplitude(circuit, zeros, combo.precision)
-    qtn: Any = importlib.import_module("quimb.tensor")
+        network = _build_quimb_circuit(qtn, circuit, combo.precision)
+        on_translated()
+        return complex(network.amplitude(zeros, optimize=_resolve_optimizer(ctg, engine.optimizer)))
+    gates = [
+        (np.asarray(gate_matrix(op), dtype=combo.precision), op.qubits)
+        for op in decompose_to_2q(circuit)
+    ]
+    on_translated()
     mps: Any = qtn.CircuitMPS(
         circuit.num_qubits, max_bond=engine.max_bond, cutoff=engine.cutoff, dtype=combo.precision
     )
-    for op in decompose_to_2q(circuit):
-        mps.apply_gate_raw(np.asarray(gate_matrix(op), dtype=combo.precision), where=op.qubits)
+    for matrix, qubits in gates:
+        mps.apply_gate_raw(matrix, where=qubits)
     return complex(mps.amplitude(zeros))
 
 
-def _stim_native(circuit: Circuit, seed: int, samples: int) -> dict[str, int]:
+def _stim_native(
+    circuit: Circuit, seed: int, samples: int, on_translated: Callable[[], None]
+) -> dict[str, int]:
     program, clbit_to_record = to_stim_circuit(circuit, measure_all_if_unmeasured=True)
+    on_translated()
     sampler: Any = program.compile_sampler(seed=seed)
     drawn = np.asarray(sampler.sample(shots=samples), dtype=np.bool_)
     return _counts_from_samples(drawn, circuit.num_qubits, clbit_to_record)
 
 
-def execute(combo: Combo, circuit: Circuit, *, seed: int, samples: int | None = None) -> ProbeValue:
-    """Ejecuta ``circuit`` por la vía de ``combo``. ``samples`` cambia el número de muestras."""
+def _ignore() -> None:
+    return
+
+
+def execute(
+    combo: Combo,
+    circuit: Circuit,
+    *,
+    seed: int,
+    samples: int | None = None,
+    on_translated: Callable[[], None] = _ignore,
+) -> ProbeValue:
+    """Ejecuta ``circuit`` por la vía de ``combo``. ``samples`` cambia el número de muestras.
+
+    En ``native``, ``on_translated`` se llama al acabar la conversión al formato de la biblioteca
+    (Python de UMBRAL) y antes de simular. En el uso actual, la conversión es parte del motor.
+    """
     if combo.output == "native":
         drawn = NATIVE_SAMPLES if samples is None else samples
         if combo.engine == "aer":
-            return _aer_native(combo, circuit, seed, drawn)
+            return _aer_native(combo, circuit, seed, drawn, on_translated)
         if combo.engine == "qsim":
-            return _qsim_native(circuit)
+            return _qsim_native(circuit, on_translated)
         if combo.engine == "tn":
-            return _tn_native(combo, circuit)
+            return _tn_native(combo, circuit, on_translated)
         if combo.engine == "stim":
-            return _stim_native(circuit, seed, drawn)
+            return _stim_native(circuit, seed, drawn, on_translated)
         raise ValueError(f"sin salida nativa: {combo.key}")
     shots = None if combo.output == "exact" else (SHOTS if samples is None else samples)
     options = EngineOptions(method=combo.method, precision=combo.precision, shots=shots)
@@ -186,8 +218,7 @@ def classify_error(exc: BaseException, combo: Combo, n: int) -> Cause:
         else:
             cap = getattr(_adapter_class(combo.engine), "max_qubits", None)
         return "code_cap" if cap is not None and n > cap else "estimate"
-    message = str(exc).lower()
-    if isinstance(exc, MemoryError) or any(text in message for text in _MEMORY_MESSAGES):
+    if isinstance(exc, MemoryError) or mentions_memory(str(exc)):
         return "memory"
     return "engine_error"
 
@@ -293,9 +324,22 @@ def child_main(payload: Mapping[str, object], result_path: Path) -> None:
         circuit = build_circuit(family, n, clifford=combo.method == "stabilizer", seed=seed)
         gates = len(circuit.instructions)
         depth = circuit.depth() if gates <= _MAX_GATES_FOR_DEPTH else None
-        save(phase="run", build_s=time.perf_counter() - started, gates=gates, depth=depth)
+        native = combo.output == "native"
+        save(
+            phase="translate" if native else "run",
+            build_s=time.perf_counter() - started,
+            translate_s=None,  # en el uso actual va incluida en wall_s
+            gates=gates,
+            depth=depth,
+        )
         started = time.perf_counter()
-        check_finite(execute(combo, circuit, seed=seed))
+
+        def on_translated() -> None:
+            nonlocal started
+            save(phase="run", translate_s=time.perf_counter() - started)
+            started = time.perf_counter()
+
+        check_finite(execute(combo, circuit, seed=seed, on_translated=on_translated))
         save(cause="ok", wall_s=time.perf_counter() - started)
     except Exception as exc:  # toda causa de fallo es un resultado de la medición
         detail = f"{type(exc).__name__}: {exc}"[:_DETAIL_CHARS]

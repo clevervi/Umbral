@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final, cast
 
-from umbral.benchmarking.limits import CAUSES, Cause, ProbeResult
+from umbral.benchmarking.limits import CAUSES, Cause, ProbeResult, mentions_memory
 from umbral.core.contracts import JSONValue
 from umbral.engines.base import available_memory_bytes
 
@@ -88,11 +88,12 @@ def _outcome(
         return "memory", "el sistema terminó el proceso con SIGKILL (falta de memoria)"
     if code != 0:
         how = _signal_name(code) if code < 0 else f"código {code}"
-        return "engine_error", f"el proceso terminó con {how}: {stderr}"[:_DETAIL_CHARS]
-    cause = record.get("cause")
-    if cause not in CAUSES:
+        cause: Cause = "memory" if mentions_memory(stderr) else "engine_error"
+        return cause, f"el proceso terminó con {how}: {stderr}"[:_DETAIL_CHARS]
+    reported = record.get("cause")
+    if reported not in CAUSES:
         return "engine_error", f"el proceso no dejó resultado: {stderr}"[:_DETAIL_CHARS]
-    return cause, str(record.get("detail", ""))
+    return reported, str(record.get("detail", ""))
 
 
 def run_watched(

@@ -46,6 +46,12 @@ _CAUSE_LABEL: Final[dict[str, str]] = {
     "timeout": "tiempo",
     "engine_error": "error del motor",
 }
+_PHASE_LABEL: Final = {
+    "build": "al construir el circuito",
+    "translate": "al traducir el circuito",
+}
+"""Fases anteriores a la simulación: ahí el límite es del código Python, no del método."""
+
 _OUTPUTS: Final[tuple[Output, ...]] = ("exact", "shots", "native")
 _GIB: Final = 1 << 30
 _MIN_SECONDS: Final = 1e-6
@@ -157,7 +163,8 @@ def analyze(results: Mapping[str, Mapping[str, JSONValue]]) -> dict[str, JSONVal
 
 def _cause_text(entry: Mapping[str, JSONValue]) -> str:
     text = _CAUSE_LABEL.get(str(entry["cause"]), str(entry["cause"]))
-    return f"{text}, al construir el circuito" if entry["failure_phase"] == "build" else text
+    where = _PHASE_LABEL.get(str(entry["failure_phase"]))
+    return text if where is None else f"{text}, {where}"
 
 
 def _measured_text(entry: Mapping[str, JSONValue]) -> str:
@@ -239,7 +246,9 @@ def render_markdown(analysis: Mapping[str, JSONValue]) -> str:
         f"Cada umbral es el mayor número de qubits con {REPS} de {REPS} ejecuciones correctas en "
         "el mismo job. Entre paréntesis, la causa del primer fallo.",
         "",
-        "«Tope de UMBRAL» y «estimación de UMBRAL» son límites de UMBRAL, no del método.",
+        "«Tope de UMBRAL» y «estimación de UMBRAL» son límites de UMBRAL, no del método. Tampoco "
+        "lo son los fallos «al construir» o «al traducir» el circuito: ahí el tiempo o la memoria "
+        "los gasta el código Python que lo prepara.",
         "",
         *_limits_table(data["limits"]),
         "",

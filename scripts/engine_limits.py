@@ -174,6 +174,7 @@ class _Sweep:
             "family": family,
             **dataclasses.asdict(result),
             "build_s": record.get("build_s"),
+            "translate_s": record.get("translate_s"),
             "gates": record.get("gates"),
             "depth": record.get("depth"),
         }

@@ -42,6 +42,7 @@ __all__ = [
     "combo_from_key",
     "find_limit",
     "is_scalable",
+    "mentions_memory",
 ]
 
 Output = Literal["exact", "shots", "native"]
@@ -68,6 +69,20 @@ MAX_N: Final = 4096
 REPS: Final = 3
 SHOTS: Final = 1024
 NATIVE_SAMPLES: Final = 100
+
+
+_MEMORY_MESSAGES: Final = (
+    "insufficient memory",
+    "bad_alloc",
+    "unable to allocate",
+    "out of memory",
+)
+
+
+def mentions_memory(text: str) -> bool:
+    """``True`` si una biblioteca dice en ``text`` que le falta memoria."""
+    lowered = text.lower()
+    return any(message in lowered for message in _MEMORY_MESSAGES)
 
 
 @dataclass(frozen=True, slots=True)

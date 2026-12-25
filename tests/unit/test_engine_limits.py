@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import itertools
 import json
 import re
@@ -9,6 +10,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -175,6 +177,18 @@ def test_classify_error() -> None:
     assert classify_error(ValueError("otro"), aer, 28) == "engine_error"
 
 
+def test_qsim_without_memory_for_the_state_is_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    # qsim no lanza ningún error: devuelve una lista vacía de amplitudes.
+    simulator = SimpleNamespace(compute_amplitudes=lambda *_a, **_k: [])
+    qsimcirq = SimpleNamespace(QSimOptions=lambda **_k: None, QSimSimulator=lambda **_k: simulator)
+    modules = {"cirq": SimpleNamespace(), "qsimcirq": qsimcirq}
+    monkeypatch.setattr("importlib.import_module", modules.__getitem__)
+    monkeypatch.setattr(limits_probe, "_to_cirq", lambda *_a: (None, []))
+    combo = combo_from_key("qsim-statevector-complex64-native")
+    with pytest.raises(MemoryError):
+        limits_probe.execute(combo, build_circuit("ghz", 4, clifford=False), seed=13)
+
+
 def test_zero_amplitude_is_valid_but_nan_is_not() -> None:
     check_finite(0j)
     check_finite({"00": 1.0})
@@ -209,6 +223,7 @@ def test_child_main_records_phase_metrics_and_cause(tmp_path: Path) -> None:
     assert data["gates"] == len(build_circuit("qft", 6, clifford=False).instructions)
     assert data["wall_s"] >= 0
     assert data["build_s"] >= 0
+    assert data["translate_s"] is None  # en el uso actual va incluida en wall_s
     assert data["peak_rss_bytes"] > 0
 
     child_main(_payload("probe", 25), path)
@@ -337,6 +352,18 @@ def test_child_crash_after_reporting_success_is_not_ok(tmp_path: Path) -> None:
     result, _ = run_watched(_child(code, str(path)), 20, path, WatchLimits())
     assert result.cause == "engine_error"
     assert "SIGSEGV" in result.detail
+
+
+@linux_only
+def test_library_abort_for_lack_of_memory_is_memory(tmp_path: Path) -> None:
+    code = (
+        "import os, sys;"
+        "print(\"terminate called after throwing 'std::bad_alloc'\", file=sys.stderr, flush=True);"
+        "os.abort()"
+    )
+    result, _ = run_watched(_child(code), 20, tmp_path / "r.json", WatchLimits())
+    assert result.cause == "memory"
+    assert "bad_alloc" in result.detail
 
 
 # --- CLI ---------------------------------------------------------------------------------------
@@ -482,7 +509,7 @@ def _campaign() -> dict[str, dict[str, Any]]:
 
 def _write_campaign(directory: Path, jobs: dict[str, dict[str, Any]]) -> None:
     for key, job in jobs.items():
-        folder = directory / f"engine-limits-{key}"
+        folder = directory / f"engine-limits-job-{key}"
         folder.mkdir(parents=True)
         (folder / f"{key}.json").write_text(json.dumps(job), encoding="utf-8")
         runs = ((16, "ok", 0.0), (20, "ok", 1.0), (20, "ok", 3.0), (22, "memory", 9.0))
@@ -550,12 +577,16 @@ def test_umbral_limits_are_never_method_limits() -> None:
     assert "sin límite hasta 4096" in row
 
 
-def test_failure_while_building_the_circuit_is_not_blamed_on_the_engine() -> None:
+@pytest.mark.parametrize(
+    ("phase", "text"),
+    [("build", "al construir el circuito"), ("translate", "al traducir el circuito")],
+)
+def test_failure_before_simulating_is_not_blamed_on_the_engine(phase: str, text: str) -> None:
     jobs = _campaign()
     family = jobs["tn-mps-complex128-native"]["families"]["layersn"]
-    family |= {"cause": "timeout", "failure_phase": "build"}
+    family |= {"cause": "timeout", "failure_phase": phase}
     row = _row(render_markdown(analyze(jobs)), "tn · mps", "profundidad n")
-    assert "24 (tiempo, al construir el circuito)" in row
+    assert f"24 (tiempo, {text})" in row
 
 
 def test_incomplete_states_have_their_own_text() -> None:
@@ -641,3 +672,14 @@ def test_workflow_is_manual_and_minimal() -> None:
     assert "fail-fast: false" in text
     assert "enable-cache: true" not in text
     assert not re.search(r"run:.*\$\{\{", text)
+
+
+def test_report_artifact_is_not_downloaded_as_a_job_result() -> None:
+    """Al repetir los jobs fallidos, el informe anterior sigue entre los artefactos."""
+    text = (ROOT / ".github" / "workflows" / "engine-limits.yml").read_text(encoding="utf-8")
+    names = re.findall(r"^\s+name: (engine-limits-\S.*)$", text, re.M)
+    found = re.search(r"pattern: (\S+)", text)
+    assert found
+    matched = [name for name in names if fnmatch.fnmatch(name, found.group(1))]
+    assert len(names) == 2
+    assert matched == ["engine-limits-job-${{ matrix.combo }}"]
