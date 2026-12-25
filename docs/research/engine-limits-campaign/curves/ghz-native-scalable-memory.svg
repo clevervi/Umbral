@@ -1,0 +1,227 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 440" width="760" height="440" role="img" aria-label="GHZ · native">
+  <title>GHZ · native</title>
+  <desc>Origen: simulated | Evidencia: simulated | Incertidumbre: mediana y rango de las repeticiones</desc>
+  <metadata>{&quot;chart_type&quot;: &quot;scaling&quot;, &quot;evidence_class&quot;: &quot;simulated&quot;, &quot;result_kind&quot;: &quot;simulated&quot;, &quot;run_ids&quot;: [&quot;51825216979&quot;], &quot;schema&quot;: &quot;umbral.plot.v1&quot;, &quot;uncertainty&quot;: &quot;mediana y rango de las repeticiones&quot;}</metadata>
+  <rect x="0" y="0" width="100%" height="100%" fill="#FFFFFF" />
+  <text x="380.0" y="26" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#111111">GHZ · native</text>
+  <text x="380.0" y="46" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#444444">Origen: simulated | Evidencia: simulated | Incertidumbre: mediana y rango de las repeticiones</text>
+  <rect x="82" y="66" width="654" height="296" fill="#FAFAFA" stroke="#CCCCCC" stroke-width="1" />
+  <line x1="82.00" y1="66" x2="82.00" y2="362" stroke="#E5E5E5" stroke-width="1" />
+  <text x="82.00" y="380" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#333333">-310.4</text>
+  <line x1="82" y1="362.00" x2="736" y2="362.00" stroke="#E5E5E5" stroke-width="1" />
+  <text x="74" y="366.00" text-anchor="end" font-family="sans-serif" font-size="11" fill="#333333">0.05387</text>
+  <line x1="245.50" y1="66" x2="245.50" y2="362" stroke="#E5E5E5" stroke-width="1" />
+  <text x="245.50" y="380" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#333333">872.8</text>
+  <line x1="82" y1="288.00" x2="736" y2="288.00" stroke="#E5E5E5" stroke-width="1" />
+  <text x="74" y="292.00" text-anchor="end" font-family="sans-serif" font-size="11" fill="#333333">0.08505</text>
+  <line x1="409.00" y1="66" x2="409.00" y2="362" stroke="#E5E5E5" stroke-width="1" />
+  <text x="409.00" y="380" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#333333">2056</text>
+  <line x1="82" y1="214.00" x2="736" y2="214.00" stroke="#E5E5E5" stroke-width="1" />
+  <text x="74" y="218.00" text-anchor="end" font-family="sans-serif" font-size="11" fill="#333333">0.1343</text>
+  <line x1="572.50" y1="66" x2="572.50" y2="362" stroke="#E5E5E5" stroke-width="1" />
+  <text x="572.50" y="380" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#333333">3239</text>
+  <line x1="82" y1="140.00" x2="736" y2="140.00" stroke="#E5E5E5" stroke-width="1" />
+  <text x="74" y="144.00" text-anchor="end" font-family="sans-serif" font-size="11" fill="#333333">0.212</text>
+  <line x1="736.00" y1="66" x2="736.00" y2="362" stroke="#E5E5E5" stroke-width="1" />
+  <text x="736.00" y="380" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#333333">4422</text>
+  <line x1="82" y1="66.00" x2="736" y2="66.00" stroke="#E5E5E5" stroke-width="1" />
+  <text x="74" y="70.00" text-anchor="end" font-family="sans-serif" font-size="11" fill="#333333">0.3348</text>
+  <text x="409.0" y="410" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#222222">Qubits</text>
+  <text x="18" y="214.0" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#222222" transform="rotate(-90 18 214.0)">Memoria pico (GiB)</text>
+  <text x="82" y="430" font-family="monospace" font-size="9.5" fill="#666666">run_ids: 51825216979</text>
+  <line class="error-bar" x1="127.10" y1="235.83" x2="127.10" y2="235.83" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="123.10" y1="235.83" x2="131.10" y2="235.83" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="123.10" y1="235.83" x2="131.10" y2="235.83" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="129.31" y1="235.77" x2="129.31" y2="235.77" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="125.31" y1="235.77" x2="133.31" y2="235.77" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="125.31" y1="235.77" x2="133.31" y2="235.77" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="133.74" y1="235.68" x2="133.74" y2="235.68" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="129.74" y1="235.68" x2="137.74" y2="235.68" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="129.74" y1="235.68" x2="137.74" y2="235.68" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="142.58" y1="235.35" x2="142.58" y2="235.35" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="138.58" y1="235.35" x2="146.58" y2="235.35" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="138.58" y1="235.35" x2="146.58" y2="235.35" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="160.27" y1="234.97" x2="160.27" y2="234.97" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="156.27" y1="234.97" x2="164.27" y2="234.97" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="156.27" y1="234.97" x2="164.27" y2="234.97" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="195.64" y1="228.99" x2="195.64" y2="228.99" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="191.64" y1="228.99" x2="199.64" y2="228.99" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="191.64" y1="228.99" x2="199.64" y2="228.99" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="266.39" y1="224.82" x2="266.39" y2="224.82" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="262.39" y1="224.82" x2="270.39" y2="224.82" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="262.39" y1="224.82" x2="270.39" y2="224.82" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="407.89" y1="218.52" x2="407.89" y2="218.52" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="403.89" y1="218.52" x2="411.89" y2="218.52" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="403.89" y1="218.52" x2="411.89" y2="218.52" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-bar" x1="690.90" y1="204.28" x2="690.90" y2="204.33" stroke="#0072B2" stroke-width="1.5" />
+  <line class="error-cap" x1="686.90" y1="204.28" x2="694.90" y2="204.28" stroke="#0072B2" stroke-width="1.3" />
+  <line class="error-cap" x1="686.90" y1="204.33" x2="694.90" y2="204.33" stroke="#0072B2" stroke-width="1.3" />
+  <polyline fill="none" stroke="#0072B2" stroke-width="2" points="127.10,235.83 129.31,235.77 133.74,235.68 142.58,235.35 160.27,234.97 195.64,228.99 266.39,224.82 407.89,218.52 690.90,204.32" />
+  <circle cx="127.10" cy="235.83" r="4.2" fill="#0072B2" />
+  <circle cx="129.31" cy="235.77" r="4.2" fill="#0072B2" />
+  <circle cx="133.74" cy="235.68" r="4.2" fill="#0072B2" />
+  <circle cx="142.58" cy="235.35" r="4.2" fill="#0072B2" />
+  <circle cx="160.27" cy="234.97" r="4.2" fill="#0072B2" />
+  <circle cx="195.64" cy="228.99" r="4.2" fill="#0072B2" />
+  <circle cx="266.39" cy="224.82" r="4.2" fill="#0072B2" />
+  <circle cx="407.89" cy="218.52" r="4.2" fill="#0072B2" />
+  <circle cx="690.90" cy="204.32" r="4.2" fill="#0072B2" />
+  <circle cx="92.00" cy="79.00" r="4.2" fill="#0072B2" />
+  <text x="102" y="82" font-family="sans-serif" font-size="11" fill="#111111">aer · mps · complex128</text>
+  <line class="error-bar" x1="127.10" y1="117.97" x2="127.10" y2="117.97" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="123.10" y1="117.97" x2="131.10" y2="117.97" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="123.10" y1="117.97" x2="131.10" y2="117.97" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="129.31" y1="116.17" x2="129.31" y2="116.17" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="125.31" y1="116.17" x2="133.31" y2="116.17" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="125.31" y1="116.17" x2="133.31" y2="116.17" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="133.74" y1="117.54" x2="133.74" y2="117.54" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="129.74" y1="117.54" x2="137.74" y2="117.54" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="129.74" y1="117.54" x2="137.74" y2="117.54" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="142.58" y1="116.94" x2="142.58" y2="116.94" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="138.58" y1="116.94" x2="146.58" y2="116.94" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="138.58" y1="116.94" x2="146.58" y2="116.94" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="160.27" y1="116.34" x2="160.27" y2="116.34" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="156.27" y1="116.34" x2="164.27" y2="116.34" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="156.27" y1="116.34" x2="164.27" y2="116.34" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="195.64" y1="114.85" x2="195.64" y2="114.85" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="191.64" y1="114.85" x2="199.64" y2="114.85" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="191.64" y1="114.85" x2="199.64" y2="114.85" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="266.39" y1="111.19" x2="266.39" y2="111.19" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="262.39" y1="111.19" x2="270.39" y2="111.19" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="262.39" y1="111.19" x2="270.39" y2="111.19" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="407.89" y1="104.76" x2="407.89" y2="104.76" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="403.89" y1="104.76" x2="411.89" y2="104.76" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="403.89" y1="104.76" x2="411.89" y2="104.76" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-bar" x1="690.90" y1="93.13" x2="690.90" y2="93.76" stroke="#D55E00" stroke-width="1.5" />
+  <line class="error-cap" x1="686.90" y1="93.13" x2="694.90" y2="93.13" stroke="#D55E00" stroke-width="1.3" />
+  <line class="error-cap" x1="686.90" y1="93.76" x2="694.90" y2="93.76" stroke="#D55E00" stroke-width="1.3" />
+  <polyline fill="none" stroke="#D55E00" stroke-width="2" points="127.10,117.97 129.31,116.17 133.74,117.54 142.58,116.94 160.27,116.34 195.64,114.85 266.39,111.19 407.89,104.76 690.90,93.64" />
+  <rect x="122.90" y="113.77" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="125.11" y="111.97" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="129.54" y="113.34" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="138.38" y="112.74" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="156.07" y="112.14" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="191.44" y="110.65" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="262.19" y="106.99" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="403.69" y="100.56" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="686.70" y="89.44" width="8.4" height="8.4" fill="#D55E00" />
+  <rect x="87.80" y="92.80" width="8.4" height="8.4" fill="#D55E00" />
+  <text x="102" y="100" font-family="sans-serif" font-size="11" fill="#111111">tn · mps · complex128</text>
+  <line class="error-bar" x1="127.10" y1="115.56" x2="127.10" y2="115.56" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="123.10" y1="115.56" x2="131.10" y2="115.56" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="123.10" y1="115.56" x2="131.10" y2="115.56" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="129.31" y1="115.37" x2="129.31" y2="115.37" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="125.31" y1="115.37" x2="133.31" y2="115.37" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="125.31" y1="115.37" x2="133.31" y2="115.37" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="133.74" y1="115.16" x2="133.74" y2="115.16" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="129.74" y1="115.16" x2="137.74" y2="115.16" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="129.74" y1="115.16" x2="137.74" y2="115.16" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="142.58" y1="114.57" x2="142.58" y2="114.57" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="138.58" y1="114.57" x2="146.58" y2="114.57" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="138.58" y1="114.57" x2="146.58" y2="114.57" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="160.27" y1="113.55" x2="160.27" y2="113.55" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="156.27" y1="113.55" x2="164.27" y2="113.55" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="156.27" y1="113.55" x2="164.27" y2="113.55" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="195.64" y1="111.64" x2="195.64" y2="111.64" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="191.64" y1="111.64" x2="199.64" y2="111.64" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="191.64" y1="111.64" x2="199.64" y2="111.64" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="266.39" y1="107.87" x2="266.39" y2="107.87" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="262.39" y1="107.87" x2="270.39" y2="107.87" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="262.39" y1="107.87" x2="270.39" y2="107.87" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="407.89" y1="99.90" x2="407.89" y2="99.90" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="403.89" y1="99.90" x2="411.89" y2="99.90" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="403.89" y1="99.90" x2="411.89" y2="99.90" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-bar" x1="690.90" y1="86.41" x2="690.90" y2="86.53" stroke="#009E73" stroke-width="1.5" />
+  <line class="error-cap" x1="686.90" y1="86.41" x2="694.90" y2="86.41" stroke="#009E73" stroke-width="1.3" />
+  <line class="error-cap" x1="686.90" y1="86.53" x2="694.90" y2="86.53" stroke="#009E73" stroke-width="1.3" />
+  <polyline fill="none" stroke="#009E73" stroke-width="2" points="127.10,115.56 129.31,115.37 133.74,115.16 142.58,114.57 160.27,113.55 195.64,111.64 266.39,107.87 407.89,99.90 690.90,86.45" />
+  <polygon points="127.10,111.36 131.30,115.56 127.10,119.76 122.90,115.56" fill="#009E73" />
+  <polygon points="129.31,111.17 133.51,115.37 129.31,119.57 125.11,115.37" fill="#009E73" />
+  <polygon points="133.74,110.96 137.94,115.16 133.74,119.36 129.54,115.16" fill="#009E73" />
+  <polygon points="142.58,110.37 146.78,114.57 142.58,118.77 138.38,114.57" fill="#009E73" />
+  <polygon points="160.27,109.35 164.47,113.55 160.27,117.75 156.07,113.55" fill="#009E73" />
+  <polygon points="195.64,107.44 199.84,111.64 195.64,115.84 191.44,111.64" fill="#009E73" />
+  <polygon points="266.39,103.67 270.59,107.87 266.39,112.07 262.19,107.87" fill="#009E73" />
+  <polygon points="407.89,95.70 412.09,99.90 407.89,104.10 403.69,99.90" fill="#009E73" />
+  <polygon points="690.90,82.25 695.10,86.45 690.90,90.65 686.70,86.45" fill="#009E73" />
+  <polygon points="92.00,110.80 96.20,115.00 92.00,119.20 87.80,115.00" fill="#009E73" />
+  <text x="102" y="118" font-family="sans-serif" font-size="11" fill="#111111">tn · tn-contract · complex128</text>
+  <line class="error-bar" x1="127.10" y1="235.26" x2="127.10" y2="235.26" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="123.10" y1="235.26" x2="131.10" y2="235.26" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="123.10" y1="235.26" x2="131.10" y2="235.26" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="129.31" y1="235.22" x2="129.31" y2="235.22" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="125.31" y1="235.22" x2="133.31" y2="235.22" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="125.31" y1="235.22" x2="133.31" y2="235.22" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="133.74" y1="235.14" x2="133.74" y2="235.14" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="129.74" y1="235.14" x2="137.74" y2="235.14" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="129.74" y1="235.14" x2="137.74" y2="235.14" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="142.58" y1="234.47" x2="142.58" y2="234.47" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="138.58" y1="234.47" x2="146.58" y2="234.47" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="138.58" y1="234.47" x2="146.58" y2="234.47" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="160.27" y1="231.07" x2="160.27" y2="231.07" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="156.27" y1="231.07" x2="164.27" y2="231.07" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="156.27" y1="231.07" x2="164.27" y2="231.07" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="195.64" y1="229.88" x2="195.64" y2="229.88" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="191.64" y1="229.88" x2="199.64" y2="229.88" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="191.64" y1="229.88" x2="199.64" y2="229.88" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="266.39" y1="222.54" x2="266.39" y2="222.54" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="262.39" y1="222.54" x2="270.39" y2="222.54" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="262.39" y1="222.54" x2="270.39" y2="222.54" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="407.89" y1="205.64" x2="407.89" y2="205.64" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="403.89" y1="205.64" x2="411.89" y2="205.64" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="403.89" y1="205.64" x2="411.89" y2="205.64" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-bar" x1="443.27" y1="200.73" x2="443.27" y2="200.89" stroke="#CC79A7" stroke-width="1.5" />
+  <line class="error-cap" x1="439.27" y1="200.73" x2="447.27" y2="200.73" stroke="#CC79A7" stroke-width="1.3" />
+  <line class="error-cap" x1="439.27" y1="200.89" x2="447.27" y2="200.89" stroke="#CC79A7" stroke-width="1.3" />
+  <polyline fill="none" stroke="#CC79A7" stroke-width="2" points="127.10,235.26 129.31,235.22 133.74,235.14 142.58,234.47 160.27,231.07 195.64,229.88 266.39,222.54 407.89,205.64 443.27,200.81" />
+  <polygon points="127.10,231.06 131.30,239.46 122.90,239.46" fill="#CC79A7" />
+  <polygon points="129.31,231.02 133.51,239.42 125.11,239.42" fill="#CC79A7" />
+  <polygon points="133.74,230.94 137.94,239.34 129.54,239.34" fill="#CC79A7" />
+  <polygon points="142.58,230.27 146.78,238.67 138.38,238.67" fill="#CC79A7" />
+  <polygon points="160.27,226.87 164.47,235.27 156.07,235.27" fill="#CC79A7" />
+  <polygon points="195.64,225.68 199.84,234.08 191.44,234.08" fill="#CC79A7" />
+  <polygon points="266.39,218.34 270.59,226.74 262.19,226.74" fill="#CC79A7" />
+  <polygon points="407.89,201.44 412.09,209.84 403.69,209.84" fill="#CC79A7" />
+  <polygon points="443.27,196.61 447.47,205.01 439.07,205.01" fill="#CC79A7" />
+  <polygon points="92.00,128.80 96.20,137.20 87.80,137.20" fill="#CC79A7" />
+  <text x="102" y="136" font-family="sans-serif" font-size="11" fill="#111111">aer · stabilizer · complex128</text>
+  <line class="error-bar" x1="127.10" y1="341.59" x2="127.10" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="123.10" y1="341.59" x2="131.10" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="123.10" y1="341.59" x2="131.10" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="129.31" y1="341.59" x2="129.31" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="125.31" y1="341.59" x2="133.31" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="125.31" y1="341.59" x2="133.31" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="133.74" y1="341.59" x2="133.74" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="129.74" y1="341.59" x2="137.74" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="129.74" y1="341.59" x2="137.74" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="142.58" y1="341.59" x2="142.58" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="138.58" y1="341.59" x2="146.58" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="138.58" y1="341.59" x2="146.58" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="160.27" y1="341.59" x2="160.27" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="156.27" y1="341.59" x2="164.27" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="156.27" y1="341.59" x2="164.27" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="195.64" y1="341.59" x2="195.64" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="191.64" y1="341.59" x2="199.64" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="191.64" y1="341.59" x2="199.64" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="266.39" y1="341.59" x2="266.39" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="262.39" y1="341.59" x2="270.39" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="262.39" y1="341.59" x2="270.39" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="407.89" y1="341.59" x2="407.89" y2="341.59" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="403.89" y1="341.59" x2="411.89" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="403.89" y1="341.59" x2="411.89" y2="341.59" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-bar" x1="690.90" y1="330.83" x2="690.90" y2="331.06" stroke="#E69F00" stroke-width="1.5" />
+  <line class="error-cap" x1="686.90" y1="330.83" x2="694.90" y2="330.83" stroke="#E69F00" stroke-width="1.3" />
+  <line class="error-cap" x1="686.90" y1="331.06" x2="694.90" y2="331.06" stroke="#E69F00" stroke-width="1.3" />
+  <polyline fill="none" stroke="#E69F00" stroke-width="2" points="127.10,341.59 129.31,341.59 133.74,341.59 142.58,341.59 160.27,341.59 195.64,341.59 266.39,341.59 407.89,341.59 690.90,331.04" />
+  <circle cx="127.10" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="129.31" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="133.74" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="142.58" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="160.27" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="195.64" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="266.39" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="407.89" cy="341.59" r="4.2" fill="#E69F00" />
+  <circle cx="690.90" cy="331.04" r="4.2" fill="#E69F00" />
+  <circle cx="92.00" cy="151.00" r="4.2" fill="#E69F00" />
+  <text x="102" y="154" font-family="sans-serif" font-size="11" fill="#111111">stim · stabilizer · complex128</text>
+</svg>

@@ -1,0 +1,1453 @@
+{
+  "git_sha": "5eaacd13f51442cd10220323dd62cb50bb37cf83",
+  "hosts": {
+    "aer-mps-complex128-exact": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "memory_total_bytes": 16759402496
+    },
+    "aer-mps-complex128-native": {
+      "cpu": "Intel(R) Xeon(R) 6973P-C",
+      "memory_total_bytes": 16758362112
+    },
+    "aer-mps-complex128-shots": {
+      "cpu": "Intel(R) Xeon(R) 6973P-C",
+      "memory_total_bytes": 16758358016
+    },
+    "aer-stabilizer-complex128-exact": {
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "memory_total_bytes": 16758362112
+    },
+    "aer-stabilizer-complex128-native": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "aer-stabilizer-complex128-shots": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "aer-statevector-complex128-exact": {
+      "cpu": "Intel(R) Xeon(R) 6973P-C",
+      "memory_total_bytes": 16758358016
+    },
+    "aer-statevector-complex128-native": {
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "memory_total_bytes": 16758362112
+    },
+    "aer-statevector-complex128-shots": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "aer-statevector-complex64-exact": {
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "memory_total_bytes": 16758358016
+    },
+    "aer-statevector-complex64-native": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "aer-statevector-complex64-shots": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "qsim-statevector-complex64-exact": {
+      "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+      "memory_total_bytes": 16758362112
+    },
+    "qsim-statevector-complex64-native": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "memory_total_bytes": 16759402496
+    },
+    "qsim-statevector-complex64-shots": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "reference-statevector-complex128-exact": {
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "memory_total_bytes": 16463368192
+    },
+    "reference-statevector-complex128-shots": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "memory_total_bytes": 16759402496
+    },
+    "stim-stabilizer-complex128-exact": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "memory_total_bytes": 16759402496
+    },
+    "stim-stabilizer-complex128-native": {
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "stim-stabilizer-complex128-shots": {
+      "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+      "memory_total_bytes": 16758362112
+    },
+    "tn-mps-complex128-exact": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "tn-mps-complex128-native": {
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "memory_total_bytes": 16463360000
+    },
+    "tn-mps-complex128-shots": {
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "memory_total_bytes": 16759398400
+    },
+    "tn-tn-contract-complex128-exact": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "memory_total_bytes": 16759390208
+    },
+    "tn-tn-contract-complex128-native": {
+      "cpu": "Intel(R) Xeon(R) 6975P-C",
+      "memory_total_bytes": 16463360000
+    },
+    "tn-tn-contract-complex128-shots": {
+      "cpu": "AMD EPYC 9V45 96-Core Processor",
+      "memory_total_bytes": 16759398400
+    }
+  },
+  "incompatible": [],
+  "limits": {
+    "aer-mps-complex128-exact": {
+      "ghz": {
+        "cause": "memory",
+        "failure_detail": "cortado con 1049051136 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.5199720782298485e-13,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 24,
+        "status": "threshold",
+        "threshold": 23,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.2644348025211971e-11,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 6.674619624363887e-19,
+        "validation_n": 16
+      }
+    },
+    "aer-mps-complex128-native": {
+      "ghz": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.0,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.3529941253917044e-13,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 24,
+        "status": "threshold",
+        "threshold": 22,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.0538140286725283e-10,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 2048,
+        "status": "threshold",
+        "threshold": 1920,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.6176615068002982e-16,
+        "validation_n": 16
+      }
+    },
+    "aer-mps-complex128-shots": {
+      "ghz": {
+        "cause": "memory",
+        "failure_detail": "cortado con 1061556224 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "memory",
+        "failure_detail": "cortado con 1004879872 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.1403584725438054,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 24,
+        "status": "threshold",
+        "threshold": 23,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465714,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "memory",
+        "failure_detail": "cortado con 1018953728 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.2743405057774132,
+        "validation_n": 4
+      }
+    },
+    "aer-stabilizer-complex128-exact": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 17179869184 bytes y el presupuesto es 12189079961",
+        "failure_phase": "run",
+        "first_failure": 30,
+        "status": "threshold",
+        "threshold": 29,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 5.149960319306146e-18,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.588532686809142e-18,
+        "validation_n": 16
+      }
+    },
+    "aer-stabilizer-complex128-native": {
+      "ghz": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 2432,
+        "status": "threshold",
+        "threshold": 2304,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9501646619415056,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 4096,
+        "status": "threshold",
+        "threshold": 3840,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.5618056117744545,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 1536,
+        "status": "threshold",
+        "threshold": 1408,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.644952853438399,
+        "validation_n": 4
+      }
+    },
+    "aer-stabilizer-complex128-shots": {
+      "ghz": {
+        "cause": "memory",
+        "failure_detail": "cortado con 969474048 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.1859326310151095,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.1100997035609216,
+        "validation_n": 4
+      }
+    },
+    "aer-statevector-complex128-exact": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 17179869184 bytes y el presupuesto es 11793330995",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.220446049250313e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 6.938893903907228e-18,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.3010426069826053e-18,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 8.809142651444724e-20,
+        "validation_n": 16
+      }
+    },
+    "aer-statevector-complex128-native": {
+      "ghz": {
+        "cause": "memory",
+        "failure_detail": "RuntimeError: ERROR:  [Experiment 0] Insufficient memory to run circuit circuit-46 using the statevector simulator. Required memory: 16384M, max memory: 15982M",
+        "failure_phase": "run",
+        "first_failure": 30,
+        "status": "threshold",
+        "threshold": 29,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 5.1141714192815144e-18,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 8.711650476514994e-18,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 28,
+        "status": "threshold",
+        "threshold": 27,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 6.1158533549682734e-18,
+        "validation_n": 16
+      }
+    },
+    "aer-statevector-complex128-shots": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 17179869184 bytes y el presupuesto es 11592148582",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 17179869184 bytes y el presupuesto es 12179862323",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.1403584725438054,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465714,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 17179869184 bytes y el presupuesto es 11912314880",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.2811684307496065,
+        "validation_n": 4
+      }
+    },
+    "aer-statevector-complex64-exact": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 12884901888 bytes y el presupuesto es 11808558284",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.0370011023930897e-09,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 3.672426854804678e-10,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.3675733671723736e-11,
+        "validation_n": 16
+      }
+    },
+    "aer-statevector-complex64-native": {
+      "ghz": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 30,
+        "status": "threshold",
+        "threshold": 29,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.2101617041793133e-08,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 28,
+        "status": "threshold",
+        "threshold": 27,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.0751690789508343e-09,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.892003569995831e-09,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.6566128253724975e-10,
+        "validation_n": 16
+      }
+    },
+    "aer-statevector-complex64-shots": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 12884901888 bytes y el presupuesto es 11659968512",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 12884901888 bytes y el presupuesto es 12010949836",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.14035847254380523,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 27,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465753,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [aer] necesita 12884901888 bytes y el presupuesto es 11742645452",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.302331172542075,
+        "validation_n": 4
+      }
+    },
+    "qsim-statevector-complex64-exact": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 11772202188",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.957555799533481e-09,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.6821998144656994e-09,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 26,
+        "status": "threshold",
+        "threshold": 25,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.193378468522795e-11,
+        "validation_n": 16
+      }
+    },
+    "qsim-statevector-complex64-native": {
+      "ghz": {
+        "cause": "memory",
+        "failure_detail": "cortado con 807731200 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 31,
+        "status": "threshold",
+        "threshold": 30,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.2101617041793133e-08,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "memory",
+        "failure_detail": "cortado con 825118720 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 31,
+        "status": "threshold",
+        "threshold": 30,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 3.101581155845629e-09,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 30,
+        "status": "threshold",
+        "threshold": 29,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.5963054961936613e-09,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 30,
+        "status": "threshold",
+        "threshold": 29,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.656612825372497e-10,
+        "validation_n": 16
+      }
+    },
+    "qsim-statevector-complex64-shots": {
+      "ghz": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 11528182169",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 12248504729",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.14035847254380523,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 12289959526",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465733,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "estimate",
+        "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 11958806118",
+        "failure_phase": "run",
+        "first_failure": 29,
+        "status": "threshold",
+        "threshold": 28,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.2626655606723208,
+        "validation_n": 4
+      }
+    },
+    "reference-statevector-complex128-exact": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [reference] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 24,
+        "status": "threshold",
+        "threshold": 23,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.336808689942018e-18,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 24,
+        "status": "threshold",
+        "threshold": 23,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.336808689942018e-19,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [reference] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.404571325722362e-20,
+        "validation_n": 16
+      }
+    },
+    "reference-statevector-complex128-shots": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [reference] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [reference] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.1403584725438054,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 24,
+        "status": "threshold",
+        "threshold": 23,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465714,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [reference] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.3059566149084293,
+        "validation_n": 4
+      }
+    },
+    "stim-stabilizer-complex128-exact": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [stim] probabilidades exactas en Stim limitadas a 20 qubits (recibidos 21); especifica shots para muestreo polinómico",
+        "failure_phase": "run",
+        "first_failure": 21,
+        "status": "threshold",
+        "threshold": 20,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [stim] probabilidades exactas en Stim limitadas a 20 qubits (recibidos 21); especifica shots para muestreo polinómico",
+        "failure_phase": "run",
+        "first_failure": 21,
+        "status": "threshold",
+        "threshold": 20,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 5.149960319306146e-18,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [stim] probabilidades exactas en Stim limitadas a 20 qubits (recibidos 21); especifica shots para muestreo polinómico",
+        "failure_phase": "run",
+        "first_failure": 21,
+        "status": "threshold",
+        "threshold": 20,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.588532686809142e-18,
+        "validation_n": 16
+      }
+    },
+    "stim-stabilizer-complex128-native": {
+      "ghz": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.288008758003942,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.321700768937371,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "translate",
+        "first_failure": 1408,
+        "status": "threshold",
+        "threshold": 1280,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.030240484946344227,
+        "validation_n": 4
+      }
+    },
+    "stim-stabilizer-complex128-shots": {
+      "ghz": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.288008758003942,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.3217007689373712,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 1280,
+        "status": "threshold",
+        "threshold": 1216,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.030240484946344227,
+        "validation_n": 4
+      }
+    },
+    "tn-mps-complex128-exact": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.5829351718288365e-17,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.6185418151137138e-09,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.9989977555201488e-19,
+        "validation_n": 16
+      }
+    },
+    "tn-mps-complex128-native": {
+      "ghz": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.0,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 3.4734595677126737e-17,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 28,
+        "status": "threshold",
+        "threshold": 26,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.893858510356322e-09,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 144,
+        "status": "threshold",
+        "threshold": 136,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.3099141650245323e-18,
+        "validation_n": 16
+      }
+    },
+    "tn-mps-complex128-shots": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.14035847254380523,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465714,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.2626655606723208,
+        "validation_n": 4
+      }
+    },
+    "tn-tn-contract-complex128-exact": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.1102230246251565e-16,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 8.239936510889834e-18,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 5.854691731421724e-18,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 6.471331717022855e-19,
+        "validation_n": 16
+      }
+    },
+    "tn-tn-contract-complex128-native": {
+      "ghz": {
+        "cause": null,
+        "failure_detail": null,
+        "failure_phase": null,
+        "first_failure": null,
+        "status": "no_limit",
+        "threshold": null,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 2.886579864025407e-15,
+        "validation_n": 16
+      },
+      "layers8": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 1664,
+        "status": "threshold",
+        "threshold": 1536,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 8.637444796462862e-17,
+        "validation_n": 16
+      },
+      "layersn": {
+        "cause": "memory",
+        "failure_detail": "cortado con 1040510976 bytes disponibles",
+        "failure_phase": "run",
+        "first_failure": 44,
+        "status": "threshold",
+        "threshold": 40,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 1.5904113450351943e-16,
+        "validation_n": 16
+      },
+      "qft": {
+        "cause": "timeout",
+        "failure_detail": "superó 90 s",
+        "failure_phase": "run",
+        "first_failure": 288,
+        "status": "threshold",
+        "threshold": 272,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 4.785646764918511e-18,
+        "validation_n": 16
+      }
+    },
+    "tn-tn-contract-complex128-shots": {
+      "ghz": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.9005235503397743,
+        "validation_n": 4
+      },
+      "layers8": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.14035847254380523,
+        "validation_n": 4
+      },
+      "layersn": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.20568792242465714,
+        "validation_n": 4
+      },
+      "qft": {
+        "cause": "code_cap",
+        "failure_detail": "CapacityExceededError: [tn] 25 qubits excede el límite de 24",
+        "failure_phase": "run",
+        "first_failure": 25,
+        "status": "threshold",
+        "threshold": 24,
+        "valid": true,
+        "validation_detail": null,
+        "validation_metric": 0.2933900746900313,
+        "validation_n": 4
+      }
+    }
+  },
+  "missing": [],
+  "proposals": [
+    {
+      "cause": "timeout",
+      "combo": "aer-statevector-complex64-exact",
+      "family": "qft",
+      "max_qubits": 25
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-statevector-complex64-shots",
+      "family": "layersn",
+      "max_qubits": 26
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-statevector-complex128-exact",
+      "family": "qft",
+      "max_qubits": 25
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-statevector-complex128-shots",
+      "family": "layersn",
+      "max_qubits": 26
+    },
+    {
+      "cause": "timeout",
+      "combo": "qsim-statevector-complex64-exact",
+      "family": "qft",
+      "max_qubits": 25
+    },
+    {
+      "cause": "estimate",
+      "combo": "qsim-statevector-complex64-shots",
+      "family": "ghz",
+      "max_qubits": 28
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-mps-complex128-exact",
+      "family": "layersn",
+      "max_qubits": 23
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-mps-complex128-shots",
+      "family": "layersn",
+      "max_qubits": 23
+    },
+    {
+      "cause": "code_cap",
+      "combo": "tn-mps-complex128-exact",
+      "family": "ghz",
+      "max_qubits": 24
+    },
+    {
+      "cause": "code_cap",
+      "combo": "tn-mps-complex128-shots",
+      "family": "ghz",
+      "max_qubits": 24
+    },
+    {
+      "cause": "code_cap",
+      "combo": "tn-tn-contract-complex128-exact",
+      "family": "ghz",
+      "max_qubits": 24
+    },
+    {
+      "cause": "code_cap",
+      "combo": "tn-tn-contract-complex128-shots",
+      "family": "ghz",
+      "max_qubits": 24
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-stabilizer-complex128-exact",
+      "family": "layersn",
+      "max_qubits": 24
+    },
+    {
+      "cause": "timeout",
+      "combo": "aer-stabilizer-complex128-shots",
+      "family": "layersn",
+      "max_qubits": 25
+    },
+    {
+      "cause": "code_cap",
+      "combo": "stim-stabilizer-complex128-exact",
+      "family": "ghz",
+      "max_qubits": 20
+    },
+    {
+      "cause": "timeout",
+      "combo": "stim-stabilizer-complex128-shots",
+      "family": "layersn",
+      "max_qubits": 1216
+    },
+    {
+      "cause": "timeout",
+      "combo": "reference-statevector-complex128-exact",
+      "family": "layers8",
+      "max_qubits": 23
+    },
+    {
+      "cause": "timeout",
+      "combo": "reference-statevector-complex128-shots",
+      "family": "layersn",
+      "max_qubits": 23
+    }
+  ],
+  "run_id": "51825216979",
+  "schema": "umbral.engine-limits-analysis.v1"
+}

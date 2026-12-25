@@ -1,0 +1,125 @@
+{
+  "combo": "qsim-statevector-complex64-shots",
+  "environment": {
+    "captured_at": "2026-12-25T17:55:49.163413Z",
+    "ci": {
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_REF": "refs/heads/main",
+      "GITHUB_REPOSITORY": "clevervi/Umbral",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "51825216979",
+      "GITHUB_SHA": "5eaacd13f51442cd10220323dd62cb50bb37cf83",
+      "GITHUB_WORKFLOW": "engine-limits",
+      "ImageOS": "ubuntu26",
+      "ImageVersion": "20261214.36.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_ENVIRONMENT": "github-hosted",
+      "RUNNER_OS": "Linux"
+    },
+    "cpu": {
+      "affinity_cpus": 4,
+      "avx": true,
+      "avx2": true,
+      "avx512": false,
+      "avx512_flags": [],
+      "fma": true,
+      "logical_cpus": 4,
+      "model": "AMD EPYC 7763 64-Core Processor",
+      "neon": false,
+      "os_cpu_count": 4,
+      "sve": false,
+      "sve2": false
+    },
+    "format": "environment.v1",
+    "git": {
+      "branch": "main",
+      "dirty": false,
+      "sha": "5eaacd13f51442cd10220323dd62cb50bb37cf83"
+    },
+    "memory": {
+      "available_bytes": 15272763392,
+      "swap_total_bytes": 3221221376,
+      "total_bytes": 16759398400
+    },
+    "memory_available_bytes": 15272763392,
+    "os": {
+      "machine": "x86_64",
+      "pretty_name": "Ubuntu 26.04.1 LTS",
+      "release": "7.0.0-1024-azure",
+      "system": "Linux",
+      "version_id": "26.04"
+    },
+    "packages": {
+      "cirq-core": "1.7.0",
+      "cotengra": "0.8.4",
+      "jsonschema": "4.26.0",
+      "numpy": "2.5.5",
+      "pymatching": null,
+      "qiskit": "2.6.3",
+      "qiskit-aer": "0.18.4",
+      "qiskit-ibm-runtime": null,
+      "qsimcirq": "0.22.1",
+      "quimb": "1.16.0",
+      "stim": "1.16.0",
+      "umbral": "0.1.0"
+    },
+    "python": {
+      "implementation": "CPython",
+      "version": "3.12.16"
+    }
+  },
+  "families": {
+    "ghz": {
+      "cause": "estimate",
+      "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 11528182169",
+      "failure_phase": "run",
+      "first_failure": 29,
+      "status": "threshold",
+      "threshold": 28,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 0.9005235503397743,
+      "validation_n": 4
+    },
+    "layers8": {
+      "cause": "estimate",
+      "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 12248504729",
+      "failure_phase": "run",
+      "first_failure": 29,
+      "status": "threshold",
+      "threshold": 28,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 0.14035847254380523,
+      "validation_n": 4
+    },
+    "layersn": {
+      "cause": "estimate",
+      "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 12289959526",
+      "failure_phase": "run",
+      "first_failure": 29,
+      "status": "threshold",
+      "threshold": 28,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 0.20568792242465733,
+      "validation_n": 4
+    },
+    "qft": {
+      "cause": "estimate",
+      "failure_detail": "CapacityExceededError: [qsim] necesita 12884901888 bytes y el presupuesto es 11958806118",
+      "failure_phase": "run",
+      "first_failure": 29,
+      "status": "threshold",
+      "threshold": 28,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 0.2626655606723208,
+      "validation_n": 4
+    }
+  },
+  "git_sha": "5eaacd13f51442cd10220323dd62cb50bb37cf83",
+  "mode": "campaign",
+  "run_id": "51825216979",
+  "schema": "umbral.engine-limits.v1"
+}

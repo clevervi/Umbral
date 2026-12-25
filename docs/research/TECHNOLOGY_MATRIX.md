@@ -1,7 +1,7 @@
 # Matriz tecnológica
 
 Fecha de consulta de todas las fuentes: **2026-12-10**. Versiones obtenidas de PyPI (`pip index versions`) ese día.
-Leyenda de estado: **Doc** = afirmado por documentación oficial, no verificado aquí · **Verif.** = verificado empíricamente en GitHub Actions (instalación y GHZ de 3 qubits en [#12](https://github.com/clevervi/Umbral/issues/12); los límites de qubits siguen pendientes de [#13](https://github.com/clevervi/Umbral/issues/13)).
+Leyenda de estado: **Doc** = afirmado por documentación oficial, no verificado aquí · **Verif.** = verificado empíricamente en GitHub Actions (instalación y GHZ de 3 qubits en [#12](https://github.com/clevervi/Umbral/issues/12); límites de qubits en [engine-limits.md](engine-limits.md), [#13](https://github.com/clevervi/Umbral/issues/13)).
 
 > Ninguna celda de rendimiento contiene cifras: no se publicarán hasta medirlas con el protocolo de [METHODOLOGY](../methodology/METHODOLOGY.md). No se asume que un motor sea superior en general.
 
@@ -20,7 +20,7 @@ Leyenda de estado: **Doc** = afirmado por documentación oficial, no verificado 
 
 ### Techo teórico de memoria (statevector)
 
-Memoria = 2ⁿ × bytes por amplitud: complex128 = 16 B, complex64 = 8 B. n = 28 → 4 GiB (f64); n = 29 → 8 GiB (f64); n = 30 → 16 GiB (f64) / 8 GiB (f32). Con 16 GB nominales y memoria del sistema ocupada, el límite práctico esperado está en torno a 29 qubits (f64) o 30 (f32). **Hipótesis** a confirmar en [#13](https://github.com/clevervi/Umbral/issues/13).
+Memoria = 2ⁿ × bytes por amplitud: complex128 = 16 B, complex64 = 8 B. n = 28 → 4 GiB (f64); n = 29 → 8 GiB (f64); n = 30 → 16 GiB (f64) / 8 GiB (f32). Con 16 GB nominales y memoria del sistema ocupada, el límite práctico esperado está en torno a 29 qubits (f64) o 30 (f32). **Medido** en [#13](https://github.com/clevervi/Umbral/issues/13), con 90 segundos por ejecución y sin devolver las 2ⁿ probabilidades: 29 qubits (Aer, f64) y 30 (qsim, f32) en el mejor circuito. A través de UMBRAL, 25 en modo exacto con cualquier circuito medido ([engine-limits.md](engine-limits.md)).
 
 ## 2. Herramientas de ingeniería
 
@@ -64,7 +64,7 @@ Decisión cerrada en [#16](https://github.com/clevervi/Umbral/issues/16) ([UMBRA
 
 ## 5. Verificación empírica
 
-La §5.1 recoge la instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12)); el entorno del runner está en [runner-probe.md](runner-probe.md) ([#11](https://github.com/clevervi/Umbral/issues/11)). Faltan los límites de qubits ([#13](https://github.com/clevervi/Umbral/issues/13)): los medirá [`engine-limits.yml`](../../.github/workflows/engine-limits.yml), aún sin campaña. Las celdas "Doc" siguen sin verificar.
+La §5.1 recoge la instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12)); el entorno del runner está en [runner-probe.md](runner-probe.md) ([#11](https://github.com/clevervi/Umbral/issues/11)). Los límites de qubits ([#13](https://github.com/clevervi/Umbral/issues/13)), medidos con [`engine-limits.yml`](../../.github/workflows/engine-limits.yml), están en [engine-limits.md](engine-limits.md). Las celdas "Doc" siguen sin verificar.
 
 ### 5.1 Matriz de instalación de motores ([#12](https://github.com/clevervi/Umbral/issues/12))
 
