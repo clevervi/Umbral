@@ -1,0 +1,139 @@
+{
+  "combo": "tn-tn-contract-complex128-native",
+  "environment": {
+    "captured_at": "2026-12-25T17:56:00.391498Z",
+    "ci": {
+      "GITHUB_ACTIONS": "true",
+      "GITHUB_REF": "refs/heads/main",
+      "GITHUB_REPOSITORY": "clevervi/Umbral",
+      "GITHUB_RUN_ATTEMPT": "1",
+      "GITHUB_RUN_ID": "51825216979",
+      "GITHUB_SHA": "5eaacd13f51442cd10220323dd62cb50bb37cf83",
+      "GITHUB_WORKFLOW": "engine-limits",
+      "ImageOS": "ubuntu26",
+      "ImageVersion": "20261214.36.1",
+      "RUNNER_ARCH": "X64",
+      "RUNNER_ENVIRONMENT": "github-hosted",
+      "RUNNER_OS": "Linux"
+    },
+    "cpu": {
+      "affinity_cpus": 4,
+      "avx": true,
+      "avx2": true,
+      "avx512": true,
+      "avx512_flags": [
+        "avx512_bf16",
+        "avx512_bitalg",
+        "avx512_fp16",
+        "avx512_vbmi2",
+        "avx512_vnni",
+        "avx512_vpopcntdq",
+        "avx512bw",
+        "avx512cd",
+        "avx512dq",
+        "avx512f",
+        "avx512ifma",
+        "avx512vbmi",
+        "avx512vl"
+      ],
+      "fma": true,
+      "logical_cpus": 4,
+      "model": "Intel(R) Xeon(R) 6975P-C",
+      "neon": false,
+      "os_cpu_count": 4,
+      "sve": false,
+      "sve2": false
+    },
+    "format": "environment.v1",
+    "git": {
+      "branch": "main",
+      "dirty": false,
+      "sha": "5eaacd13f51442cd10220323dd62cb50bb37cf83"
+    },
+    "memory": {
+      "available_bytes": 14962044928,
+      "swap_total_bytes": 3221221376,
+      "total_bytes": 16463360000
+    },
+    "memory_available_bytes": 14962044928,
+    "os": {
+      "machine": "x86_64",
+      "pretty_name": "Ubuntu 26.04.1 LTS",
+      "release": "7.0.0-1021-aws",
+      "system": "Linux",
+      "version_id": "26.04"
+    },
+    "packages": {
+      "cirq-core": "1.7.0",
+      "cotengra": "0.8.4",
+      "jsonschema": "4.26.0",
+      "numpy": "2.5.5",
+      "pymatching": null,
+      "qiskit": "2.6.3",
+      "qiskit-aer": "0.18.4",
+      "qiskit-ibm-runtime": null,
+      "qsimcirq": "0.22.1",
+      "quimb": "1.16.0",
+      "stim": "1.16.0",
+      "umbral": "0.1.0"
+    },
+    "python": {
+      "implementation": "CPython",
+      "version": "3.12.16"
+    }
+  },
+  "families": {
+    "ghz": {
+      "cause": null,
+      "failure_detail": null,
+      "failure_phase": null,
+      "first_failure": null,
+      "status": "no_limit",
+      "threshold": null,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 2.886579864025407e-15,
+      "validation_n": 16
+    },
+    "layers8": {
+      "cause": "timeout",
+      "failure_detail": "superó 90 s",
+      "failure_phase": "run",
+      "first_failure": 1664,
+      "status": "threshold",
+      "threshold": 1536,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 8.637444796462862e-17,
+      "validation_n": 16
+    },
+    "layersn": {
+      "cause": "memory",
+      "failure_detail": "cortado con 1040510976 bytes disponibles",
+      "failure_phase": "run",
+      "first_failure": 44,
+      "status": "threshold",
+      "threshold": 40,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 1.5904113450351943e-16,
+      "validation_n": 16
+    },
+    "qft": {
+      "cause": "timeout",
+      "failure_detail": "superó 90 s",
+      "failure_phase": "run",
+      "first_failure": 288,
+      "status": "threshold",
+      "threshold": 272,
+      "valid": true,
+      "validation_detail": null,
+      "validation_metric": 4.785646764918511e-18,
+      "validation_n": 16
+    }
+  },
+  "git_sha": "5eaacd13f51442cd10220323dd62cb50bb37cf83",
+  "mode": "campaign",
+  "run_id": "51825216979",
+  "schema": "umbral.engine-limits.v1"
+}
