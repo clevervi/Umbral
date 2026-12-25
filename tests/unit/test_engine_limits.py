@@ -1,0 +1,134 @@
+"""Medición de límites por motor (#13): búsqueda, vigilante, CLI, informe y workflow."""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable
+
+import pytest
+
+from umbral.benchmarking.limits import (
+    COMBOS,
+    Cause,
+    ProbeResult,
+    applies,
+    build_circuit,
+    combo_from_key,
+    find_limit,
+    is_scalable,
+)
+
+
+def _result(n: int, cause: Cause) -> ProbeResult:
+    return ProbeResult(n=n, cause=cause, phase="run", wall_s=0.1, peak_rss_bytes=1)
+
+
+def fake(limit: int) -> Callable[[int], ProbeResult]:
+    return lambda n: _result(n, "ok" if n <= limit else "memory")
+
+
+def flaky_at(size: int, limit: int) -> Callable[[int], ProbeResult]:
+    """Como ``fake``, pero ``size`` solo funciona la primera vez."""
+    seen = itertools.count()
+
+    def probe(n: int) -> ProbeResult:
+        if n == size and next(seen) > 0:
+            return _result(n, "timeout")
+        return fake(limit)(n)
+
+    return probe
+
+
+def never() -> bool:
+    return False
+
+
+# --- Combinaciones y circuitos -----------------------------------------------------------------
+
+
+def test_combos_and_applicability() -> None:
+    assert len(COMBOS) == 26
+    assert len({c.key for c in COMBOS}) == 26
+    assert all(combo_from_key(c.key) == c for c in COMBOS)
+    assert not any(c.engine == "reference" and c.output == "native" for c in COMBOS)
+    assert not applies(combo_from_key("stim-stabilizer-complex128-native"), "qft")
+    assert applies(combo_from_key("aer-mps-complex128-native"), "qft")
+    with pytest.raises(ValueError, match="aer-mps-complex128-native"):
+        combo_from_key("nada")
+
+
+def test_scalable_combos() -> None:
+    scalable = {c.key for c in COMBOS if is_scalable(c)}
+    assert scalable == {
+        "aer-mps-complex128-native",
+        "tn-mps-complex128-native",
+        "tn-tn-contract-complex128-native",
+        "aer-stabilizer-complex128-native",
+        "stim-stabilizer-complex128-native",
+        # Stim muestrea sin materializar 2^n: tampoco tiene un límite denso.
+        "stim-stabilizer-complex128-shots",
+    }
+
+
+@pytest.mark.parametrize("family", ["ghz", "layers8", "layersn"])
+def test_clifford_families(family: str) -> None:
+    a = build_circuit(family, 12, clifford=True)  # pyright: ignore[reportArgumentType]
+    assert a.is_clifford
+    assert a == build_circuit(family, 12, clifford=True)  # pyright: ignore[reportArgumentType]
+
+
+def test_layer_depths_and_qft() -> None:
+    assert build_circuit("layers8", 12, clifford=False).count_ops()["ry"] == 8 * 12
+    assert build_circuit("layersn", 12, clifford=False).count_ops()["ry"] == 12 * 12
+    assert build_circuit("qft", 12, clifford=False).count_ops()["x"] == 6
+    build_circuit("qft", 1100, clifford=False)  # 2 ** 1099 no cabe en un float
+
+
+# --- Búsqueda ----------------------------------------------------------------------------------
+
+
+def test_dense_limit_repeats_last_ok_and_first_failure() -> None:
+    r = find_limit(fake(27), scalable=False, expired=never)
+    assert (r.status, r.threshold, r.first_failure, r.cause) == ("threshold", 27, 28, "memory")
+    ns = [p.n for p in r.probes]
+    assert ns.count(27) == 3
+    assert ns.count(28) == 3
+    assert max(ns) == 28
+
+
+@pytest.mark.parametrize("limit", [17, 20, 21, 23])
+def test_dense_limit_fills_the_gaps_of_the_first_sizes(limit: int) -> None:
+    r = find_limit(fake(limit), scalable=False, expired=never)
+    assert (r.threshold, r.first_failure) == (limit, limit + 1)
+
+
+def test_scalable_limit_brackets_within_ten_percent() -> None:
+    r = find_limit(fake(700), scalable=True, expired=never)
+    assert r.threshold is not None
+    assert r.first_failure is not None
+    assert r.threshold <= 700 < r.first_failure
+    assert r.first_failure - r.threshold <= 0.1 * r.threshold
+
+
+def test_scalable_without_failure_reports_no_limit() -> None:
+    r = find_limit(fake(10**6), scalable=True, expired=never)
+    assert (r.status, r.threshold, r.first_failure) == ("no_limit", None, None)
+    assert [p.n for p in r.probes].count(4096) == 3
+
+
+def test_failure_at_first_size() -> None:
+    r = find_limit(fake(3), scalable=False, expired=never)
+    assert (r.status, r.threshold, r.first_failure) == ("none_ok", None, 16)
+
+
+def test_flaky_candidate_steps_down() -> None:
+    r = find_limit(flaky_at(26, limit=26), scalable=False, expired=never)
+    assert (r.threshold, r.first_failure, r.cause) == (25, 26, "timeout")
+
+
+def test_expired_budget_never_publishes_threshold() -> None:
+    calls = itertools.count()
+    r = find_limit(fake(27), scalable=False, expired=lambda: next(calls) >= 5)
+    assert r.status == "not_measured"
+    assert r.threshold is None
+    assert len(r.probes) == 5
