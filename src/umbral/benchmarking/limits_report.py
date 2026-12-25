@@ -187,7 +187,10 @@ def _cell(combo: Combo | None, family: Family, limits: Mapping[str, Any]) -> str
     entry = limits[combo.key].get(family)
     if entry is None or entry["valid"] is None:
         return "no medido"
-    return _measured_text(entry) if entry["valid"] is True else "inválido"
+    if entry["valid"] is True:
+        return _measured_text(entry)
+    # Con detalle, la validación se cortó o falló: no llegó a comparar ningún resultado.
+    return "validación no completada" if entry["validation_detail"] else "inválido"
 
 
 def _limits_table(limits: Mapping[str, Any]) -> list[str]:

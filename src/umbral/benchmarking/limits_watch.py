@@ -33,6 +33,8 @@ class WatchLimits:
     timeout_s: float = 90.0
     min_available_bytes: int = 1 << 30
     poll_s: float = 0.05
+    settle_s: float = 10.0
+    """Espera máxima, tras cada prueba, a que el sistema devuelva la memoria."""
 
 
 def _rss_bytes(pid: int) -> int:
@@ -52,6 +54,22 @@ def _kill_group(pid: int) -> None:
         os.killpg(pid, signal.SIGKILL)
     except ProcessLookupError:
         return
+
+
+def _settle(before: int | None, limits: WatchLimits, available: Callable[[], int | None]) -> None:
+    """Espera a recuperar el 90 % de la memoria que había antes de la prueba.
+
+    La memoria de un proceso muerto puede tardar en volver: sin esta espera, la prueba siguiente
+    se cortaría sin haber gastado nada.
+    """
+    if before is None:
+        return
+    deadline = time.monotonic() + limits.settle_s
+    while time.monotonic() < deadline:
+        free = available()
+        if free is None or free >= 0.9 * before:
+            return
+        time.sleep(limits.poll_s)
 
 
 def _read_record(path: Path) -> dict[str, JSONValue]:
@@ -110,6 +128,7 @@ def run_watched(
     escriben avisos en él. Devuelve el resultado y el JSON del hijo (vacío si no lo dejó).
     """
     result_path.unlink(missing_ok=True)
+    before = available()
     killed: tuple[Cause, str] | None = None
     peak = 0
     with tempfile.TemporaryFile() as stderr:
@@ -132,6 +151,7 @@ def run_watched(
                 _kill_group(proc.pid)
             code = proc.wait()
         elapsed = time.monotonic() - started
+        _settle(before, limits, available)
         record = _read_record(result_path)
         cause, detail = _outcome(record, code, killed, _tail(stderr))
     result = ProbeResult(

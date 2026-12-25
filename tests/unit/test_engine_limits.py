@@ -261,12 +261,52 @@ def test_watch_kills_on_low_memory(tmp_path: Path) -> None:
     code = "import time; b = bytearray(200 << 20); time.sleep(60)"
     started = time.monotonic()
     result, data = run_watched(
-        _child(code), 20, tmp_path / "r.json", WatchLimits(), available=lambda: next(readings)
+        _child(code),
+        20,
+        tmp_path / "r.json",
+        WatchLimits(settle_s=0),
+        available=lambda: next(readings),
     )
     assert result.cause == "memory"
     assert result.n == 20
     assert time.monotonic() - started < 5
     assert data == {}
+
+
+@linux_only
+def test_watch_waits_for_the_memory_of_a_killed_child(tmp_path: Path) -> None:
+    """En la campaña, la prueba siguiente a un corte se cortó sin llegar a ejecutarse."""
+    freed = time.monotonic() + 1.0
+    used = itertools.count()
+
+    def available() -> int:
+        # 8 GiB libres al empezar; la prueba los gasta y tardan 1 s en volver.
+        return 8 << 30 if next(used) == 0 or time.monotonic() > freed else 1 << 29
+
+    path = tmp_path / "r.json"
+    first, _ = run_watched(
+        _child("import time; time.sleep(60)"), 29, path, WatchLimits(), available=available
+    )
+    assert first.cause == "memory"
+    assert first.wall_s < 0.9  # la espera no cuenta como tiempo de la prueba
+    ok = 'import sys; open(sys.argv[1], \'w\').write(\'{"cause": "ok", "phase": "run"}\')'
+    second, _ = run_watched(_child(ok, str(path)), 4, path, WatchLimits(), available=available)
+    assert second.cause == "ok"
+
+
+@linux_only
+def test_watch_stops_waiting_if_memory_never_returns(tmp_path: Path) -> None:
+    readings = itertools.chain([8 << 30], itertools.repeat(1 << 29))
+    started = time.monotonic()
+    result, _ = run_watched(
+        _child("import time; time.sleep(60)"),
+        29,
+        tmp_path / "r.json",
+        WatchLimits(settle_s=0.5),
+        available=lambda: next(readings),
+    )
+    assert result.cause == "memory"
+    assert 0.5 <= time.monotonic() - started < 3
 
 
 @linux_only
@@ -639,6 +679,15 @@ def test_incomplete_or_invalid_combo_publishes_no_proposal(entry: dict[str, Any]
         assert "inválido" in _row(
             render_markdown(analysis), "aer · statevector · complex128", "QFT"
         )
+
+
+def test_unfinished_validation_is_not_called_invalid() -> None:
+    jobs = _campaign()
+    entry = _family("not_measured", valid=False, validation_detail="cortado con 1 bytes")
+    jobs["tn-mps-complex128-shots"]["families"]["ghz"] = entry
+    row = _row(render_markdown(analyze(jobs)), "tn · mps", "GHZ")
+    assert "validación no completada" in row
+    assert "inválido" not in row
 
 
 def test_output_is_deterministic() -> None:
