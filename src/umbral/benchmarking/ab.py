@@ -27,7 +27,7 @@ from umbral.benchmarking.compare import (
     compare_paired_samples,
     pair_orders,
 )
-from umbral.benchmarking.runner import aggregate_verdicts
+from umbral.benchmarking.runner import DEFAULT_REPETITIONS, DEFAULT_WARMUP, aggregate_verdicts
 from umbral.core.config import load_experiments_dir, validate_parameters
 from umbral.core.contracts import EngineOptions, JSONValue, Method, Params, Precision, Verdict
 from umbral.core.registry import default_registry as default_experiment_registry
@@ -352,8 +352,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--engine", default="reference")
     parser.add_argument("--case", type=int, default=0)
     parser.add_argument("--params", default=None)
-    parser.add_argument("--warmup", type=int, default=1)
-    parser.add_argument("--repetitions", type=int, default=10)
+    parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
+    parser.add_argument("--repetitions", type=int, default=DEFAULT_REPETITIONS)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--order",

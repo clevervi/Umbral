@@ -66,10 +66,10 @@ __all__ = [
     "current_peak_rss_bytes",
 ]
 
-DEFAULT_WARMUP: Final = 1
-"""Warmups descartados por defecto (METHODOLOGY §3, provisional hasta #17)."""
+DEFAULT_WARMUP: Final = 2
+"""Warmups descartados por defecto (METHODOLOGY §3, fijado en #17)."""
 DEFAULT_REPETITIONS: Final = 10
-"""Repeticiones medidas por defecto (METHODOLOGY §3, provisional hasta #17)."""
+"""Repeticiones medidas por defecto (METHODOLOGY §3, fijado en #17)."""
 _WORKER_TIMEOUT_S: Final = 300.0
 _MAX_REFERENCE_FIDELITY_QUBITS: Final = 16
 
