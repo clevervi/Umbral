@@ -1,6 +1,6 @@
 # Diseño: techo de qubits por método y motor (R03, #13)
 
-Estado: **propuesta, pendiente de aprobación**. Issue: [#13](https://github.com/clevervi/Umbral/issues/13).
+Estado: **aprobado el 2026-12-25**, con las [precisiones del plan](../plans/2026-12-25-engine-limits.md#precisiones-a-la-spec). Issue: [#13](https://github.com/clevervi/Umbral/issues/13).
 
 ## Para qué
 
