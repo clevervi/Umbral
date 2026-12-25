@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import json
+import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -27,6 +29,7 @@ from umbral.benchmarking.limits_probe import (
     tolerance,
     validate,
 )
+from umbral.benchmarking.limits_watch import WatchLimits, run_watched
 from umbral.engines.base import CapacityExceededError
 
 
@@ -208,3 +211,120 @@ def test_child_main_records_phase_metrics_and_cause(tmp_path: Path) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["cause"] == "ok"
     assert data["valid"] is True
+
+
+# --- Vigilante ---------------------------------------------------------------------------------
+
+linux_only = pytest.mark.skipif(sys.platform != "linux", reason="el vigilante usa /proc")
+
+
+def _child(code: str, *args: str) -> list[str]:
+    return [sys.executable, "-c", code, *args]
+
+
+def _gone(pid: int) -> bool:
+    """``True`` si el proceso terminó; un zombi sin recoger ya no ocupa memoria."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return True
+    return stat.rpartition(")")[2].split()[0] in {"Z", "X"}
+
+
+@linux_only
+def test_watch_kills_on_low_memory(tmp_path: Path) -> None:
+    readings = itertools.chain([4 << 30, 4 << 30], itertools.repeat(1 << 29))
+    code = "import time; b = bytearray(200 << 20); time.sleep(60)"
+    started = time.monotonic()
+    result, data = run_watched(
+        _child(code), 20, tmp_path / "r.json", WatchLimits(), available=lambda: next(readings)
+    )
+    assert result.cause == "memory"
+    assert result.n == 20
+    assert time.monotonic() - started < 5
+    assert data == {}
+
+
+@linux_only
+def test_watch_records_observed_memory_of_a_killed_child(tmp_path: Path) -> None:
+    code = "import time; b = bytearray(b'x') * (200 << 20); time.sleep(60)"
+    result, _ = run_watched(_child(code), 20, tmp_path / "r.json", WatchLimits(timeout_s=2))
+    assert result.cause == "timeout"
+    assert result.peak_rss_bytes > 200 << 20
+
+
+@linux_only
+def test_watch_timeout_kills_whole_group(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    code = (
+        "import subprocess, sys, time;"
+        "p = subprocess.Popen(['sleep', '60']);"
+        "open(sys.argv[1], 'w').write(str(p.pid)); time.sleep(60)"
+    )
+    result, _ = run_watched(
+        _child(code, str(pid_file)), 20, tmp_path / "r.json", WatchLimits(timeout_s=1)
+    )
+    assert result.cause == "timeout"
+    deadline = time.monotonic() + 5
+    grandchild = int(pid_file.read_text())
+    while not _gone(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _gone(grandchild)
+
+
+@linux_only
+def test_watch_kills_orphans_of_a_finished_child(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    code = (
+        "import subprocess, sys;"
+        "p = subprocess.Popen(['sleep', '60']);"
+        "open(sys.argv[1], 'w').write(str(p.pid))"
+    )
+    run_watched(_child(code, str(pid_file)), 20, tmp_path / "r.json", WatchLimits())
+    deadline = time.monotonic() + 5
+    grandchild = int(pid_file.read_text())
+    while not _gone(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert _gone(grandchild)
+
+
+@linux_only
+def test_watch_reads_result_despite_noisy_stdout(tmp_path: Path) -> None:
+    path = tmp_path / "r.json"
+    record = {"phase": "run", "cause": "ok", "wall_s": 1.5, "peak_rss_bytes": 1 << 40}
+    code = "import sys; print('aviso' * 100000); open(sys.argv[1], 'w').write(sys.argv[2])"
+    result, data = run_watched(_child(code, str(path), json.dumps(record)), 20, path, WatchLimits())
+    assert (result.cause, result.phase, result.wall_s) == ("ok", "run", 1.5)
+    assert result.peak_rss_bytes == 1 << 40
+    assert data["cause"] == "ok"
+
+
+@linux_only
+def test_child_killed_by_system_is_memory(tmp_path: Path) -> None:
+    code = "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"
+    result, _ = run_watched(_child(code), 20, tmp_path / "r.json", WatchLimits())
+    assert result.cause == "memory"
+    assert "SIGKILL" in result.detail
+
+
+@linux_only
+def test_child_crash_without_result_is_engine_error(tmp_path: Path) -> None:
+    path = tmp_path / "r.json"
+    path.write_text('{"cause": "ok", "phase": "run"}')  # resto de una prueba anterior
+    code = "import sys; print('fallo', file=sys.stderr); sys.exit(3)"
+    result, _ = run_watched(_child(code), 20, path, WatchLimits())
+    assert result.cause == "engine_error"
+    assert "fallo" in result.detail
+
+
+@linux_only
+def test_child_crash_after_reporting_success_is_not_ok(tmp_path: Path) -> None:
+    path = tmp_path / "r.json"
+    code = (
+        "import os, signal, sys;"
+        'open(sys.argv[1], \'w\').write(\'{"cause": "ok", "phase": "run"}\');'
+        "os.kill(os.getpid(), signal.SIGSEGV)"
+    )
+    result, _ = run_watched(_child(code, str(path)), 20, path, WatchLimits())
+    assert result.cause == "engine_error"
+    assert "SIGSEGV" in result.detail
