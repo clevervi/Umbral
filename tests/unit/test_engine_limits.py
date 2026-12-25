@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from umbral.benchmarking import limits_probe
 from umbral.benchmarking.limits import (
     COMBOS,
+    FAMILIES,
     Cause,
     ProbeResult,
     applies,
@@ -29,8 +32,14 @@ from umbral.benchmarking.limits_probe import (
     tolerance,
     validate,
 )
+from umbral.benchmarking.limits_report import analyze, load_results, render_markdown
 from umbral.benchmarking.limits_watch import WatchLimits, run_watched
 from umbral.engines.base import CapacityExceededError
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import engine_limits  # noqa: E402
 
 
 def _result(n: int, cause: Cause) -> ProbeResult:
@@ -328,3 +337,289 @@ def test_child_crash_after_reporting_success_is_not_ok(tmp_path: Path) -> None:
     result, _ = run_watched(_child(code, str(path)), 20, path, WatchLimits())
     assert result.cause == "engine_error"
     assert "SIGSEGV" in result.detail
+
+
+# --- CLI ---------------------------------------------------------------------------------------
+
+
+def _sweep(out: Path, *extra: str, key: str = REFERENCE, mode: str = "campaign") -> int:
+    return engine_limits.main(
+        ["sweep", "--combo", key, "--mode", mode, "--out-dir", str(out), *extra]
+    )
+
+
+def _summary(out: Path, key: str = REFERENCE) -> dict[str, Any]:
+    return json.loads((out / f"{key}.json").read_text(encoding="utf-8"))
+
+
+def _records(out: Path, key: str = REFERENCE) -> list[dict[str, Any]]:
+    lines = (out / f"{key}.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def _fake_child(
+    limit: int, *, valid: bool = True
+) -> Callable[..., tuple[ProbeResult, dict[str, Any]]]:
+    def run(payload: dict[str, Any], _path: Path) -> tuple[ProbeResult, dict[str, Any]]:
+        if payload["mode"] == "validate":
+            return _result(payload["n"], "ok"), {"valid": valid, "metric": 0.5}
+        return fake(limit)(payload["n"]), {"build_s": 0.1, "gates": 3, "depth": 2}
+
+    return run
+
+
+def test_plan_modes(capsys: pytest.CaptureFixture[str]) -> None:
+    assert engine_limits.main(["plan", "--mode", "campaign"]) == 0
+    assert len(json.loads(capsys.readouterr().out)) == 26
+    assert engine_limits.main(["plan", "--mode", "smoke"]) == 0
+    assert json.loads(capsys.readouterr().out) == ["all"]
+
+
+@linux_only
+def test_smoke_sweep_reference(tmp_path: Path) -> None:
+    assert _sweep(tmp_path, mode="smoke") == 0
+    data = _summary(tmp_path)
+    assert data["schema"] == "umbral.engine-limits.v1"
+    assert set(data["families"]) == {"ghz", "qft", "layers8", "layersn"}
+    for family in data["families"].values():
+        assert family["valid"] is True
+        assert family["status"] == "not_measured"
+    records = _records(tmp_path)
+    assert [r["n"] for r in records] == [12] * 4
+    assert all(r["cause"] == "ok" and r["gates"] > 0 for r in records)
+
+
+def test_campaign_sweep_writes_thresholds_and_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_limits, "run_child", _fake_child(18))
+    monkeypatch.setenv("GITHUB_SHA", "abc")
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    assert _sweep(tmp_path) == 0
+    data = _summary(tmp_path)
+    assert (data["git_sha"], data["run_id"]) == ("abc", "77")
+    ghz = data["families"]["ghz"]
+    assert (ghz["status"], ghz["threshold"], ghz["first_failure"]) == ("threshold", 18, 19)
+    assert (ghz["cause"], ghz["failure_phase"], ghz["validation_n"]) == ("memory", "run", 16)
+    assert {r["family"] for r in _records(tmp_path)} == {"ghz", "qft", "layers8", "layersn"}
+
+
+def test_expired_deadline_keeps_partial_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_limits, "run_child", _fake_child(18))
+    assert _sweep(tmp_path, "--deadline-s", "0") == 0
+    families = _summary(tmp_path)["families"]
+    assert len(families) == 4
+    assert all(f["status"] == "not_measured" and f["valid"] is None for f in families.values())
+
+
+def test_invalid_validation_blocks_threshold(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_limits, "run_child", _fake_child(18, valid=False))
+    assert _sweep(tmp_path) == 0
+    families = _summary(tmp_path)["families"]
+    assert all(f["valid"] is False and f["threshold"] is None for f in families.values())
+    assert _records(tmp_path) == []
+    assert _sweep(tmp_path, mode="smoke") == 1
+
+
+def test_stabilizer_sweep_skips_qft_and_validates_with_four_qubits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = "stim-stabilizer-complex128-native"
+    monkeypatch.setattr(engine_limits, "run_child", _fake_child(100))
+    assert _sweep(tmp_path, key=key) == 0
+    families = _summary(tmp_path, key)["families"]
+    assert set(families) == {"ghz", "layers8", "layersn"}
+    assert families["ghz"]["validation_n"] == 4
+
+
+def test_unknown_combo_is_a_usage_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _sweep(tmp_path, key="nada") == 2
+    assert REFERENCE in capsys.readouterr().err
+
+
+# --- Informe -----------------------------------------------------------------------------------
+
+
+def _family(status: str = "threshold", **fields: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "status": status,
+        "threshold": None,
+        "first_failure": None,
+        "cause": None,
+        "failure_phase": None,
+        "failure_detail": None,
+        "valid": True,
+        "validation_n": 16,
+        "validation_metric": 0.0,
+        "validation_detail": None,
+    }
+    if status == "threshold":
+        base |= {"threshold": 24, "first_failure": 25, "cause": "memory", "failure_phase": "run"}
+    return base | fields
+
+
+def _job(key: str, **header: Any) -> dict[str, Any]:
+    combo = combo_from_key(key)
+    return {
+        "schema": "umbral.engine-limits.v1",
+        "combo": key,
+        "mode": "campaign",
+        "git_sha": "abc",
+        "run_id": "77",
+        "environment": {"cpu": {"model": "CPU X"}, "memory": {"total_bytes": 16 << 30}},
+        "families": {f: _family() for f in FAMILIES if applies(combo, f)},
+        **header,
+    }
+
+
+def _campaign() -> dict[str, dict[str, Any]]:
+    return {c.key: _job(c.key) for c in COMBOS}
+
+
+def _write_campaign(directory: Path, jobs: dict[str, dict[str, Any]]) -> None:
+    for key, job in jobs.items():
+        folder = directory / f"engine-limits-{key}"
+        folder.mkdir(parents=True)
+        (folder / f"{key}.json").write_text(json.dumps(job), encoding="utf-8")
+        runs = ((16, "ok", 0.0), (20, "ok", 1.0), (20, "ok", 3.0), (22, "memory", 9.0))
+        lines = [
+            {"family": "ghz", "n": n, "cause": cause, "wall_s": wall, "peak_rss_bytes": n << 20}
+            for n, cause, wall in runs
+        ]
+        text = "".join(json.dumps(line) + "\n" for line in lines)
+        (folder / f"{key}.jsonl").write_text(text, encoding="utf-8")
+
+
+def _row(report: str, *parts: str) -> str:
+    return next(
+        line
+        for line in report.splitlines()
+        if line.startswith("|") and all(p in line for p in parts)
+    )
+
+
+def test_complete_campaign_report(tmp_path: Path) -> None:
+    _write_campaign(tmp_path / "in", _campaign())
+    out = tmp_path / "out"
+    assert engine_limits.main(["analyze", str(tmp_path / "in"), "--out-dir", str(out)]) == 0
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert _row(report, "aer · statevector · complex64", "GHZ").count("24 (memoria)") == 3
+    assert "CPU X" in report
+    assert "16.00 GiB" in report
+    assert "no aplica" in _row(report, "stim · stabilizer", "QFT")
+    analysis = json.loads((out / "analysis.json").read_text(encoding="utf-8"))
+    assert analysis["missing"] == []
+    svgs = sorted(p.name for p in (out / "curves").glob("*.svg"))
+    # Los tamaños de miles de qubits van en su propio gráfico.
+    assert "ghz-native-scalable-time.svg" in svgs
+    assert "ghz-exact-dense-memory.svg" in svgs
+
+
+def test_missing_job_is_reported_and_exit_code_is_one(tmp_path: Path) -> None:
+    jobs = _campaign()
+    missing = "qsim-statevector-complex64-shots"
+    del jobs[missing]
+    _write_campaign(tmp_path / "in", jobs)
+    out = tmp_path / "out"
+    assert engine_limits.main(["analyze", str(tmp_path / "in"), "--out-dir", str(out)]) == 1
+    assert json.loads((out / "analysis.json").read_text(encoding="utf-8"))["missing"] == [missing]
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert missing in report
+    assert "falta el job" in _row(report, "qsim", "GHZ")
+
+
+def test_empty_campaign_still_writes_a_report(tmp_path: Path) -> None:
+    (tmp_path / "in").mkdir()
+    out = tmp_path / "out"
+    assert engine_limits.main(["analyze", str(tmp_path / "in"), "--out-dir", str(out)]) == 1
+    assert (out / "report.md").exists()
+
+
+def test_umbral_limits_are_never_method_limits() -> None:
+    jobs = _campaign()
+    jobs["tn-mps-complex128-exact"]["families"]["ghz"]["cause"] = "code_cap"
+    jobs["tn-mps-complex128-shots"]["families"]["ghz"]["cause"] = "estimate"
+    jobs["tn-mps-complex128-native"]["families"]["ghz"] = _family("no_limit")
+    row = _row(render_markdown(analyze(jobs)), "tn · mps", "GHZ")
+    assert "24 (tope de UMBRAL)" in row
+    assert "24 (estimación de UMBRAL)" in row
+    assert "sin límite hasta 4096" in row
+
+
+def test_failure_while_building_the_circuit_is_not_blamed_on_the_engine() -> None:
+    jobs = _campaign()
+    family = jobs["tn-mps-complex128-native"]["families"]["layersn"]
+    family |= {"cause": "timeout", "failure_phase": "build"}
+    row = _row(render_markdown(analyze(jobs)), "tn · mps", "profundidad n")
+    assert "24 (tiempo, al construir el circuito)" in row
+
+
+def test_incomplete_states_have_their_own_text() -> None:
+    jobs = _campaign()
+    jobs["tn-mps-complex128-exact"]["families"]["ghz"] = _family("not_measured")
+    jobs["tn-mps-complex128-shots"]["families"]["ghz"] = _family("none_ok", cause="timeout")
+    row = _row(render_markdown(analyze(jobs)), "tn · mps", "GHZ")
+    assert "no medido" in row
+    assert "menos de 16 (tiempo)" in row
+
+
+@pytest.mark.parametrize("field", ["git_sha", "run_id"])
+def test_mixed_provenance_is_incompatible(field: str) -> None:
+    jobs = _campaign()
+    jobs["tn-mps-complex128-exact"][field] = "otro"
+    assert any(field in str(item) for item in cast("list[str]", analyze(jobs)["incompatible"]))
+
+
+def test_smoke_results_are_incompatible() -> None:
+    jobs = _campaign()
+    jobs["tn-mps-complex128-exact"]["mode"] = "smoke"
+    assert analyze(jobs)["incompatible"]
+
+
+def _proposal(analysis: Mapping[str, Any], key: str) -> dict[str, Any] | None:
+    return next((p for p in analysis["proposals"] if p["combo"] == key), None)
+
+
+def test_proposal_uses_worst_family() -> None:
+    key = "aer-statevector-complex128-exact"
+    jobs = _campaign()
+    for family, limit in zip(FAMILIES, (28, 27, 27, 26), strict=True):
+        jobs[key]["families"][family]["threshold"] = limit
+    analysis = analyze(jobs)
+    proposal = _proposal(analysis, key)
+    assert proposal is not None
+    assert proposal["max_qubits"] == 26
+    assert _proposal(analysis, "aer-statevector-complex128-native") is None
+    assert "no se aplican automáticamente" in render_markdown(analysis)
+
+
+@pytest.mark.parametrize("entry", [_family(valid=False), _family("not_measured")])
+def test_incomplete_or_invalid_combo_publishes_no_proposal(entry: dict[str, Any]) -> None:
+    key = "aer-statevector-complex128-exact"
+    jobs = _campaign()
+    jobs[key]["families"]["qft"] = entry
+    analysis = analyze(jobs)
+    assert _proposal(analysis, key) is None
+    if not entry["valid"]:
+        assert "inválido" in _row(
+            render_markdown(analysis), "aer · statevector · complex128", "QFT"
+        )
+
+
+def test_output_is_deterministic() -> None:
+    jobs = _campaign()
+    backwards = dict(reversed(jobs.items()))
+    assert json.dumps(analyze(jobs)) == json.dumps(analyze(backwards))
+
+
+def test_load_results_rejects_duplicates(tmp_path: Path) -> None:
+    key = "aer-statevector-complex128-exact"
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / f"{key}.json").write_text(json.dumps(_job(key)), encoding="utf-8")
+    with pytest.raises(ValueError, match="repetida"):
+        load_results(tmp_path)
