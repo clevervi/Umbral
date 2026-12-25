@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import itertools
+import json
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
+from umbral.benchmarking import limits_probe
 from umbral.benchmarking.limits import (
     COMBOS,
     Cause,
@@ -17,6 +20,14 @@ from umbral.benchmarking.limits import (
     find_limit,
     is_scalable,
 )
+from umbral.benchmarking.limits_probe import (
+    check_finite,
+    child_main,
+    classify_error,
+    tolerance,
+    validate,
+)
+from umbral.engines.base import CapacityExceededError
 
 
 def _result(n: int, cause: Cause) -> ProbeResult:
@@ -132,3 +143,68 @@ def test_expired_budget_never_publishes_threshold() -> None:
     assert r.status == "not_measured"
     assert r.threshold is None
     assert len(r.probes) == 5
+
+
+# --- Ejecución de una prueba -------------------------------------------------------------------
+
+REFERENCE = "reference-statevector-complex128-exact"
+
+
+def test_classify_error() -> None:
+    aer = combo_from_key("aer-statevector-complex128-exact")
+    stim = combo_from_key("stim-stabilizer-complex128-exact")
+    capacity = CapacityExceededError("aer", "x")
+    assert classify_error(capacity, aer, 31) == "code_cap"
+    assert classify_error(capacity, aer, 29) == "estimate"
+    assert classify_error(CapacityExceededError("stim", "x"), stim, 21) == "code_cap"
+    assert classify_error(MemoryError(), aer, 28) == "memory"
+    assert classify_error(RuntimeError("Insufficient memory to run circuit"), aer, 28) == "memory"
+    assert classify_error(RuntimeError("std::bad_alloc"), aer, 28) == "memory"
+    assert classify_error(ValueError("otro"), aer, 28) == "engine_error"
+
+
+def test_zero_amplitude_is_valid_but_nan_is_not() -> None:
+    check_finite(0j)
+    check_finite({"00": 1.0})
+    with pytest.raises(ValueError, match="no finita"):
+        check_finite(complex("nan"))
+    # Con NaN los adaptadores devuelven un diccionario vacío: ninguna entrada supera el corte.
+    with pytest.raises(ValueError, match="vacía"):
+        check_finite({})
+
+
+def test_validate_rejects_wrong_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(limits_probe, "execute", lambda *_a, **_k: {"0000": 1.0})
+    ok, _ = validate(combo_from_key(REFERENCE), "qft", 4, seed=13)
+    assert not ok
+
+
+def test_tolerance_follows_the_mps_cutoff() -> None:
+    assert tolerance(combo_from_key("tn-mps-complex128-native")) == pytest.approx(1e-6)
+    assert tolerance(combo_from_key("aer-mps-complex128-native")) == 1e-9
+    assert tolerance(combo_from_key("qsim-statevector-complex64-exact")) == 1e-6
+
+
+def _payload(mode: str, n: int) -> dict[str, object]:
+    return {"combo": REFERENCE, "family": "qft", "n": n, "seed": 13, "mode": mode}
+
+
+def test_child_main_records_phase_metrics_and_cause(tmp_path: Path) -> None:
+    path = tmp_path / "r.json"
+    child_main(_payload("probe", 6), path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert (data["cause"], data["phase"]) == ("ok", "run")
+    assert data["gates"] == len(build_circuit("qft", 6, clifford=False).instructions)
+    assert data["wall_s"] >= 0
+    assert data["build_s"] >= 0
+    assert data["peak_rss_bytes"] > 0
+
+    child_main(_payload("probe", 25), path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert (data["cause"], data["phase"]) == ("code_cap", "run")
+    assert "25" in data["detail"]
+
+    child_main(_payload("validate", 6), path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["cause"] == "ok"
+    assert data["valid"] is True
