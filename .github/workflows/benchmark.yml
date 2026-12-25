@@ -43,12 +43,12 @@ on:
         required: false
         default: "0"
       warmup:
-        description: "Pares de warmup descartados (0..10)"
+        description: "Pares de warmup descartados (0..10; METHODOLOGY §3: >= 2)"
         type: string
         required: false
-        default: "1"
+        default: "2"
       repetitions:
-        description: "Pares medidos por brazo (6..50; provisional METHODOLOGY §3: 10)"
+        description: "Pares medidos por brazo (6..50; METHODOLOGY §3: >= 10)"
         type: string
         required: false
         default: "10"

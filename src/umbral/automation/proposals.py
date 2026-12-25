@@ -20,7 +20,7 @@ from typing import Final
 
 from umbral.automation.issues import sanitize_mentions
 from umbral.benchmarking.compare import CompareConfig, compare_callables
-from umbral.benchmarking.runner import measure_once_callable
+from umbral.benchmarking.runner import DEFAULT_WARMUP, measure_once_callable
 from umbral.core.contracts import (
     EngineAdapter,
     EngineOptions,
@@ -442,7 +442,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         cand_fn,
         metric="wall_s",
         config=CompareConfig(
-            warmup=1,
+            warmup=DEFAULT_WARMUP,
             repetitions=max(6, args.ab_repetitions),
             alpha=0.05,
             min_effect=0.05,

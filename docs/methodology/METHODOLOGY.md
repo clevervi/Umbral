@@ -1,6 +1,6 @@
 # Metodología experimental, de benchmarks y de pruebas
 
-Este documento es la única especificación del protocolo. Los parámetros marcados ⟨R07⟩ se fijarán con la evidencia de [#17](https://github.com/clevervi/Umbral/issues/17).
+Este documento es la única especificación del protocolo. Los parámetros de benchmark (§3) se fijaron con la campaña R07 de [#17](https://github.com/clevervi/Umbral/issues/17) ([evidencia](../research/runner-noise.md#6-campaña-r07-20-jobs)).
 
 ## 1. Protocolo común de experimento
 
@@ -56,10 +56,10 @@ Cada afirmación en docs, informes y PRs lleva una de estas etiquetas (campo `ev
 
 ## 3. Benchmarks
 
-1. **Mismo job, mismo runner.** Las comparaciones válidas se hacen dentro de un mismo job, intercalando baseline y candidato (ABAB…) para cancelar deriva. Resultados de runs distintos solo se comparan como tendencia y nunca como única evidencia.
-2. **Warmup** descartado (≥ 1 ⟨R07⟩) y **repeticiones** ≥ ⟨R07⟩ (provisional: 10).
+1. **Mismo job, mismo runner (obligatorio).** Todo veredicto que acepte o rechace un cambio procede de un A/B intercalado (ABAB…, ABBA… o aleatorizado) dentro de un mismo job. `ubuntu-latest` reparte los jobs entre modelos de CPU cuya mediana difiere hasta 3,8 veces en la misma carga. Resultados de runs distintos solo se comparan como tendencia y nunca como única evidencia.
+2. **Warmup:** ≥ 2 pares descartados. **Repeticiones:** ≥ 10 pares medidos.
 3. **Medición:** tiempo de pared con `perf_counter_ns`; memoria pico como RSS máximo del subproceso aislado; CPU de usuario/sistema; métricas del circuito (qubits, profundidad, número de puertas por tipo); precisión/fidelidad frente al motor de referencia cuando sea simulable.
-4. **Estadística:** test no paramétrico (Mann–Whitney U) **y** tamaño de efecto mínimo ⟨R07⟩ (provisional: 5 % en mediana). Veredicto: `improved`, `regressed` o `inconclusive`.
+4. **Estadística:** test no paramétrico (permutación pareada por cambio de signo en el A/B intercalado; Mann–Whitney U entre muestras independientes) **y** tamaño de efecto mínimo del 5 % en mediana. Con 10 pares, el efecto detectable con potencia ≥ 80 % es del 8 %: un cambio real del 5 % se acepta solo en torno a la mitad de las veces, así que `inconclusive` no demuestra ausencia de efecto. Veredicto: `improved`, `regressed` o `inconclusive`.
 5. **Una mejora se acepta** solo si: (a) pasa corrección, (b) es significativa con el tamaño de efecto mínimo, (c) se repite en ≥ 2 runs independientes, (d) no empeora otras métricas más allá de su tolerancia declarada.
 6. **Entorno:** se registra siempre; si la imagen del runner o el modelo de CPU difieren entre baseline y candidato, el veredicto es `inconclusive` salvo A/B en el mismo job.
 

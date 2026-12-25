@@ -1,14 +1,13 @@
 # Caracterización del ruido de medición en runners compartidos (R07, #17)
 
 Issue: [#17](https://github.com/clevervi/Umbral/issues/17) (`M0`, `R07`).  
-Estado: **diseño implementado, auditoría técnica corregida en rama y dos Smoke reales ejecutados; R07 NO está completado y la campaña de `J = 20` jobs NO se ha ejecutado**.  
-Los parámetros provisionales `warmup`, `repetitions` y `min_effect` de [METHODOLOGY.md](../methodology/METHODOLOGY.md) **no** se modifican hasta disponer de evidencia empírica de la campaña.
+Estado: **campaña de `J = 20` jobs ejecutada el 2026-12-24 (run [#51681996222](https://github.com/clevervi/Umbral/actions/runs/51681996222)) y parámetros fijados** en [METHODOLOGY.md §3](../methodology/METHODOLOGY.md#3-benchmarks). Resultados y decisión en la [sección 6](#6-campaña-r07-20-jobs); las secciones 1 a 5 describen el diseño y los Smoke previos.
 
 ## 1. Decisiones metodológicas aprobadas
 
-- **Campaña prevista (aún NO ejecutada):** `J = 20` jobs independientes en un único disparo manual de `ubuntu-latest` (x86_64). Arquitectura ARM64 fuera de esta primera campaña.
+- **Campaña:** `J = 20` jobs independientes en un único disparo manual de `ubuntu-latest` (x86_64). Arquitectura ARM64 fuera de esta primera campaña.
 - **Protocolo intra-job:** `W = 3` pares de warmup descartados (registrados aparte) y `K = 20` pares A/A medidos por workload (`40` mediciones cronometradas por workload/job) en orden `randomized_balanced` (`AB`/`BA` equilibrado y aleatorizado por `derive_seed`).
-- **Criterios inferenciales:** `alpha = 0.05` bilateral, potencia objetivo `0.80`; `min_effect = 5 %` permanece provisional.
+- **Criterios inferenciales:** `alpha = 0.05` bilateral, potencia objetivo `0.80`; `min_effect = 5 %`.
 - **Limitación temporal explícita:** un único disparo de `20` jobs caracteriza una ventana temporal limitada y no sustituye campañas separadas en distintos días para medir deriva temporal entre días.
 
 ## 2. Corrección estadística: emparejado vs. independiente
@@ -138,11 +137,69 @@ Muestras individuales medidas (`wall_s`, ms) y `cpu_s` (ms):
 
 ### Limitaciones y datos no disponibles
 
-- **Campaña empírica (`mode=campaign`, `J = 20` jobs):** **NO ejecutada**. No existen aún datos reales de variabilidad inter-job, `ICC(1,1)`, FPR A/A real ni proporción real de SKUs `EPYC` vs. `Xeon` en `ubuntu-latest`.
 - Un único job Smoke (`J = 1`) **no** permite estimar variabilidad inter-job, `ICC(1,1)`, calibración A/A ni potencia (`not_estimable`).
 - El pico puntual de `3,132 ms` en Smoke #1 (`quantum_ref_rt`) y el outlier leve de `26,769 ms` en Smoke #2 (`cpu_scalar_mix`, valla IQR muy estrecha `0,365 ms`) ilustran las limitaciones de `n = 6` muestras.
 - La clasificación de `mem_stream_triad` depende del LLC real expuesto por sysfs en cada runner (`main-memory-exceeding-llc` en EPYC `32 MiB`, `streaming-memory workload` en Xeon `480 MiB`). `analyze_noise_campaign` separa ambas clases en `strata` y marca como `not_estimable` cualquier inferencia global heterogénea.
 - El diseño de potencia asume log-normalidad e independencia intra-job; el ruido real de VMs compartidas puede presentar colas pesadas o deriva temporal entre días no capturada en una sola ejecución.
 - Los múltiplos de `10 ms` observados en Smoke #1/#2 corresponden únicamente al paso mínimo discreto observado de `os.times()` en los runners Linux evaluados; no prueban por sí solos la resolución exacta del kernel ni se generalizan a otras plataformas.
 - El workflow `.github/workflows/runner-noise.yml` declara exclusivamente `workflow_dispatch`.
-- **Estado de R07 (#17):** **NO completado**; campaña y aprobación final pendientes de revisión humana.
+
+## 6. Campaña R07 (20 jobs)
+
+- **Run:** [#51681996222](https://github.com/clevervi/Umbral/actions/runs/51681996222), `main` en `0ab5797deac6deccb92f6711630c0b37a498409b`, `root_seed = 170001`, `W = 3`, `K = 20`, imagen `ubuntu26` (`20261214.36.1`). Los 20 jobs son válidos y no falta ninguno.
+- **Datos:** [`runner-noise-campaign/`](runner-noise-campaign/) guarda los 20 registros originales, el [informe completo](runner-noise-campaign/report.md) y `SHA256SUMS.txt`. El análisis se rehace con:
+
+```bash
+uv run --locked python scripts/runner_noise.py analyze docs/research/runner-noise-campaign --root-seed 170001 --expected-jobs 20 --expected-run-id 51681996222 --expected-git-sha 0ab5797deac6deccb92f6711630c0b37a498409b --expected-root-seed 170001 --measure-result success --out-dir out/runner-noise
+```
+
+### Variabilidad
+
+Los jobs cayeron en 7 modelos de CPU: `EPYC 9V74` (7), `EPYC 7763` (4), `Xeon 6975P-C` (3), `EPYC 9V45` (2), `Xeon 8573C` (2), `Xeon 6973P-C` (1) y `Xeon 8370C` (1).
+
+| Workload | CV intra-job (mediana) | CV inter-job (todos los modelos) | CV inter-job dentro de un modelo | Mediana más lenta / más rápida entre modelos |
+|---|---:|---:|---:|---:|
+| `cpu_scalar_mix` | 1,71 % | 18,19 % | 0,08–6,54 % | 1,7 |
+| `mem_stream_triad` | 2,02 % | 39,85 % | 0,21–23,24 % | 3,8 |
+| `quantum_ref_rt` | 1,67 % | 22,75 % | 0,59–3,61 % | 2,2 |
+
+### Comparador real sobre los datos medidos
+
+Además del modelo de potencia del informe, se aplicó `compare_paired_samples` a todas las ventanas de `K` pares consecutivos de las 60 series (20 jobs × 3 cargas), multiplicando el brazo B por el efecto. Las ventanas se solapan, así que las proporciones son descriptivas.
+
+| Efecto aplicado a B | Veredicto contado | `K = 6` | `K = 10` | Series con < 80 % (`K = 10`) |
+|---:|---|---:|---:|---:|
+| 0 % (A/A) | cualquiera distinto de `inconclusive` | 0,3 % | 0,2 % | — |
+| +5 % | `regressed` | 50,0 % | 55,0 % | 41 / 60 |
+| +8 % | `regressed` | 94,3 % | 97,9 % | 2 / 60 |
+| −8 % | `improved` | 93,9 % | 99,7 % | 0 / 60 |
+| +10 % | `regressed` | 95,8 % | 98,5 % | 1 / 60 |
+
+Con los 20 pares completos, ninguna de las 60 comparaciones A/A dio `improved` ni `regressed`; una tuvo `p < 0,05`. En el modelo de potencia, el peor de los 15 estratos con al menos 2 jobs acepta un efecto del 8 % el 86 % de las veces con `K = 10` y el 77 % con `K = 8`.
+
+### Calentamiento
+
+Tiempo medio del par de warmup dividido por la mediana medida de su serie (60 series):
+
+| Par | Mediana | Percentil 90 | Series con > 3 % de exceso |
+|---:|---:|---:|---:|
+| 1.º | 1,032 | 1,092 | 31 |
+| 2.º | 1,004 | 1,034 | 9 |
+| 3.º | 1,003 | 1,027 | 4 |
+
+### Decisión
+
+| Parámetro | Valor | Motivo |
+|---|---|---|
+| Repeticiones | ≥ 10 pares | Primer `K` evaluado (6, 8, 10, 15, 20, 30) con potencia ≥ 80 % para un 8 % en todos los estratos analizados |
+| Warmup | ≥ 2 pares | El exceso típico desaparece tras el primero; el segundo reduce los casos con más del 3 % de 9 a 4 |
+| Efecto mínimo | 5 % en mediana | Sin falsos veredictos A/A con 20 pares; el efecto detectable con fiabilidad es del 8 % |
+| A/B intercalado en el mismo job | obligatorio | Entre jobs, el modelo de CPU cambia la mediana hasta 3,8 veces |
+
+### Límites de la campaña
+
+- Los 20 jobs arrancaron en unos 35 segundos: no se midió la variación entre horas ni entre días.
+- Ningún modelo de CPU llegó a 10 jobs y dos tuvieron uno solo, sin inferencia. Los resultados por estrato son exploratorios.
+- Un job concreto puede salir desfavorable: en el job 6, `mem_stream_triad` solo detectó un +10 % en el 9 % de las ventanas. La repetición en ≥ 2 runs (METHODOLOGY §3.5) sigue siendo necesaria.
+- Las cargas se miden dentro de un proceso. `ab.py` lanza subprocesos, cuyo ruido adicional no está incluido.
+- Solo x86_64; ARM64 no se ha medido.

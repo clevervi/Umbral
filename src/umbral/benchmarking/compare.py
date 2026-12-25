@@ -12,7 +12,7 @@ Implementa protocolos separados para diseños **independientes** y **emparejados
   análisis complementario de sensibilidad, estimación Hodges-Lehmann y bootstrap emparejado
   remuestreando índices de par conjuntamente.
 - Veredicto ``improved`` / ``regressed`` / ``inconclusive`` aplicando significación, tamaño de
-  efecto mínimo (provisional: 5 % hasta #17), compatibilidad de entorno (METHODOLOGY §3.6) y
+  efecto mínimo (5 %, fijado en #17), compatibilidad de entorno (METHODOLOGY §3.6) y
   corrección del candidato (METHODOLOGY §3.5).
 """
 
@@ -96,7 +96,7 @@ __all__ = [
 DEFAULT_ALPHA: Final = 0.05
 """Nivel de significación por defecto (tasa de falsos positivos < 5 %, #46)."""
 DEFAULT_MIN_EFFECT: Final = 0.05
-"""Tamaño de efecto mínimo relativo en mediana (METHODOLOGY §3, provisional hasta #17)."""
+"""Tamaño de efecto mínimo relativo en mediana (METHODOLOGY §3, fijado en #17)."""
 DEFAULT_SIGN_FLIP_MAX_EXACT: Final = 14
 DEFAULT_SIGN_FLIP_PERMUTATIONS: Final = 10_000
 _EXACT_MWU_MAX_PRODUCT: Final = 400
