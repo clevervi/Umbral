@@ -150,3 +150,11 @@ Si no coincide, esa combinación se marca como inválida y no publica umbral.
 ## A criterio de quien implemente
 
 Formato exacto de los registros, reutilización de los convertidores de circuitos de los motores y estilo de las gráficas.
+
+## Cambios durante la implementación
+
+- **Tolerancia de quimb MPS: `1e-6`.** UMBRAL lo configura con `cutoff = 1e-12`, que en amplitud equivale a un error de hasta `1e-6`. Con `cutoff = 0` coincide con la referencia hasta `1e-16`.
+- **`native` de Aer sin `transpile`.** Qiskit rechaza más de 63 qubits en MPS y calcula el tope del vector de estado sin mirar la precisión: son límites suyos, no del método.
+- **Fase `translate`.** En `native`, la conversión al formato de la biblioteca se mide aparte. Un fallo ahí no se atribuye al método.
+- **Stim con shots se busca como los métodos escalables**, con margen del 10 %: su memoria no crece como 2ⁿ.
+- **Huecos entre 16, 20, 22 y 24 qubits:** se rellenan, para que el umbral sea exacto.
