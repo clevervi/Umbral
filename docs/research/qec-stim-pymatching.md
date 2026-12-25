@@ -115,7 +115,32 @@ En ambos códigos, las distancias 1 y 3 sin ruido producen exactamente `0` error
 
 ---
 
-## 5. Comparación cualitativa con literatura y limitaciones
+## 5. Comparación con la literatura y limitaciones
+
+### Umbral publicado para el mismo modelo de ruido
+
+El [tutorial oficial de Stim v1.16.0](https://github.com/quantumlib/Stim/blob/v1.16.0/doc/getting_started.ipynb) (§9) usa el mismo circuito (`surface_code:rotated_memory_z`), los mismos cuatro parámetros de ruido iguales a `p`, las mismas distancias y PyMatching. Da un umbral de *"roughly 1%"*, medido como error lógico **por ronda** con `rounds = 3d`. Para varios circuitos de medida de síndrome y modelos de ruido, Stephens (2014) obtiene umbrales entre 0,502 % y 1,140 % por puerta.
+
+| Medida | Cruce `d = 3` / `5` | Cruce `d = 5` / `7` |
+|---|---|---|
+| `p_L` total, `rounds = d` (§4) | 0,6–0,8 % | 0,6–0,8 % |
+| `epsilon_L` por ronda, `rounds = d` (§4) | 1,0–1,2 % | 1,2–1,5 % |
+| `epsilon_L` por ronda, `rounds = 3d` (comprobación local) | 1,0–1,1 % | 1,0–1,1 % |
+
+Con la misma medida que el tutorial, el cruce coincide con el ~1 % publicado. El cruce de `p_L` total sale más bajo porque la distancia mayor acumula más rondas.
+
+La última fila se obtuvo en local el 2026-12-25 con 100 000 shots por punto, semilla 42, `stim==1.16.0` y `pymatching==2.4.0`; no procede de GitHub Actions. Los extremos son los puntos del barrido entre los que cambia el orden de las estimaciones centrales; en un extremo de cada cruce los IC 95 % se solapan. Valores de `epsilon_L`:
+
+| `d` | `p = 0,008` | `p = 0,009` | `p = 0,010` | `p = 0,011` | `p = 0,012` |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 0,01303 | 0,01611 | 0,01929 | 0,02311 | 0,02713 |
+| 5 | 0,01073 | 0,01474 | 0,01911 | 0,02413 | 0,02944 |
+| 7 | 0,00868 | 0,01313 | 0,01812 | 0,02448 | 0,03170 |
+
+Para el código de repetición no se encontró un umbral publicado con este mismo ruido, así que su cruce (5–6 %) queda sin contrastar.
+
+### Lectura y limitaciones
+
 
 - **Coherencia cualitativa con la literatura:** los cruces empíricos de `p_L` observados para `surface_code:rotated_memory_z` (`p ∈ [0,0060, 0,0080]`, `d ∈ {3, 5, 7}`) son consistentes cualitativamente con el régimen de circuito depolarizante uniforme decodificado por MWPM, teniendo en cuenta diferencias exactas de familia de código y modelo de ruido frente a Fowler et al. (2012, *surface code* no rotado bajo ruido de circuito estándar) y benchmarks modernos de Stim/PyMatching (Gidney 2021; Higgott y Gidney 2023, que también evalúan modelos tipo SI1000). Bajo umbral (`p = 0,0020`), pasar de `d = 3` a `d = 7` reduce `p_L` de `0,00276` a `0,00028` (~10×). En el código de repetición (que corrige errores de *bit-flip* `X` —y, bajo el canal depolarizante empleado, la componente `X` de los errores `Y`—, sin proteger frente a errores de fase `Z`), `p_L` cae de `0,00170` a `0,00006` en `p = 0,0050` y el cruce de `p_L` ocurre en `p ∈ [0,0500, 0,0600]`.
 - **No confundir cruces empíricos con umbrales asintóticos:** en un barrido con `rounds = d`, la distancia mayor acumula más rondas de error en la probabilidad total `p_L`, desplazando su cruce hacia valores de `p` más bajos que el umbral asintótico por ronda. A la inversa, los efectos de borde temporal desplazan el cruce de `epsilon_L` (por ejemplo, en la tabla del *surface code* de §4, `epsilon_L` cruza entre `p = 0,0100` y `p = 0,0150`: `d=3` vs `5` en `[0,0100, 0,0120]` y `d=5` vs `7` en `[0,0120, 0,0150]`).
@@ -149,5 +174,6 @@ uv run --locked python -m umbral.research.qec \
 
 - Gottesman, D. (1997). *Stabilizer Codes and Quantum Error Correction*. PhD thesis, Caltech — `arXiv:quant-ph/9705052`
 - Fowler, A. G., Mariantoni, M., Martinis, J. M., Cleland, A. N. (2012). *Surface codes: Towards practical large-scale quantum computation*. Phys. Rev. A 86, 032324 — `arXiv:1208.0928`
+- Stephens, A. M. (2014). *Fault-tolerant thresholds for quantum error correction with the surface code* — `arXiv:1311.5003`
 - Gidney, C. (2021). *Stim: a fast stabilizer circuit simulator*. Quantum 5, 497 — `doi:10.22331/q-2021-07-06-497`
 - Higgott, O., Gidney, C. (2023). *Sparse Blossom: correcting a million errors per core second with minimum-weight matching* — `arXiv:2303.15933`
