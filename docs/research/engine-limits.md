@@ -63,6 +63,8 @@ Menor umbral entre los circuitos medidos, a través de UMBRAL. [#204](https://gi
 
 Antes de [#204](https://github.com/clevervi/Umbral/issues/204), las reglas tenían además respaldos sin máximo para el vector de estado. Ahora todas tienen máximo y, por encima, la selección no propone motor. Los valores de quimb y el exacto de Stim son topes del código de UMBRAL: el método en sí llega más lejos.
 
+Estos techos son de **tiempo** (90 segundos en un runner estándar), no de memoria. Por eso `selection_rules.toml` los guarda en una clave aparte, `time_max_qubits`, y deja `max_qubits` para el dominio de cada regla y los topes del código. En una máquina más rápida o sin límite de tiempo, `SelectionConstraints(apply_time_ceilings=False)` o `umbral run --engine auto --no-time-ceilings` los ignoran. Lo único que sigue limitando entonces es el presupuesto de memoria y el tope duro de cada motor (24 qubits en la referencia NumPy).
+
 ## Límites de la medición
 
 - Una sola ventana temporal. Cada job recibió la CPU que le tocó, y los umbrales por tiempo dependen de ella.
