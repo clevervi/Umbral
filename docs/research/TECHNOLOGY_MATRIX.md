@@ -27,7 +27,7 @@ Memoria = 2ⁿ × bytes por amplitud: complex128 = 16 B, complex64 = 8 B. n = 28
 | Herramienta (versión) | Licencia | Función | Alternativa considerada | Decisión |
 |---|---|---|---|---|
 | Python (3.12/3.13 candidatos) | PSF | Orquestación | — | Versión final en [#14](https://github.com/clevervi/Umbral/issues/14) |
-| uv 0.13.13 | MIT / Apache-2.0 | Entornos, lockfile, extras, caché en CI | pip-tools, Poetry, PDM | **Adoptar** ([UMBRAL-0003](../decisions/UMBRAL-0003-toolchain-python.md)) |
+| uv 0.14.0 | MIT / Apache-2.0 | Entornos, lockfile, extras, caché en CI | pip-tools, Poetry, PDM | **Adoptar** ([UMBRAL-0003](../decisions/UMBRAL-0003-toolchain-python.md)) |
 | Ruff 0.17.6 | MIT | Lint + formato | Black + Flake8 + isort | **Adoptar** |
 | Pyright 1.1.414 | MIT | Tipos (strict en `src/`) | mypy 2.4.1 | **Adoptar Pyright** (inferencia más estricta, sin plugins necesarios); mypy descartado para no duplicar |
 | pytest 9.2.0 + Hypothesis 6.170.x | MIT / MPL-2.0 | Tests unitarios y de propiedades | unittest | **Adoptar** |
