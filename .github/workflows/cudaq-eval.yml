@@ -1,7 +1,8 @@
 # Evaluación de CUDA-Q en CPU (target qpp-cpu) frente a qsim y Aer (#36).
 # Validación contra el motor de referencia, techo de qubits con el protocolo de #13 y A/B
-# intercalado en el mismo job (METHODOLOGY §3). Nunca cron. Corre en el PR que cambia el script o
-# este workflow, con token de solo lectura y sin secretos, y a mano con workflow_dispatch.
+# intercalado en el mismo job (METHODOLOGY §3). Nunca cron. En el PR que cambia el script o este
+# workflow solo corre `validate` (unos minutos); la campaña completa (techos y A/B, hasta una hora
+# por job) solo a mano con workflow_dispatch. Token de solo lectura y sin secretos.
 # CUDA-Q no está en uv.lock (no es dependencia de UMBRAL): se instala con versión fija.
 # Cada job emite su resultado como anotación `cudaq-eval`, legible con la API de check-runs.
 name: cudaq-eval
@@ -32,18 +33,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task:
-          - validate
-          - ceiling ghz
-          - ceiling qft
-          - ceiling layers8
-          - ceiling layersn
-          - compare qft 12
-          - compare qft 16
-          - compare qft 20
-          - compare layers8 12
-          - compare layers8 16
-          - compare layers8 20
+        # En pull_request solo la validación; la campaña completa, con workflow_dispatch.
+        task: ${{ github.event_name == 'pull_request' && fromJSON('["validate"]') || fromJSON('["validate", "ceiling ghz", "ceiling qft", "ceiling layers8", "ceiling layersn", "compare qft 12", "compare qft 16", "compare qft 20", "compare layers8 12", "compare layers8 16", "compare layers8 20"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
