@@ -203,3 +203,59 @@ Tiempo medio del par de warmup dividido por la mediana medida de su serie (60 se
 - Un job concreto puede salir desfavorable: en el job 6, `mem_stream_triad` solo detectó un +10 % en el 9 % de las ventanas. La repetición en ≥ 2 runs (METHODOLOGY §3.5) sigue siendo necesaria.
 - Las cargas se miden dentro de un proceso. `ab.py` lanza subprocesos, cuyo ruido adicional no está incluido.
 - Solo x86_64; ARM64 no se ha medido.
+
+## 7. Dependencia y heterogeneidad entre jobs (R07-b)
+
+Issue [#208](https://github.com/clevervi/Umbral/issues/208). Análisis de los mismos 20 registros de la campaña R07, sin mediciones nuevas, con [`umbral.benchmarking.noise_dependence`](../../src/umbral/benchmarking/noise_dependence.py). Resultados completos en [`dependence.md`](runner-noise-campaign/dependence.md) y [`dependence.json`](runner-noise-campaign/dependence.json), incluidos en `SHA256SUMS.txt`. Se regeneran con:
+
+```bash
+uv run --locked python scripts/runner_noise_dependence.py docs/research/runner-noise-campaign --seed 170001 --expected-jobs 20 --out-dir out/runner-noise-dependence
+```
+
+### Qué se comprueba
+
+El análisis de R07 (§6) supone tres cosas que no había medido:
+
+- **Que los contrastes `d_i = ln(B_i/A_i)` de un job son independientes entre sí.** R07 publica la autocorrelación de la serie cronológica y de las medias de par, no la de `d_i`.
+- **Que los jobs son intercambiables.** El remuestreo de sensibilidad junta los `d_i` de todos los jobs, centrados y con signo aleatorio.
+- **Que la incertidumbre de la potencia es solo de Monte Carlo.** `sigma_paired_log` no tenía intervalo.
+
+### Resultados
+
+| Carga | AC1 de `d_i`: media (nula) | Jobs con AC1 distinta de su permutación (p < 0,05) | Sesgo A/A: jobs con p < 0,05 | SD de `d` por job: mediana / máx. | `sigma_paired_log` (IC 95 % por jobs) |
+|---|---:|---:|---:|---:|---:|
+| `cpu_scalar_mix` | 0,023 (−0,049), p = 0,07 | 2 de 20 | 0 de 20 | 1,6 % / 5,8 % | 2,02 % [1,43, 2,49] |
+| `mem_stream_triad` | −0,088 (−0,049), p = 0,36 | **5 de 20** (binomial p = 0,003) | 1 de 20 (p = 0,64) | 2,0 % / **11,0 %** (p = 0,0005) | 2,66 % [1,38, 3,86] |
+| `quantum_ref_rt` | −0,096 (−0,050), p = 0,26 | 1 de 20 | 0 de 20 | 1,8 % / 4,6 % | 1,60 % [1,19, 1,97] |
+
+- **Dependencia serial.** La AC1 media de `d_i` no se distingue de la de los mismos pares barajados en ninguna carga. En `mem_stream_triad`, 5 jobs tienen una AC1 propia (3 positivas y 2 negativas): hay dependencia en algunos jobs, pero sin un signo común. Con 20 pares, cada AC1 tiene un error típico en torno a 0,2: es un indicio, no una medida precisa.
+- **Sesgo A/A.** Ningún indicio de que A y B difieran dentro de un job: 1 de 60 combinaciones de job y carga da p < 0,05, menos de las 3 esperables por azar.
+- **Nivel de ruido.** En `mem_stream_triad`, el ruido cambia mucho de un job a otro: el job 6 tiene una SD de `d` del 11 %, 5,6 veces la mediana. Esa diferencia persiste entre jobs del mismo modelo de CPU (p = 0,011), así que no la explica el modelo. En las otras dos cargas, la variación es compatible con el azar.
+- **Incertidumbre de `sigma_paired_log`.** Con bootstrap por jobs, el intervalo del 95 % va de −29 % a +23 % de la estimación en `cpu_scalar_mix` y de −48 % a +45 % en `mem_stream_triad`.
+
+### Sensibilidad por job frente al remuestreo conjunto
+
+Veredictos correctos con `K = 10` pares (efecto 0: `inconclusive`; efecto > 0: `regressed`). «Ventanas» son todas las series de 10 pares consecutivos reales de cada job, con el efecto sumado a B.
+
+| Carga | Efecto | Remuestreo de R07 | Ventanas: media | Peor job | Jobs con < 80 % |
+|---|---:|---:|---:|---:|---:|
+| `cpu_scalar_mix` | 8 % | 99,6 % | 100 % | 100 % | 0 |
+| `mem_stream_triad` | 0 % | 100 % | 99,5 % | 90,9 % (job 6) | — |
+| `mem_stream_triad` | 8 % | 99,6 % | 93,6 % | 0 % (job 6) | 2 (jobs 6 y 10) |
+| `mem_stream_triad` | 10 % | 99,9 % | 95,5 % | 9,1 % (job 6) | 1 |
+| `quantum_ref_rt` | 8 % | 100 % | 100 % | 100 % | 0 |
+
+El remuestreo conjunto acierta en la media, pero reparte el ruido del job 6 entre todos: no deja ver que un job ruidoso puede no detectar ni un 10 % y dar algún veredicto falso sin efecto. Con `K = 8`, `quantum_ref_rt` ya tiene un job por debajo del 80 % para un 8 % (61,5 %).
+
+### Qué se puede afirmar
+
+- Con ≥ 10 pares intercalados en el mismo job, un efecto del 8 % se detecta en todas las ventanas de todos los jobs en las cargas de CPU (`cpu_scalar_mix` y `quantum_ref_rt`).
+- En la carga limitada por memoria, la potencia del 80 % para un 8 % se cumple en 18 de 20 jobs, no en todos. La causa es un nivel de ruido muy distinto entre jobs, no un sesgo entre brazos ni una dependencia serial común.
+- Los parámetros de METHODOLOGY §3 se mantienen. Esto refuerza la exigencia de repetir en ≥ 2 runs independientes (§3.5), porque un solo job no basta: un job ruidoso falla de forma sistemática, no por azar.
+
+### Límites
+
+- Los mismos 20 jobs de una sola ventana de unos 35 segundos: la heterogeneidad entre horas o días puede ser mayor.
+- Las ventanas de un mismo job se solapan. Sus proporciones describen el job, no son ensayos independientes.
+- La prueba de sesgo por job tiene poca potencia con 20 pares cuando el job es ruidoso. «Sin indicio de sesgo» no demuestra que no lo haya.
+- No se ha cambiado `noise.py`. Sus diagnósticos y su sensibilidad empírica siguen calculándose como antes. Este análisis los complementa, no los sustituye.
