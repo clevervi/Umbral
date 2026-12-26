@@ -6,7 +6,7 @@ Campaña de 11 jobs del 2026-12-26 en runners estándar `ubuntu-latest` (4 vCPU)
 
 ## Resumen
 
-**En CPU, CUDA-Q es más lento que qsim y Aer en todos los casos medidos, y llega a menos qubits.** Con 20 qubits tarda entre 104 y 849 veces más. En 90 segundos resuelve entre 19 y 24 qubits; Aer y qsim, entre 26 y 30. No aporta nada que UMBRAL no tenga ya: no se integra (ver [UMBRAL-0017](../decisions/UMBRAL-0017-cuda-q-en-cpu.md)).
+**Con el target `qpp-cpu`, CUDA-Q `0.17.0` es más lento que qsim y Aer en todos los casos medidos, y llega a menos qubits.** Con 20 qubits tarda entre 104 y 849 veces más. En 90 segundos resuelve entre 19 y 24 qubits; Aer y qsim, entre 26 y 30. En estos circuitos no aporta nada que UMBRAL no tenga ya, así que no se integra (ver [UMBRAL-0017](../decisions/UMBRAL-0017-cuda-q-en-cpu.md)). La campaña no mide los targets de GPU ni otras versiones de CUDA-Q.
 
 ## Qué se midió
 

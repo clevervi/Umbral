@@ -1,4 +1,4 @@
-# UMBRAL-0017 — No integrar CUDA-Q en CPU
+# UMBRAL-0017 — No integrar CUDA-Q con el target `qpp-cpu`
 
 - Estado: Aceptada
 - Fecha: 2026-12-26
@@ -33,7 +33,9 @@ Faltaba el rendimiento. La campaña de [`docs/research/cudaq-cpu.md`](../researc
 
 ## Justificación
 
-El criterio de #36 es si CUDA-Q aporta valor en runners sin GPU. Los datos dicen que no: en el mismo job es más lento que qsim y Aer en todos los circuitos y tamaños medidos, y resuelve menos qubits en el mismo tiempo. Su ventaja está en GPU, que UMBRAL no puede usar sin coste.
+El criterio de #36 es si CUDA-Q aporta valor en runners sin GPU. Los datos dicen que no: en el mismo job es más lento que qsim y Aer en todos los circuitos y tamaños medidos, y resuelve menos qubits en el mismo tiempo.
+
+**Alcance.** La decisión vale para CUDA-Q `0.17.0` con el target `qpp-cpu`, en runners estándar de 4 vCPU y con los circuitos de #13 (GHZ, QFT y capas aleatorias de hasta 24 qubits). No dice nada de sus targets de GPU, que esta campaña no mide, ni de otras versiones.
 
 ## Consecuencias
 

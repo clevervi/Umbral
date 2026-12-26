@@ -20,7 +20,7 @@ Las decisiones arquitectónicas se registran como `UMBRAL-NNNN-titulo-corto.md` 
 | [UMBRAL-0014](UMBRAL-0014-espacio-de-busqueda-y-objetivos.md) | Espacio de búsqueda declarativo, allowlist y objetivos con corrección obligatoria | Aceptada |
 | [UMBRAL-0015](UMBRAL-0015-optimizacion-bayesiana-tpe-nativa.md) | Optimización bayesiana (TPE) nativa solo con biblioteca estándar | Aceptada |
 | [UMBRAL-0016](UMBRAL-0016-biblioteca-pqc.md) | Selección de bibliotecas PQC para ML-DSA (FIPS 204) y SLH-DSA (FIPS 205) | Aceptada |
-| [UMBRAL-0017](UMBRAL-0017-cuda-q-en-cpu.md) | No integrar CUDA-Q en CPU | Aceptada |
+| [UMBRAL-0017](UMBRAL-0017-cuda-q-en-cpu.md) | No integrar CUDA-Q con el target `qpp-cpu` | Aceptada |
 
 ## Plantilla
 
