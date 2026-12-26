@@ -61,4 +61,4 @@ La diferencia crece con el tamaño: de 12 a 20 qubits, el tiempo de qsim y Aer s
 (cd docs/research/cudaq-cpu-campaign && sha256sum -c SHA256SUMS.txt)
 ```
 
-La campaña se repite lanzando `cudaq-eval.yml` a mano desde Actions. También corre en cualquier PR que cambie el script o el workflow. Para evaluar otra versión de CUDA-Q, basta con cambiar `CUDAQ_VERSION` en el workflow.
+La campaña se repite lanzando `cudaq-eval.yml` a mano desde Actions. En un PR que cambie el script o el workflow solo corre la validación contra el motor de referencia, para no repetir los 10 jobs de medición (techos de hasta 45 minutos y A/B) en cada push. Para evaluar otra versión de CUDA-Q, basta con cambiar `CUDAQ_VERSION` en el workflow.
