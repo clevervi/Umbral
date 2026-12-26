@@ -21,7 +21,7 @@ classifiers = [
 ]
 
 # Motores como extras opcionales (UMBRAL-0004, UMBRAL-0010). Cotas inferiores en las versiones
-# verificadas por #12; las exactas viven en uv.lock. CUDA-Q no tiene extra hasta que #36 lo justifique.
+# verificadas por #12; las exactas viven en uv.lock. CUDA-Q no tiene extra: con qpp-cpu no aporta (UMBRAL-0017).
 [project.optional-dependencies]
 qsim = ["cirq-core>=1.7.0", "qsimcirq>=0.22.1"]
 aer = ["qiskit>=2.6.3", "qiskit-aer>=0.18.4"]
