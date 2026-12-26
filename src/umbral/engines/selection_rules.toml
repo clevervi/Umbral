@@ -2,6 +2,13 @@
 # Se evalúan en orden: la primera regla que coincide con las características del circuito,
 # está disponible en el entorno y cabe en el presupuesto de memoria gana.
 # Archivo candidato a refinamiento basado en evidencia en M6 (#48, #53).
+#
+# Los max_qubits salen de la campaña del techo de qubits (#13, #204): el mayor número de qubits
+# que el motor resolvió 3 de 3 veces en 90 segundos, en un runner estándar, con todos los
+# circuitos medidos (GHZ, QFT y capas). Ver docs/research/engine-limits.md. Cuando el modo
+# exacto (sin shots) y el muestreo tienen máximos distintos, hay una regla por modo
+# (require_shots = false / true). Por encima de todos los máximos la selección no propone
+# motor (NoFeasibleEngineError): la regla de respaldo de cada motor también tiene máximo.
 
 [selection]
 schema_version = 1
@@ -10,6 +17,7 @@ schema_version = 1
 name = "clifford_large_stim"
 clifford = true
 min_qubits = 16
+max_qubits = 1216
 require_shots = true
 engine = "stim"
 method = "stabilizer"
@@ -28,15 +36,27 @@ rationale = "circuito Clifford: simulador de estabilizadores Stim"
 [[rule]]
 name = "clifford_aer_stabilizer"
 clifford = true
-max_qubits = 30
+max_qubits = 24
+require_shots = false
 engine = "aer"
 method = "stabilizer"
 precision = "complex128"
-rationale = "circuito Clifford: respaldo stabilizer en Qiskit Aer"
+rationale = "circuito Clifford exacto: respaldo stabilizer en Qiskit Aer"
+
+[[rule]]
+name = "clifford_aer_stabilizer_shots"
+clifford = true
+max_qubits = 25
+require_shots = true
+engine = "aer"
+method = "stabilizer"
+precision = "complex128"
+rationale = "circuito Clifford con shots: respaldo stabilizer en Qiskit Aer"
 
 [[rule]]
 name = "shallow_large_tn"
 min_qubits = 21
+max_qubits = 24
 max_depth = 20
 engine = "tn"
 method = "tn-contract"
@@ -46,24 +66,47 @@ rationale = "circuito ancho y poco profundo: contracción de redes tensoriales"
 [[rule]]
 name = "statevector_aer"
 min_qubits = 15
-max_qubits = 28
+max_qubits = 25
+require_shots = false
 engine = "aer"
 method = "statevector"
 precision = "complex128"
-rationale = "circuito general mediano/grande: statevector C++ en Qiskit Aer"
+rationale = "circuito general mediano/grande exacto: statevector C++ en Qiskit Aer"
 
 [[rule]]
 name = "statevector_qsim"
 min_qubits = 15
-max_qubits = 28
+max_qubits = 25
+require_shots = false
 engine = "qsim"
 method = "statevector"
 precision = "complex64"
-rationale = "circuito general mediano/grande: statevector SIMD complex64 en qsim"
+rationale = "circuito general mediano/grande exacto: statevector SIMD complex64 en qsim"
+
+[[rule]]
+name = "statevector_aer_shots"
+min_qubits = 15
+max_qubits = 26
+require_shots = true
+engine = "aer"
+method = "statevector"
+precision = "complex128"
+rationale = "circuito general mediano/grande con shots: statevector C++ en Qiskit Aer"
+
+[[rule]]
+name = "statevector_qsim_shots"
+min_qubits = 15
+max_qubits = 28
+require_shots = true
+engine = "qsim"
+method = "statevector"
+precision = "complex64"
+rationale = "circuito general mediano/grande con shots: statevector SIMD complex64 en qsim"
 
 [[rule]]
 name = "mps_aer"
 min_qubits = 18
+max_qubits = 23
 engine = "aer"
 method = "mps"
 precision = "complex128"
@@ -72,6 +115,7 @@ rationale = "circuito ancho fuera de presupuesto statevector: MPS en Qiskit Aer"
 [[rule]]
 name = "mps_tn"
 min_qubits = 18
+max_qubits = 24
 engine = "tn"
 method = "mps"
 precision = "complex128"
@@ -87,20 +131,23 @@ rationale = "circuito pequeño: motor de referencia NumPy exacto"
 
 [[rule]]
 name = "statevector_aer_any"
+max_qubits = 14
 engine = "aer"
 method = "statevector"
 precision = "complex128"
-rationale = "respaldo general statevector en Qiskit Aer"
+rationale = "respaldo statevector en Qiskit Aer para circuitos pequeños"
 
 [[rule]]
 name = "statevector_qsim_any"
+max_qubits = 14
 engine = "qsim"
 method = "statevector"
 precision = "complex64"
-rationale = "respaldo general statevector complex64 en qsim"
+rationale = "respaldo statevector complex64 en qsim para circuitos pequeños"
 
 [[rule]]
 name = "statevector_reference_fallback"
+max_qubits = 23
 engine = "reference"
 method = "statevector"
 precision = "complex128"

@@ -44,9 +44,11 @@ UMBRAL estima menos memoria de la que usa. Pico medido con QFT de 25 qubits, por
 
 La diferencia no aparece con GHZ, que solo tiene dos resultados con probabilidad distinta de cero. A 199 bytes por estado, 27 qubits necesitarían unos 25 GiB: ese circuito no cabe en el runner aunque la estimación lo acepte.
 
+**Corregido en [#204](https://github.com/clevervi/Umbral/issues/204).** [`umbral.engines.memory`](../../src/umbral/engines/memory.py) estima con los bytes por estado medidos aquí, por motor, método y modo: el máximo de `(pico - base del job) / 2ⁿ` desde 22 qubits (20 en Stim exacto). La base del job, el intérprete y las bibliotecas importadas (de 62 a 208 MiB), ya está ocupada cuando se estima. Con QFT de 25 qubits quedan 198 bytes por estado en Aer y 206 en qsim, frente a 195 y 203 medidos sin la base.
+
 ## Umbrales propuestos
 
-Menor umbral entre los circuitos medidos, a través de UMBRAL. **Son una propuesta: `selection_rules.toml` no cambia aquí.**
+Menor umbral entre los circuitos medidos, a través de UMBRAL. [#204](https://github.com/clevervi/Umbral/issues/204) los aplica en `selection_rules.toml`; la columna «Regla actual» es la de antes de ese cambio.
 
 | Combinación | Exacto | Con muestreo | Regla actual |
 |---|---:|---:|---:|
@@ -58,7 +60,7 @@ Menor umbral entre los circuitos medidos, a través de UMBRAL. **Son una propues
 | Aer, estabilizadores | 24 | 25 | 30 |
 | Stim, estabilizadores | 20 | 1216 | 20 exacto; sin máximo con muestreo |
 
-Las reglas tienen además respaldos sin máximo para el vector de estado. Los valores de quimb y el exacto de Stim son topes del código de UMBRAL: el método en sí llega más lejos.
+Antes de [#204](https://github.com/clevervi/Umbral/issues/204), las reglas tenían además respaldos sin máximo para el vector de estado. Ahora todas tienen máximo y, por encima, la selección no propone motor. Los valores de quimb y el exacto de Stim son topes del código de UMBRAL: el método en sí llega más lejos.
 
 ## Límites de la medición
 
