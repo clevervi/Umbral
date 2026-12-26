@@ -468,6 +468,7 @@ def _resolve_auto_engine(
         shots=execution.shots,
         method=args.method,
         precision=args.precision,
+        apply_time_ceilings=not getattr(args, "no_time_ceilings", False),
     )
     selected = select_backend(circuit, registry=eng_registry, env=env, constraints=constraints)
     updated = ExecutionConfig(
@@ -650,6 +651,14 @@ def _add_bench_parser(subcommands: Any) -> None:
     bench_p.add_argument("--shots", type=int, default=None, help="Número de disparos (muestreo).")
     bench_p.add_argument(
         "--exact", action="store_true", help="Fuerza cálculo exacto de probabilidades (shots=None)."
+    )
+    bench_p.add_argument(
+        "--no-time-ceilings",
+        action="store_true",
+        help=(
+            "Con --engine auto, ignora los techos de qubits medidos en 90 s en un runner "
+            "estándar (#13); la memoria sigue limitando."
+        ),
     )
     bench_p.add_argument(
         "--in-process",
@@ -927,6 +936,14 @@ def add_subcommands(subcommands: Any) -> None:
     run_p.add_argument("--shots", type=int, default=None, help="Número de disparos (muestreo).")
     run_p.add_argument(
         "--exact", action="store_true", help="Fuerza cálculo exacto de probabilidades (shots=None)."
+    )
+    run_p.add_argument(
+        "--no-time-ceilings",
+        action="store_true",
+        help=(
+            "Con --engine auto, ignora los techos de qubits medidos en 90 s en un runner "
+            "estándar (#13); la memoria sigue limitando."
+        ),
     )
     run_p.add_argument("--repetitions", type=int, default=None, help="Número de repeticiones.")
     run_p.add_argument(
