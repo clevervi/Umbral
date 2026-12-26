@@ -1,0 +1,90 @@
+# Evaluación de CUDA-Q en CPU (target qpp-cpu) frente a qsim y Aer (#36).
+# Validación contra el motor de referencia, techo de qubits con el protocolo de #13 y A/B
+# intercalado en el mismo job (METHODOLOGY §3). Nunca cron. Corre en el PR que cambia el script o
+# este workflow, con token de solo lectura y sin secretos, y a mano con workflow_dispatch.
+# CUDA-Q no está en uv.lock (no es dependencia de UMBRAL): se instala con versión fija.
+# Cada job emite su resultado como anotación `cudaq-eval`, legible con la API de check-runs.
+name: cudaq-eval
+
+on:
+  pull_request:
+    paths:
+      - scripts/cudaq_eval.py
+      - .github/workflows/cudaq-eval.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cudaq-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CUDAQ_VERSION: "0.17.0"
+
+jobs:
+  measure:
+    name: ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        task:
+          - validate
+          - ceiling ghz
+          - ceiling qft
+          - ceiling layers8
+          - ceiling layersn
+          - compare qft 12
+          - compare qft 16
+          - compare qft 20
+          - compare layers8 12
+          - compare layers8 16
+          - compare layers8 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Instalar UMBRAL, qsim, Aer y CUDA-Q
+        run: |
+          uv sync --locked --no-dev --extra aer --extra qsim
+          uv pip install "cudaq==${CUDAQ_VERSION}"
+
+      - name: Medir
+        env:
+          TASK: ${{ matrix.task }}
+        run: |
+          read -r -a words <<< "$TASK"
+          name="$(IFS=-; echo "${words[*]}")"
+          echo "RESULT=out/${name}.json" >> "$GITHUB_ENV"
+          case "${words[0]}" in
+            validate) args=(validate) ;;
+            ceiling) args=(ceiling "${words[1]}" --deadline-s 2700) ;;
+            compare) args=(compare "${words[1]}" "${words[2]}") ;;
+            *) echo "tarea desconocida: $TASK" >&2; exit 2 ;;
+          esac
+          uv run --locked --no-sync python scripts/cudaq_eval.py "${args[@]}" --out "out/${name}.json"
+
+      - name: Publicar anotaciones
+        if: ${{ !cancelled() && hashFiles('out/*.json') != '' }}
+        run: |
+          uv run --locked --no-sync python scripts/cudaq_eval.py annotate "$RESULT"
+          { echo '```json'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: cudaq-eval-${{ strategy.job-index }}
+          path: out/
+          retention-days: 14
+          if-no-files-found: warn
