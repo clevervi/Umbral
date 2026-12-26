@@ -44,7 +44,7 @@ UMBRAL estima menos memoria de la que usa. Pico medido con QFT de 25 qubits, por
 
 La diferencia no aparece con GHZ, que solo tiene dos resultados con probabilidad distinta de cero. A 199 bytes por estado, 27 qubits necesitarían unos 25 GiB: ese circuito no cabe en el runner aunque la estimación lo acepte.
 
-**Corregido en [#204](https://github.com/clevervi/Umbral/issues/204).** [`umbral.engines.memory`](../../src/umbral/engines/memory.py) estima con los bytes por estado medidos aquí, por motor, método y modo: el máximo de `(pico - base del job) / 2ⁿ` desde 22 qubits (20 en Stim exacto). La base del job, el intérprete y las bibliotecas importadas (de 62 a 208 MiB), ya está ocupada cuando se estima. Con QFT de 25 qubits quedan 198 bytes por estado en Aer y 206 en qsim, frente a 195 y 203 medidos sin la base.
+**Corregido en [#204](https://github.com/clevervi/Umbral/issues/204).** [`umbral.engines.memory`](../../src/umbral/engines/memory.py) estima con lo medido aquí, por motor, método y modo: los bytes por estado son el máximo de `(pico - base del job) / 2ⁿ` desde 22 qubits (20 en Stim exacto), y se suma el import de la biblioteca del motor. La base del job es el intérprete con la biblioteca ya importada. El intérprete (63 MiB, la base del motor de referencia) ya está ocupado cuando se estima. El import no: los adaptadores cargan la biblioteca al ejecutar, y cuesta 83 MiB en Aer, 146 en qsim, 136 en quimb y menos de 1 en Stim. Con QFT de 25 qubits quedan 198 bytes por estado en Aer y 206 en qsim, frente a 195 y 203 medidos sin la base.
 
 ## Umbrales propuestos
 
@@ -59,6 +59,7 @@ Menor umbral entre los circuitos medidos, a través de UMBRAL. [#204](https://gi
 | quimb, contracción | 24 | 24 | sin máximo |
 | Aer, estabilizadores | 24 | 25 | 30 |
 | Stim, estabilizadores | 20 | 1216 | 20 exacto; sin máximo con muestreo |
+| Referencia NumPy, vector de estado `complex128` | 23 | 23 | 20 en la regla de circuitos pequeños; sin máximo en el respaldo |
 
 Antes de [#204](https://github.com/clevervi/Umbral/issues/204), las reglas tenían además respaldos sin máximo para el vector de estado. Ahora todas tienen máximo y, por encima, la selección no propone motor. Los valores de quimb y el exacto de Stim son topes del código de UMBRAL: el método en sí llega más lejos.
 

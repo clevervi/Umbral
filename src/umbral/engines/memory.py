@@ -9,9 +9,14 @@ Las estimaciones analíticas anteriores se quedaban cortas hasta 8 veces en modo
 ``(pico de RSS - RSS base del job) / 2ⁿ`` en
 ``docs/research/engine-limits-campaign/jobs/`` (run 51825216979), redondeado hacia arriba:
 
-- **Pico menos base.** La base es el menor pico de cada job: el intérprete y las bibliotecas ya
-  importadas. Esa memoria ya está ocupada cuando se estima y ``MemAvailable`` no la cuenta, así
-  que no forma parte de lo que el circuito pide.
+- **Pico menos base.** La base es el menor pico de cada job: el intérprete, UMBRAL y la
+  biblioteca del motor ya importada. ``MemAvailable`` no cuenta lo que el proceso ya ocupa, así
+  que el intérprete no forma parte de lo que el circuito pide.
+- **Más el import del motor** (:data:`IMPORT_BYTES`). Los adaptadores importan su biblioteca al
+  ejecutar, no al estimar: en un proceso que todavía no la ha cargado, esa memoria también sale
+  de ``MemAvailable``. Se mide como la mayor base de los jobs del motor menos la del motor de
+  referencia (63 MiB), que no importa nada al ejecutar. Si la biblioteca ya estaba importada,
+  la estimación queda por encima de lo necesario en esa cantidad.
 - **Desde 22 qubits** (20 en Stim exacto, su tope de código). Por debajo, las asignaciones fijas
   pesan más que el estado y el cociente no representa el crecimiento.
 - **Sin margen extra.** El margen lo da :data:`~umbral.engines.base.MEMORY_SAFETY_FRACTION`.
@@ -29,7 +34,7 @@ from typing import Final
 
 from umbral.core.contracts import EngineOptions
 
-__all__ = ["BYTES_PER_STATE", "MEASURED_RUN_ID", "measured_dense_bytes"]
+__all__ = ["BYTES_PER_STATE", "IMPORT_BYTES", "MEASURED_RUN_ID", "measured_dense_bytes"]
 
 MEASURED_RUN_ID: Final = 51825216979
 """Run de GitHub Actions de la campaña de la que salen los valores."""
@@ -57,8 +62,26 @@ BYTES_PER_STATE: Final[Mapping[tuple[str, str, bool], int]] = MappingProxyType(
 )
 
 
+_MIB: Final = 2**20
+
+IMPORT_BYTES: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        # Mayor base de los jobs del motor menos la base del motor de referencia, en MiB
+        # enteros redondeados hacia arriba.
+        "aer": 83 * _MIB,  # qiskit + qiskit-aer: 82,9 MiB
+        "qsim": 146 * _MIB,  # cirq + qsimcirq: 145,1 MiB
+        "reference": 0,  # no importa nada al ejecutar: usa NumPy, que UMBRAL ya ha cargado
+        "stim": 0,  # su base queda dentro de la variación entre jobs (menos de 1 MiB)
+        "tn": 136 * _MIB,  # quimb + cotengra: 135,0 MiB
+    }
+)
+"""Memoria que ocupa importar la biblioteca de cada motor, medida en la misma campaña."""
+
+
 def measured_dense_bytes(engine: str, num_qubits: int, opts: EngineOptions) -> int:
     """Memoria prevista de ``engine`` con las 2ⁿ probabilidades o amplitudes, según la campaña.
+
+    Incluye el import de la biblioteca del motor (:data:`IMPORT_BYTES`).
 
     La precisión no cambia el factor: Aer midió lo mismo con ``complex64`` y ``complex128``, y en
     los demás motores se usa el valor de la precisión medida, que es la mayor.
@@ -68,4 +91,4 @@ def measured_dense_bytes(engine: str, num_qubits: int, opts: EngineOptions) -> i
         per_state = BYTES_PER_STATE[key]
     except KeyError:
         raise ValueError(f"sin medición de memoria para {key!r}") from None
-    return per_state * (2**num_qubits)
+    return per_state * (2**num_qubits) + IMPORT_BYTES[engine]

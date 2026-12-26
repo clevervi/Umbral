@@ -383,3 +383,19 @@ def test_mps_and_reference_fallbacks_stop_at_their_maxima(shots: int | None, n: 
     assert pick(n + 1) == "mps_tn"
     with pytest.raises(NoFeasibleEngineError):
         pick(n + 2)
+
+
+def test_reference_fallback_stops_at_23_qubits() -> None:
+    """Solo con el motor de referencia: hasta 20 la regla pequeña, hasta 23 el respaldo."""
+    registry = EngineRegistry(
+        [RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine")]
+    )
+
+    def pick(qubits: int) -> str:
+        return select_backend(_deep(qubits), registry=registry, env=_HUGE).rule_name
+
+    assert pick(20) == "statevector_reference_small"
+    assert pick(21) == "statevector_reference_fallback"
+    assert pick(23) == "statevector_reference_fallback"
+    with pytest.raises(NoFeasibleEngineError):
+        pick(24)
