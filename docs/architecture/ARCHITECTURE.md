@@ -76,7 +76,7 @@ flowchart TB
     Auto --> Opt & Bench & Rep
     Rep --> validation
 ```
-\* CUDA-Q solo si [#36](https://github.com/clevervi/Umbral/issues/36) demuestra que aporta valor en CPU.
+\* CUDA-Q no se integra: en CPU es más lento que qsim y Aer ([#36](https://github.com/clevervi/Umbral/issues/36), [UMBRAL-0017](../decisions/UMBRAL-0017-cuda-q-en-cpu.md)).
 
 ### Responsabilidades y reglas de dependencia
 

@@ -1,0 +1,1009 @@
+{
+ "validate": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "Intel(R) Xeon(R) 6973P-C",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "validate",
+  "n": 10,
+  "tolerance": 1e-09,
+  "errors": {
+   "ghz": 0.0,
+   "qft": 0.0,
+   "layers8": 8.831770080096236e-17,
+   "layersn": 9.617942744753133e-17
+  },
+  "valid": true,
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864406"
+ },
+ "ceiling ghz": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "ceiling",
+  "family": "ghz",
+  "status": "threshold",
+  "threshold": 24,
+  "first_failure": 25,
+  "cause": "timeout",
+  "reps": 3,
+  "timeout_s": 90.0,
+  "start_n": 16,
+  "probes": [
+   {
+    "n": 16,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 0.153,
+    "translate_s": 0.005218697000003658,
+    "peak_rss_bytes": 530980864,
+    "detail": null
+   },
+   {
+    "n": 20,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 2.362,
+    "translate_s": 0.0026971030000026985,
+    "peak_rss_bytes": 551522304,
+    "detail": null
+   },
+   {
+    "n": 22,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 11.8,
+    "translate_s": 0.0027140629999991006,
+    "peak_rss_bytes": 652234752,
+    "detail": null
+   },
+   {
+    "n": 24,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 55.584,
+    "translate_s": 0.0029479499999993664,
+    "peak_rss_bytes": 1054932992,
+    "detail": null
+   },
+   {
+    "n": 25,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.137,
+    "translate_s": 0.0029272480000059886,
+    "peak_rss_bytes": 1591808000,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 24,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 55.385,
+    "translate_s": 0.002872996000007788,
+    "peak_rss_bytes": 1054998528,
+    "detail": null
+   },
+   {
+    "n": 24,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 55.664,
+    "translate_s": 0.0026987910000002557,
+    "peak_rss_bytes": 1055039488,
+    "detail": null
+   },
+   {
+    "n": 25,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.111,
+    "translate_s": 0.002817683999978726,
+    "peak_rss_bytes": 1591730176,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 25,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.116,
+    "translate_s": 0.0028416089999723226,
+    "peak_rss_bytes": 1591750656,
+    "detail": "superó 90 s"
+   }
+  ],
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864727"
+ },
+ "ceiling qft": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "AMD EPYC 9V45 96-Core Processor",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "ceiling",
+  "family": "qft",
+  "status": "threshold",
+  "threshold": 22,
+  "first_failure": 23,
+  "cause": "timeout",
+  "reps": 3,
+  "timeout_s": 90.0,
+  "start_n": 16,
+  "probes": [
+   {
+    "n": 16,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 0.864,
+    "translate_s": 0.006304101000001339,
+    "peak_rss_bytes": 549867520,
+    "detail": null
+   },
+   {
+    "n": 20,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 15.633,
+    "translate_s": 0.007300658000001903,
+    "peak_rss_bytes": 555454464,
+    "detail": null
+   },
+   {
+    "n": 22,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 86.319,
+    "translate_s": 0.007655716999998674,
+    "peak_rss_bytes": 657219584,
+    "detail": null
+   },
+   {
+    "n": 24,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.082,
+    "translate_s": 0.008836867000013626,
+    "peak_rss_bytes": 1060577280,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 23,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.036,
+    "translate_s": 0.008246288999998796,
+    "peak_rss_bytes": 791556096,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 22,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 84.692,
+    "translate_s": 0.007887177999975847,
+    "peak_rss_bytes": 657231872,
+    "detail": null
+   },
+   {
+    "n": 22,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 88.047,
+    "translate_s": 0.007488226000020859,
+    "peak_rss_bytes": 657137664,
+    "detail": null
+   },
+   {
+    "n": 23,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.072,
+    "translate_s": 0.008543579999980011,
+    "peak_rss_bytes": 791707648,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 23,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.056,
+    "translate_s": 0.00885097599996243,
+    "peak_rss_bytes": 791867392,
+    "detail": "superó 90 s"
+   }
+  ],
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864677"
+ },
+ "ceiling layers8": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "ceiling",
+  "family": "layers8",
+  "status": "threshold",
+  "threshold": 20,
+  "first_failure": 21,
+  "cause": "timeout",
+  "reps": 3,
+  "timeout_s": 90.0,
+  "start_n": 16,
+  "probes": [
+   {
+    "n": 16,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 2.821,
+    "translate_s": 0.01903648199999708,
+    "peak_rss_bytes": 532930560,
+    "detail": null
+   },
+   {
+    "n": 20,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 46.34,
+    "translate_s": 0.02078356799999881,
+    "peak_rss_bytes": 558989312,
+    "detail": null
+   },
+   {
+    "n": 22,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.04,
+    "translate_s": 0.02335601999999426,
+    "peak_rss_bytes": 660533248,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 21,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.027,
+    "translate_s": 0.02241803500001538,
+    "peak_rss_bytes": 593014784,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 20,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 45.965,
+    "translate_s": 0.02140071200000193,
+    "peak_rss_bytes": 559362048,
+    "detail": null
+   },
+   {
+    "n": 20,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 45.92,
+    "translate_s": 0.021150706000014452,
+    "peak_rss_bytes": 559157248,
+    "detail": null
+   },
+   {
+    "n": 21,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.067,
+    "translate_s": 0.022410343999979432,
+    "peak_rss_bytes": 593051648,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 21,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.033,
+    "translate_s": 0.022169270000006236,
+    "peak_rss_bytes": 593371136,
+    "detail": "superó 90 s"
+   }
+  ],
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864630"
+ },
+ "ceiling layersn": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "Intel(R) Xeon(R) 6975P-C",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "ceiling",
+  "family": "layersn",
+  "status": "threshold",
+  "threshold": 19,
+  "first_failure": 20,
+  "cause": "timeout",
+  "reps": 3,
+  "timeout_s": 90.0,
+  "start_n": 16,
+  "probes": [
+   {
+    "n": 16,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 3.113,
+    "translate_s": 0.018552835000001267,
+    "peak_rss_bytes": 535121920,
+    "detail": null
+   },
+   {
+    "n": 20,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.027,
+    "translate_s": 0.026571302999997215,
+    "peak_rss_bytes": 567939072,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 18,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 16.198,
+    "translate_s": 0.022003560999991123,
+    "peak_rss_bytes": 540246016,
+    "detail": null
+   },
+   {
+    "n": 19,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 38.018,
+    "translate_s": 0.02415072400000895,
+    "peak_rss_bytes": 549711872,
+    "detail": null
+   },
+   {
+    "n": 19,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 38.305,
+    "translate_s": 0.024256584999989173,
+    "peak_rss_bytes": 645447680,
+    "detail": null
+   },
+   {
+    "n": 19,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 38.175,
+    "translate_s": 0.02410628800001291,
+    "peak_rss_bytes": 550014976,
+    "detail": null
+   },
+   {
+    "n": 20,
+    "cause": "timeout",
+    "phase": "run",
+    "wall_s": 90.058,
+    "translate_s": 0.02682611000000179,
+    "peak_rss_bytes": 567808000,
+    "detail": "superó 90 s"
+   },
+   {
+    "n": 20,
+    "cause": "ok",
+    "phase": "run",
+    "wall_s": 88.257,
+    "translate_s": 0.026922078999973564,
+    "peak_rss_bytes": 665837568,
+    "detail": null
+   }
+  ],
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864645"
+ },
+ "compare qft 12": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "compare",
+  "family": "qft",
+  "n": 12,
+  "gates": 90,
+  "arms": {
+   "qsim": {
+    "max_probability_error": 1.9743862149585248e-10,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0133,
+     0.0032,
+     0.0031,
+     0.0184,
+     0.0031,
+     0.0033,
+     0.0184,
+     0.0031,
+     0.0031,
+     0.0186
+    ],
+    "cudaq_wall_s": [
+     0.0814,
+     0.0806,
+     0.0821,
+     0.0849,
+     0.0819,
+     0.0822,
+     0.0808,
+     0.0812,
+     0.0823,
+     0.0826
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 10.102101657143308,
+    "relative_ci": [
+     3.6120295552346238,
+     25.241260868592686
+    ],
+    "baseline_median": 0.0032167805000000004,
+    "candidate_median": 0.08202277050000001,
+    "interleaved": true
+   },
+   "aer": {
+    "max_probability_error": 1.1926223897340549e-18,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0546,
+     0.0549,
+     0.0745,
+     0.0545,
+     0.0541,
+     0.0547,
+     0.0546,
+     0.0544,
+     0.0844,
+     0.0542
+    ],
+    "cudaq_wall_s": [
+     0.0814,
+     0.0819,
+     0.0821,
+     0.0814,
+     0.08,
+     0.0799,
+     0.0809,
+     0.0792,
+     0.084,
+     0.081
+    ],
+    "verdict": "regressed",
+    "p_value": 0.00390625,
+    "cliffs_delta": 0.9636363636363636,
+    "relative_change": 0.47313931461907616,
+    "relative_ci": [
+     0.2765086085190267,
+     0.4923365109757924
+    ],
+    "baseline_median": 0.054579686,
+    "candidate_median": 0.08116135799999999,
+    "interleaved": true
+   }
+  },
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864733"
+ },
+ "compare qft 16": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "compare",
+  "family": "qft",
+  "n": 16,
+  "gates": 152,
+  "arms": {
+   "qsim": {
+    "max_probability_error": 1.9862409067201818e-11,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0133,
+     0.0121,
+     0.0122,
+     0.0136,
+     0.0129,
+     0.0131,
+     0.0209,
+     0.0129,
+     0.0133,
+     0.0133
+    ],
+    "cudaq_wall_s": [
+     0.895,
+     0.8888,
+     0.8886,
+     0.8898,
+     0.9215,
+     0.9079,
+     0.9062,
+     0.9256,
+     0.9236,
+     0.8914
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 68.2911905794062,
+    "relative_ci": [
+     65.29403806657398,
+     70.5773925105738
+    ],
+    "baseline_median": 0.01315791,
+    "candidate_median": 0.900616002,
+    "interleaved": true
+   },
+   "aer": {
+    "max_probability_error": 7.792703114739563e-20,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0542,
+     0.0533,
+     0.0708,
+     0.053,
+     0.0678,
+     0.0536,
+     0.0537,
+     0.0535,
+     0.0802,
+     0.0537
+    ],
+    "cudaq_wall_s": [
+     0.8828,
+     0.8649,
+     0.8861,
+     0.8753,
+     0.8806,
+     0.8781,
+     0.8819,
+     0.8784,
+     0.8889,
+     0.8685
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 15.176973048590526,
+    "relative_ci": [
+     11.995608710151345,
+     15.411817524656657
+    ],
+    "baseline_median": 0.053687079,
+    "candidate_median": 0.879485932,
+    "interleaved": true
+   }
+  },
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864844"
+ },
+ "compare qft 20": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "compare",
+  "family": "qft",
+  "n": 20,
+  "gates": 230,
+  "arms": {
+   "qsim": {
+    "max_probability_error": 1.580748233026551e-12,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0572,
+     0.0559,
+     0.0579,
+     0.0568,
+     0.0581,
+     0.0571,
+     0.057,
+     0.0582,
+     0.0574,
+     0.074
+    ],
+    "cudaq_wall_s": [
+     23.7693,
+     23.9866,
+     23.9322,
+     23.8548,
+     23.9569,
+     23.91,
+     23.904,
+     24.0002,
+     24.3347,
+     23.8821
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 415.40210938791677,
+    "relative_ci": [
+     411.65195454219435,
+     420.63533477541375
+    ],
+    "baseline_median": 0.057296407,
+    "candidate_median": 23.9211127725,
+    "interleaved": true
+   },
+   "aer": {
+    "max_probability_error": 6.776263578034403e-21,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.2231,
+     0.2277,
+     0.2465,
+     0.2252,
+     0.2261,
+     0.2275,
+     0.2357,
+     0.2316,
+     0.2565,
+     0.2251
+    ],
+    "cudaq_wall_s": [
+     23.7101,
+     23.6959,
+     24.4755,
+     23.7775,
+     23.7636,
+     23.7372,
+     23.7356,
+     23.8171,
+     23.8007,
+     23.6784
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 102.44216259770316,
+    "relative_ci": [
+     99.72235597871821,
+     104.35258743660614
+    ],
+    "baseline_median": 0.2275766815,
+    "candidate_median": 23.750399052,
+    "interleaved": true
+   }
+  },
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864768"
+ },
+ "compare layers8 12": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "compare",
+  "family": "layers8",
+  "n": 12,
+  "gates": 236,
+  "arms": {
+   "qsim": {
+    "max_probability_error": 1.1666578486266288e-08,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0124,
+     0.0123,
+     0.0124,
+     0.0131,
+     0.0126,
+     0.0127,
+     0.0128,
+     0.0131,
+     0.0125,
+     0.0131
+    ],
+    "cudaq_wall_s": [
+     0.1713,
+     0.1805,
+     0.1682,
+     0.1751,
+     0.1739,
+     0.1698,
+     0.1685,
+     0.1682,
+     0.168,
+     0.1722
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 12.452016792819952,
+    "relative_ci": [
+     12.174655742125013,
+     12.758683780779293
+    ],
+    "baseline_median": 0.0126654125,
+    "candidate_median": 0.1705171405,
+    "interleaved": true
+   },
+   "aer": {
+    "max_probability_error": 1.734723475976807e-17,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0566,
+     0.0564,
+     0.0784,
+     0.0571,
+     0.0568,
+     0.0571,
+     0.0567,
+     0.0568,
+     0.089,
+     0.0571
+    ],
+    "cudaq_wall_s": [
+     0.1661,
+     0.1664,
+     0.1691,
+     0.1663,
+     0.1662,
+     0.1653,
+     0.1648,
+     0.1643,
+     0.1778,
+     0.1663
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 1.9038642413281468,
+    "relative_ci": [
+     1.5049309508061288,
+     1.9284051918754974
+    ],
+    "baseline_median": 0.0569368995,
+    "candidate_median": 0.1662589195,
+    "interleaved": true
+   }
+  },
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864719"
+ },
+ "compare layers8 16": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "Intel(R) Xeon(R) 6973P-C",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "compare",
+  "family": "layers8",
+  "n": 16,
+  "gates": 316,
+  "arms": {
+   "qsim": {
+    "max_probability_error": 1.9754895438667958e-09,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0135,
+     0.0136,
+     0.0138,
+     0.0139,
+     0.0139,
+     0.0136,
+     0.0137,
+     0.0156,
+     0.0138,
+     0.0139
+    ],
+    "cudaq_wall_s": [
+     1.4791,
+     1.5528,
+     1.4845,
+     1.4797,
+     1.51,
+     1.4738,
+     1.4946,
+     1.6248,
+     1.47,
+     1.4509
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 106.68271237346715,
+    "relative_ci": [
+     104.34790512028309,
+     108.04162101615984
+    ],
+    "baseline_median": 0.013792399,
+    "candidate_median": 1.4820648775,
+    "interleaved": true
+   },
+   "aer": {
+    "max_probability_error": 7.37257477290143e-18,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.052,
+     0.0528,
+     0.0714,
+     0.0522,
+     0.0526,
+     0.0518,
+     0.0521,
+     0.0519,
+     0.0881,
+     0.0599
+    ],
+    "cudaq_wall_s": [
+     1.5693,
+     1.5224,
+     1.4716,
+     1.4291,
+     1.4479,
+     1.458,
+     1.4421,
+     1.5899,
+     1.6573,
+     1.6628
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 26.72095645809575,
+    "relative_ci": [
+     22.907943568858556,
+     27.95138455242447
+    ],
+    "baseline_median": 0.0524002215,
+    "candidate_median": 1.4969860814999998,
+    "interleaved": true
+   }
+  },
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864926"
+ },
+ "compare layers8 20": {
+  "schema": "cudaq_eval.v1",
+  "target": "qpp-cpu",
+  "cudaq": "0.17.0",
+  "run_id": "51977734344",
+  "git_sha": "2b10c4c70aa0d39759902d2b9355df107160ccb0",
+  "omp_num_threads": null,
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "logical_cpus": 4,
+  "qsimcirq": "0.22.1",
+  "qiskit_aer": "0.18.4",
+  "kind": "compare",
+  "family": "layers8",
+  "n": 20,
+  "gates": 396,
+  "arms": {
+   "qsim": {
+    "max_probability_error": 6.787525652749045e-10,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.0523,
+     0.0529,
+     0.0535,
+     0.0567,
+     0.0544,
+     0.0543,
+     0.0561,
+     0.0548,
+     0.0568,
+     0.0532
+    ],
+    "cudaq_wall_s": [
+     46.1635,
+     45.5694,
+     46.1188,
+     46.16,
+     46.1812,
+     45.6573,
+     46.264,
+     46.0766,
+     46.1773,
+     45.6357
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 843.3643101425724,
+    "relative_ci": [
+     823.129939185984,
+     860.0111477353676
+    ],
+    "baseline_median": 0.054358903,
+    "candidate_median": 46.1394336405,
+    "interleaved": true
+   },
+   "aer": {
+    "max_probability_error": 5.963111948670274e-19,
+    "agrees": true,
+    "baseline_wall_s": [
+     0.3016,
+     0.2994,
+     0.3215,
+     0.2956,
+     0.2956,
+     0.3078,
+     0.2959,
+     0.3071,
+     0.3347,
+     0.3019
+    ],
+    "cudaq_wall_s": [
+     46.1412,
+     45.9214,
+     45.3918,
+     45.9635,
+     45.9167,
+     46.0055,
+     45.9743,
+     45.9141,
+     46.0648,
+     46.4084
+    ],
+    "verdict": "regressed",
+    "p_value": 0.001953125,
+    "cliffs_delta": 1.0,
+    "relative_change": 150.59984537040003,
+    "relative_ci": [
+     145.93287514275602,
+     154.33423313429356
+    ],
+    "baseline_median": 0.3017413245,
+    "candidate_median": 45.968910874,
+    "interleaved": true
+   }
+  },
+  "_details_url": "https://github.com/clevervi/Umbral/actions/runs/51977734344/job/160706864715"
+ }
+}
