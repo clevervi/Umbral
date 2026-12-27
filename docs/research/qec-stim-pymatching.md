@@ -1,10 +1,10 @@
 # Corrección de errores cuánticos (QEC): código de repetición y surface code con Stim + PyMatching
 
-- **Issue:** [#42](https://github.com/clevervi/Umbral/issues/42) (clave de plan `S45`, M4 — PR [#193](https://github.com/clevervi/Umbral/pull/193))
+- **Issue:** [#42](https://github.com/clevervi/Umbral/issues/42) (clave de plan `S45`, M4 — PR [#193](https://github.com/clevervi/Umbral/pull/193)) · [#140](https://github.com/clevervi/Umbral/issues/140) (P2c)
 - **Código reproducible:** [`src/umbral/research/qec.py`](../../src/umbral/research/qec.py) · [`tests/correctness/test_qec.py`](../../tests/correctness/test_qec.py) · [`tests/unit/test_qec.py`](../../tests/unit/test_qec.py)
-- **Evidencia verificada en GitHub Actions:** [`qec-eval` #50628515905](https://github.com/clevervi/Umbral/actions/runs/50628515905) (artefacto `qec-eval-results`, `2026-12-20T13:01:59+00:00`)
+- **Evidencia verificada en GitHub Actions:** [`qec-eval` #50628515905](https://github.com/clevervi/Umbral/actions/runs/50628515905) (barrido uniforme de §2–§5; artefacto `qec-eval-results`, `2026-12-20T13:01:59+00:00`)
 
-> **Clase de evidencia y exclusiones:** todos los datos de esta página son **`simulated`** (simulación Clifford en CPU con Stim y decodificación MWPM con PyMatching). **No** son mediciones físicas ni mezclan las clases de error de hardware de [#140](https://github.com/clevervi/Umbral/issues/140) (P2b, P2c y P7 continúan sin autorización).
+> **Clase de evidencia y exclusiones:** todos los datos de esta página son **`simulated`** (simulación Clifford en CPU con Stim y decodificación MWPM con PyMatching). **No** son mediciones físicas. La sección 7 incorpora la combinación de clases de error calibradas de [#140](https://github.com/clevervi/Umbral/issues/140) en escenarios condicionados, también `simulated`; no usa 0,89 %/0,21 % como `p` uniforme ni modifica registros históricos. El presupuesto P2b está en [Clases de error de la ejecución 7](noise-error-classes.md).
 
 ---
 
@@ -169,6 +169,136 @@ uv run --locked python -m umbral.research.qec \
   --output-md results/qec-sweep.md \
   --output-dir results
 ```
+
+---
+
+## 7. Combinación de clases de error (P2c de #140)
+
+Issue: [#140](https://github.com/clevervi/Umbral/issues/140) (P2c). **Clase de evidencia: `simulated`** (Stim + PyMatching en CPU, sin QPU ni cuota). Las tasas de entrada son errores de canal `estimated` de la ejecución 7 descritos en [Clases de error de la ejecución 7](noise-error-classes.md); aquí no se usan 0,89 % ni 0,21 % como `p` uniforme, no se suma un `p` único entre clases y no se estima ningún umbral nuevo. Cada fila es un escenario condicionado. Los registros históricos y resultados experimentales no cambian. Las tablas las generan `error_class_scenarios_markdown` y `error_class_results_markdown`, y `tests/correctness/test_qec.py` comprueba que coinciden literalmente con esta página.
+
+### Modelo de circuito
+
+Circuito `surface_code:rotated_memory_z` aplanado de Stim (`d ∈ {3, 5, 7}`, `rounds = d`), muestreado con `umbral.engines.stim.sample_detectors`, DEM con `decompose_errors=True` y decodificación MWPM por lotes con PyMatching. 50 000 shots por punto, semilla `1000 + d`, IC Wilson 95 % sobre `p_L`. `ε`/ciclo es `0,5·(1 − (1 − 2·p_L)^(1/rounds))` para `p_L < 0,5`, con el supuesto i.i.d. por ronda ya declarado en §1; no es una tasa asintótica ni un umbral.
+
+Inyección por clase (las clases inactivas quedan a cero):
+
+- **Reposo (clase 0):** `PAULI_CHANNEL_1(p_X, p_Y, p_Z)` sesgado sobre los qubits de datos tras cada `MR`, con `p_X = p_Y = (1 − e^(−t/T1))/4` y `p_Z = (1 − e^(−t/T2))/2 − p_X` del twirl de T1/T2 (`estimated`); no se usa `DEPOLARIZE1` con el error total.
+- **SPAM + H (clase 1):** `X_ERROR(readout_error)` antes de cada `M`/`MR` (SPAM agregado, sin separar preparación y medida) y `DEPOLARIZE1(3/2·r_sx)` tras cada `H`.
+- **Dos qubits (clase 2):** `DEPOLARIZE2(5/4·r_cz)` tras cada `CX` (la capa de Clifford del RB ya va dentro de `r_cz`).
+- **Combinado:** las tres clases anteriores a la vez.
+
+Escenarios `estimated` de #140 (esquinas mínima/máxima por clase sobre los cinco qubits y cuatro aristas; no son un solo qubit físico):
+
+| Escenario | Esquina | Duración | `t` (µs) | Qubit | `p_X=p_Y` | `p_Z` | SPAM | H (1Q) | CZ (2Q) |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `low_a` | baja | a | 1,884 | 53 | 0,138 % | 0,153 % | 0,427 % | 0,023 % | 0,161 % |
+| `high_a` | alta | a | 1,884 | 54 | 1,244 % | 3,740 % | 2,820 % | 0,132 % | 0,532 % |
+| `low_b` | baja | b | 2,720 | 53 | 0,199 % | 0,221 % | 0,427 % | 0,023 % | 0,161 % |
+| `high_b` | alta | b | 2,720 | 54 | 1,776 % | 5,257 % | 2,820 % | 0,132 % | 0,532 % |
+| `low_c` | baja | c | 4,604 | 53 | 0,335 % | 0,373 % | 0,427 % | 0,023 % | 0,161 % |
+| `high_c` | alta | c | 4,604 | 54 | 2,932 % | 8,384 % | 2,820 % | 0,132 % | 0,532 % |
+
+- `low_*` toma el mínimo de cada clase (reposo en q53) y `high_*` el máximo (reposo en q54), por separado: es una envolvente, no un qubit real que tenga todas las tasas extremas a la vez. SPAM es `readout_error`; H es `3/2·r_sx`; CZ es `5/4·r_cz` (capa, no desnuda).
+- La duración `t` es la espera larga de los datos durante la medida/reset: (a) `measure_2` = 1,884 µs (**inferior o incompleto**: no hay evidencia de que incluya el reset ni de que se solape); (b) `measure_reset` = 2,720 µs; (c) `readout_length_s + reset_2` = 4,604 µs. Las esperas cortas de las capas de puertas (<0,05 %) se omiten, así que `t` no es la duración total del ciclo de D4. La semántica de `measure_2`, `measure_reset` y `reset_2` no está documentada en la calibración.
+- Procedencia (`estimated`): el código toma T1, T2, SPAM y CZ del [registro de la ejecución](hardware-runs/hardware-run-01a263c6-5dd3-7470-b48e-7f4a01393b9a.json) (`calibration.qubits.{q}.t1_s`, `t2_s`, `readout_error` y `calibration.two_qubit_gate_errors.cz_{a}_{b}`; `job.properties()`, `last_update` 2026-12-11 05:37:53 UTC), y H y duraciones del [registro de la predicción](noise-predictions/noise-prediction-01a263a9-6970-722b-a322-74f4b44626d9.json) (`calibration.gates[i].error` de `sx`, `calibration.gates[i].length_s` y `calibration.qubits.{q}.readout_length_s`; `backend.properties()`, `last_update` 2026-12-11 04:09:54 UTC). En los campos comunes (T1, T2, `readout_error`) ambos registros coinciden. Las dos horas son distintas: que la calibración de las 04:09:54 siguiera vigente a la hora del job (06:24) está **no determinado**.
+
+### Secuencia D4 examinada (solo para la comparación con Fowler)
+
+Código de superficie rotado con CNOT compiladas a CZ + H (`CNOT(d→a) = H_a·CZ·H_a` para estabilizadores Z; `CNOT(a→d) = H_d·CZ·H_d` para X), con conectividad de grado 4 que `ibm_marrakesh` (heavy-hex, grado ≤ 3) no tiene. Duraciones de la calibración de 04:09:54: CZ 68 ns, `sx` 36 ns, `rz` virtual. No es un ciclo medido ni el circuito de la simulación P2c, que usa `rotated_memory_z` con CX nativas y solo la espera larga.
+
+| Capa | Duración | Qubit de medida Z | Qubit de medida X | Dato interior | Dato de borde |
+|---|---|---|---|---|---|
+| R: reset | 0 (a), incluido en `measure_reset` (b), `reset_2` 1,92 µs (c) | reset | reset | espera | espera |
+| H₁ | 36 ns | H | H | H si su primera CZ es con un qubit X; si no, espera | ídem |
+| CZ₁–CZ₄ | 4 × 68 ns | 4 CZ | 4 CZ | 4 CZ (2 con Z, 2 con X) | 2–3 CZ y 1–2 capas de espera |
+| H intermedias | 0–2 × 36 ns | espera | espera | H al entrar y salir de sus CZ con qubits X (2 en total si son consecutivas, 4 si no) | ídem |
+| H₂ | 36 ns | H | H | H final si su última CZ es con un qubit X | ídem |
+| M: medida | `measure_2` 1,884 µs (a), `measure_reset` 2,72 µs (b), `readout_length_s` 2,684 µs (c) | medida | medida | espera | espera |
+
+- Capas en serie; dentro de cada capa, todo en paralelo. Sin desacoplamiento dinámico, sin eliminación de fugas ni solapamiento de la medida con puertas. Puertas: 4·68 + (2 a 4)·36 = 344–416 ns.
+- Duración total estimada: (a) 2,23–2,30 µs (**inferior o incompleto**: `measure_2` con reset de duración 0); (b) 3,06–3,14 µs (`measure_reset`); (c) 4,95–5,02 µs (`readout_length_s` + `reset_2`).
+- No incluye: sobrecoste de conectividad heavy-hex (SWAP o código heavy-hex/heavy-square con qubits bandera, con más CZ, qubits y medidas; **no determinado**), latencia del decodificador, reacción del control clásico (Gidney y Ekerå suponen 10 µs) ni las esperas de las capas de puertas en la simulación P2c (<0,05 %). La semántica de `measure_2`, `measure_reset` y `reset_2` no está documentada; `measure_2` tiene además otro error en el registro (0,62 % frente al 1,21 % de `readout_error` en q53) y no está documentado cuál corresponde a una medida a mitad de circuito.
+
+### Clases aisladas (duración b)
+
+Cada clase por separado en `low_b` y `high_b`; las otras dos quedan a cero:
+
+| Escenario | Clase | `d` | Rondas | Errores / shots | `p_L` [IC Wilson 95 %] | `ε`/ciclo [IC 95 %] | Semilla |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `low_b` | Reposo (clase 0) | 3 | 3 | 40 / 50 000 | 0,00080 [0,00059, 0,00109] | 0,00027 [0,00020, 0,00036] | 1003 |
+| `low_b` | Reposo (clase 0) | 5 | 5 | 3 / 50 000 | 0,00006 [0,00002, 0,00018] | 0,00001 [0,00000, 0,00004] | 1005 |
+| `low_b` | Reposo (clase 0) | 7 | 7 | 0 / 50 000 | 0,00000 [0,00000, 0,00008] | 0,00000 [0,00000, 0,00001] | 1007 |
+| `low_b` | SPAM + H (clase 1) | 3 | 3 | 19 / 50 000 | 0,00038 [0,00024, 0,00059] | 0,00013 [0,00008, 0,00020] | 1003 |
+| `low_b` | SPAM + H (clase 1) | 5 | 5 | 1 / 50 000 | 0,00002 [0,00000, 0,00011] | 0,00000 [0,00000, 0,00002] | 1005 |
+| `low_b` | SPAM + H (clase 1) | 7 | 7 | 0 / 50 000 | 0,00000 [0,00000, 0,00008] | 0,00000 [0,00000, 0,00001] | 1007 |
+| `low_b` | CZ (clase 2) | 3 | 3 | 21 / 50 000 | 0,00042 [0,00027, 0,00064] | 0,00014 [0,00009, 0,00021] | 1003 |
+| `low_b` | CZ (clase 2) | 5 | 5 | 3 / 50 000 | 0,00006 [0,00002, 0,00018] | 0,00001 [0,00000, 0,00004] | 1005 |
+| `low_b` | CZ (clase 2) | 7 | 7 | 0 / 50 000 | 0,00000 [0,00000, 0,00008] | 0,00000 [0,00000, 0,00001] | 1007 |
+| `high_b` | Reposo (clase 0) | 3 | 3 | 2847 / 50 000 | 0,05694 [0,05494, 0,05901] | 0,01975 [0,01903, 0,02050] | 1003 |
+| `high_b` | Reposo (clase 0) | 5 | 5 | 2378 / 50 000 | 0,04756 [0,04573, 0,04946] | 0,00990 [0,00950, 0,01031] | 1005 |
+| `high_b` | Reposo (clase 0) | 7 | 7 | 1736 / 50 000 | 0,03472 [0,03315, 0,03636] | 0,00511 [0,00488, 0,00536] | 1007 |
+| `high_b` | SPAM + H (clase 1) | 3 | 3 | 607 / 50 000 | 0,01214 [0,01122, 0,01314] | 0,00408 [0,00377, 0,00442] | 1003 |
+| `high_b` | SPAM + H (clase 1) | 5 | 5 | 284 / 50 000 | 0,00568 [0,00506, 0,00638] | 0,00114 [0,00102, 0,00128] | 1005 |
+| `high_b` | SPAM + H (clase 1) | 7 | 7 | 101 / 50 000 | 0,00202 [0,00166, 0,00245] | 0,00029 [0,00024, 0,00035] | 1007 |
+| `high_b` | CZ (clase 2) | 3 | 3 | 287 / 50 000 | 0,00574 [0,00511, 0,00644] | 0,00192 [0,00171, 0,00216] | 1003 |
+| `high_b` | CZ (clase 2) | 5 | 5 | 207 / 50 000 | 0,00414 [0,00361, 0,00474] | 0,00083 [0,00072, 0,00095] | 1005 |
+| `high_b` | CZ (clase 2) | 7 | 7 | 123 / 50 000 | 0,00246 [0,00206, 0,00293] | 0,00035 [0,00030, 0,00042] | 1007 |
+
+### Combinado en los seis escenarios
+
+Las tres clases a la vez (0+1+2):
+
+| Escenario | Clase | `d` | Rondas | Errores / shots | `p_L` [IC Wilson 95 %] | `ε`/ciclo [IC 95 %] | Semilla |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `low_a` | Combinado (0+1+2) | 3 | 3 | 226 / 50 000 | 0,00452 [0,00397, 0,00515] | 0,00151 [0,00133, 0,00172] | 1003 |
+| `low_a` | Combinado (0+1+2) | 5 | 5 | 78 / 50 000 | 0,00156 [0,00125, 0,00195] | 0,00031 [0,00025, 0,00039] | 1005 |
+| `low_a` | Combinado (0+1+2) | 7 | 7 | 27 / 50 000 | 0,00054 [0,00037, 0,00079] | 0,00008 [0,00005, 0,00011] | 1007 |
+| `high_a` | Combinado (0+1+2) | 3 | 3 | 5985 / 50 000 | 0,11970 [0,11688, 0,12257] | 0,04359 [0,04247, 0,04474] | 1003 |
+| `high_a` | Combinado (0+1+2) | 5 | 5 | 8194 / 50 000 | 0,16388 [0,16066, 0,16715] | 0,03818 [0,03730, 0,03908] | 1005 |
+| `high_a` | Combinado (0+1+2) | 7 | 7 | 10006 / 50 000 | 0,20012 [0,19664, 0,20365] | 0,03521 [0,03445, 0,03600] | 1007 |
+| `low_b` | Combinado (0+1+2) | 3 | 3 | 281 / 50 000 | 0,00562 [0,00500, 0,00631] | 0,00188 [0,00167, 0,00211] | 1003 |
+| `low_b` | Combinado (0+1+2) | 5 | 5 | 93 / 50 000 | 0,00186 [0,00152, 0,00228] | 0,00037 [0,00030, 0,00046] | 1005 |
+| `low_b` | Combinado (0+1+2) | 7 | 7 | 47 / 50 000 | 0,00094 [0,00071, 0,00125] | 0,00013 [0,00010, 0,00018] | 1007 |
+| `high_b` | Combinado (0+1+2) | 3 | 3 | 8057 / 50 000 | 0,16114 [0,15794, 0,16439] | 0,06081 [0,05943, 0,06222] | 1003 |
+| `high_b` | Combinado (0+1+2) | 5 | 5 | 11781 / 50 000 | 0,23562 [0,23192, 0,23936] | 0,05983 [0,05860, 0,06108] | 1005 |
+| `high_b` | Combinado (0+1+2) | 7 | 7 | 14605 / 50 000 | 0,29210 [0,28813, 0,29610] | 0,05891 [0,05772, 0,06014] | 1007 |
+| `low_c` | Combinado (0+1+2) | 3 | 3 | 488 / 50 000 | 0,00976 [0,00894, 0,01066] | 0,00327 [0,00300, 0,00358] | 1003 |
+| `low_c` | Combinado (0+1+2) | 5 | 5 | 267 / 50 000 | 0,00534 [0,00474, 0,00602] | 0,00107 [0,00095, 0,00121] | 1005 |
+| `low_c` | Combinado (0+1+2) | 7 | 7 | 99 / 50 000 | 0,00198 [0,00163, 0,00241] | 0,00028 [0,00023, 0,00034] | 1007 |
+| `high_c` | Combinado (0+1+2) | 3 | 3 | 11973 / 50 000 | 0,23946 [0,23574, 0,24322] | 0,09765 [0,09574, 0,09959] | 1003 |
+| `high_c` | Combinado (0+1+2) | 5 | 5 | 18059 / 50 000 | 0,36118 [0,35698, 0,36540] | 0,11304 [0,11073, 0,11542] | 1005 |
+| `high_c` | Combinado (0+1+2) | 7 | 7 | 21809 / 50 000 | 0,43618 [0,43184, 0,44053] | 0,12739 [0,12387, 0,13113] | 1007 |
+
+### Lectura
+
+- **Clases aisladas:** en `low_b` y `high_b`, cada una de las tres clases reduce `p_L` y `ε` al pasar de `d = 3` a `d = 7`, con IC Wilson 95 % disjuntos. Es consistente con que cada clase aislada esté por debajo de su umbral en este circuito y rango de distancias; no da un valor de umbral.
+- **Combinado `low_*`:** se suprime en los tres escenarios (a, b y c): `p_L` y `ε` bajan con `d` y los IC de `d = 3` y `d = 7` no se solapan.
+- **Combinado `high_a`:** `p_L` crece con `d` porque `rounds = d` acumula más rondas, pero `ε` por ciclo baja con `d` (IC disjuntos); no se puede leer como un umbral a partir de `p_L` total.
+- **Combinado `high_b`:** cada clase aislada se suprime, pero el combinado no: `p_L` crece con `d` (IC disjuntos) y `ε` queda casi plano en torno a 0,06 por ciclo (IC solapados entre `d = 3` y `d = 7`). Por tanto, el comportamiento del combinado no se deduce de los umbrales de las clases por separado.
+- **Combinado `high_c`:** `p_L` y `ε` crecen con `d` (IC disjuntos); tampoco se deduce de las clases aisladas.
+- **Sin umbral nuevo:** con `d ≤ 7`, `rounds = d` y escenarios condicionados no se hace *finite-size scaling* ni se afirma un umbral asintótico. Las cifras son errores lógicos simulados, no mediciones del dispositivo.
+
+### Comparación con Fowler (por paso y por ciclo)
+
+Fowler et al. (2012, §VII B) define umbrales **por clase** y **con las otras clases a cero**; cada clase tiene su número de oportunidades por ciclo, y el umbral por ciclo no es linealmente igual al umbral por paso:
+
+| Clase (Fowler) | Operaciones | Oportunidades por ciclo | Umbral por paso | Umbral por ciclo |
+|---|---|---:|---:|---:|
+| 0: reposo de datos | reposo | 4 pasos | 4,3 % | 15,5 % (no es 4× exacto: los errores pueden cancelarse) |
+| 1: medida Z | preparación y medida | 2 | 25 % | 50 % |
+| 1: medida X | preparación, 2 H y medida | 4 | 12,5 % | 50 % |
+| 2: CNOT | 4 CNOT por qubit interior | 4 | 1,25 % | ≈ 5 % |
+
+- **Clase 2:** en la secuencia de D4 hay 4 CZ por qubit interior, con `e_cz` de capa 0,16–0,53 % (λ hasta 2,1 % por ciclo). La comparación con Fowler solo es indicativa **por ciclo** y con esas 4 oportunidades: CZ + H no es un CNOT y la H de datos no tiene clase equivalente en Fowler. La simulación P2c usa CX nativas, no la compilación CZ + H, así que no se convierte en un umbral de CZ.
+- **Clase 1:** D4 tiene 1 preparación + 1 medida (SPAM agregado que no se puede repartir) y 2 H; D3 da 0,5–3,1 % por ciclo (`estimated`). Solo cabe comparación **por ciclo** (50 % de Fowler con 2 o 4 oportunidades), y es indicativa.
+- **Reposo (clase 0): no determinado.** Fowler reparte el reposo en 4 pasos iguales con errores despolarizantes que pueden cancelarse; aquí es una sola espera larga con un canal sesgado (en la envolvente de a/b/c, `p_Z` de 0,15 % a 8,38 % frente a `p_X + p_Y` de 0,28 % a 5,93 %) y con T2 de eco, que subestima el desfase de un reposo libre (T2* no publicado). Comparar 0,4–14,3 % por ciclo (λ de la espera larga) con 4,3 % por paso no es válido, y hacerlo con 15,5 % por ciclo tampoco identifica un umbral porque el umbral por ciclo depende del reparto temporal y del sesgo del canal.
+- **Combinación:** Fowler no da regla para combinar clases; P2c muestra que en `high_b` el combinado no se suprime aunque cada clase aislada sí, y en `high_c` empeora con `d`. Eso es un resultado `simulated` de un escenario condicionado, no un umbral del dispositivo.
+
+### Limitaciones
+
+- **Circuito y conectividad:** se simula `surface_code:rotated_memory_z` estándar (grado 4, CX nativas) en vez de la secuencia D4 con CNOT compiladas a CZ + H; no se modela heavy-hex (grado ≤ 3; sus ≈ 0,45 % publicados solo valen para errores X y no se usan como `p_th`), ni SWAP/códigos con qubits bandera ni latencia del decodificador. Heavy-square solo sería ilustrativo y SI1000 no se usa porque las fuentes publicadas se contradicen.
+- **Ruido:** SPAM agregado como `X_ERROR` con `readout_error` medio (no se separa preparación/lectura ni la asimetría P(0|1)/P(1|0)); reposo solo en la espera larga con T2 de eco; H y CX con canales despolarizantes; sin fugas, diafonía, errores coherentes, correlaciones entre rondas ni deriva temporal. Las esperas cortas (<0,05 %) se omiten.
+- **Escenarios y estadística:** las esquinas son envolventes de mínimos/máximos por clase, no un qubit físico; (a) es una duración inferior o incompleta; `50 000` shots y `d ≤ 7` dejan IC amplios en tasas bajas y no permiten *finite-size scaling*. `ε` supone errores i.i.d. por ronda. Todo es `simulated`; no se mezcla con la retención `hardware_measured` ni con el presupuesto P2b.
 
 ## Referencias
 
