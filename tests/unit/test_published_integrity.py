@@ -15,7 +15,7 @@ import verify_published_evidence as vpe  # noqa: E402
 def test_published_hardware_runs_and_predictions_verify_cleanly() -> None:
     hw_count, pr_count, errors = vpe.verify_repository(ROOT)
     assert errors == []
-    assert hw_count == 9
+    assert hw_count == 10
     assert pr_count == 8
     assert vpe.main(["--repo-root", str(ROOT)]) == 0
 
