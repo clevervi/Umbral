@@ -279,9 +279,7 @@ def _generic_affine_add_output(
     # La inversa de mod_mul (y de mod_div) corre las coordenadas: mod_mul hace
     # z ← 2^(n-1)·z + x·y, así que su inversa es z ← 2^-(n-1)·(z - x·y).
     n = p.bit_length()
-    lam_final = (
-        pow(2, -(n - 1), p) * (lam - y5 * _inv_or_zero(x4, p))
-    ) % p
+    lam_final = (pow(2, -(n - 1), p) * (lam - y5 * _inv_or_zero(x4, p))) % p
     return (x2 - x4) % p, (y5 - y2) % p, lam_final
 
 
@@ -327,9 +325,7 @@ class _CompleteCorrection:
     generic_lam: int
 
 
-def _complete_corrections(
-    p: int, a: int, point: tuple[int, int]
-) -> list[_CompleteCorrection]:
+def _complete_corrections(p: int, a: int, point: tuple[int, int]) -> list[_CompleteCorrection]:
     x2, y2 = point[0] % p, point[1] % p
     generator = (x2, y2)
     double = _double_point(p, a, generator)
@@ -353,9 +349,7 @@ def _complete_corrections(
     infinity_start = (0, 0)
     desired_from_infinity = generator
     gx, gy, glam = _generic_affine_add_output(p, generator, infinity_start)
-    corrections.append(
-        _CompleteCorrection(1, 0, 0, desired_from_infinity, gx, gy, glam)
-    )
+    corrections.append(_CompleteCorrection(1, 0, 0, desired_from_infinity, gx, gy, glam))
     return corrections
 
 
@@ -440,9 +434,7 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
         raise ValueError(f"división desconocida: {division!r}; opciones: {DIVISIONS}")
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
-        raise ValueError(
-            f"point_add_complete necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})"
-        )
+        raise ValueError(f"point_add_complete necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
     qubits = [control, infinity, *x, *y]
     if len(set(qubits)) != len(qubits):
         raise ValueError("los registros de point_add_complete comparten qubits")
@@ -472,9 +464,7 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
     for flag, item in zip(flags, corrections, strict=True):
         desired_inf = int(item.desired is None)
         desired_x, desired_y = (0, 0) if item.desired is None else item.desired
-        _xor_equal_flag(
-            m, flag, control, infinity, x, y, n, desired_inf, desired_x, desired_y
-        )
+        _xor_equal_flag(m, flag, control, infinity, x, y, n, desired_inf, desired_x, desired_y)
     m.give_back(flags)
     m.give_back(lam)
 
@@ -765,9 +755,7 @@ def evaluate_point_addition_complete_batch(  # noqa: PLR0913
     )
     return [
         (c, inf, x, y, not (dirty >> k) & 1)
-        for k, (c, inf, x, y) in enumerate(
-            zip(controls, infinities, xs, ys, strict=True)
-        )
+        for k, (c, inf, x, y) in enumerate(zip(controls, infinities, xs, ys, strict=True))
     ]
 
 
