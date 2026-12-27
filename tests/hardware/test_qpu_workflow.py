@@ -338,14 +338,15 @@ def test_status_shows_the_approved_stages() -> None:
     out = _status()
     assert (
         "experimentos permitidos: bell, ghz3, ghz5, ghz_sizes, ghz8, ghz_parity, qft_qpe, "
-        "ecdlp_toy, reversible_pieces, error_sources_idle, error_sources_gates" in out
+        "ecdlp_toy, reversible_pieces, error_sources_idle, error_sources_gates, "
+        "error_sources_followup" in out
     )
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos (solo predict): error_sources_followup\n" in out
+    assert "candidatos" not in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): error_sources_followup, {candidate.key}\n" in _status()
+    assert f"candidatos (solo predict): {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:
