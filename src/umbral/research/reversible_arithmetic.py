@@ -50,9 +50,9 @@ Construcciones (todas reversibles; la inversa recorre los pasos al revés):
   Es la línea base; #142 añade :func:`mod_inv_folded` (corrección plegada en el valor inicial
   de s, 112n² + 54n + 4) y :func:`mod_div` (división fusionada z ← y·x⁻¹ con dos pasadas de
   Kaliski en vez de cuatro, 128n² + 48n - 4). La opción ``kaliski="shared"`` de
-  #239/#248/#250/#254 usa comparadores de media cadena y la aritmética modular compacta en
-  toda la pasada y en la multiplicación, y baja a 100n² + 40n, 92n² + 44n + 4 y
-  105n² + 39n - 2, respectivamente.
+  #239/#248/#250/#254/#259 usa comparadores de media cadena y la aritmética modular compacta
+  en toda la pasada y en la multiplicación, y baja a 95n² + 30n, 88n² + 35n + 2 y
+  100n² + 29n - 2, respectivamente.
 
 No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
 de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
@@ -582,34 +582,10 @@ def _comp_sub_gates(A: Sequence[int], B: Sequence[int], Z: int, k: int) -> list[
     return gates
 
 
-def _mod_add_steps(  # noqa: PLR0913 - registros, módulo, bandera y variante
-    m: Machine,
-    a: Sequence[int],
-    b: Sequence[int],
-    p: int,
-    flag: int,
-    *,
-    compact: bool = False,
-) -> list[Step]:
+def _mod_add_steps(m: Machine, a: Sequence[int], b: Sequence[int], p: int, flag: int) -> list[Step]:
     n = len(a)
     low, top = b[:n], b[n]
     wrap = (1 << (n + 1)) - p
-
-    if compact:
-
-        def compare_toggle(inv: bool) -> None:
-            (c0,) = m.borrow(1)
-            gates = _comparator_gates(a, low, c0, [(a[-1],), (a[-1], flag), (a[-1],)])
-            m.gates(gates, inv)
-            m.give_back([c0])
-
-        return [
-            lambda inv: add(m, a, low, top, inverse=inv),  # b = a + b (n + 1 bits)
-            lambda inv: add_constant(m, wrap, b, inverse=inv),  # b -= p; top = [a + b < p]
-            lambda inv: m.gates([(top, flag)], inv),
-            lambda inv: add_constant(m, p, b, control=flag, inverse=inv),  # vuelve a sumar p
-            compare_toggle,  # bandera ^= [resultado ≥ a] por [a > resultado], queda a 0
-        ]
 
     def flip_flag_if_top_clear(inv: bool) -> None:
         m.gates([(top,), (top, flag), (top,)], inv)
@@ -637,16 +613,40 @@ def mod_add(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     """b ← (a + b) mod p, con a (n qubits) y b (n + 1 qubits, bit alto a 0) en [0, p).
 
     Con ``inverse`` es la resta modular b ← (b - a) mod p. 10n + 4 Toffoli; con ``compact``
-    (#248) la comparación final usa el comparador de media cadena y cuesta 8n + 4 Toffoli con
-    los mismos qubits (suben las ``x`` de Clifford).
+    (#248/#259) suma a con un sumador de 2n, reduce con COMP-N-SUB (3n + 2) y limpia el signo
+    con el comparador de media cadena (2n): 7n + 2 Toffoli, mismos qubits y más ``x``.
     """
     _prime(p)
     n = len(a)
     if len(b) != n + 1 or p >> n:
         raise ValueError(f"mod_add necesita p < 2ⁿ, a de n qubits y b de n + 1 (n = {n})")
     _check_distinct(a, b)
+    if compact:
+        k = n + 1
+        low = b[:n]
+        const = m.borrow(k)
+        (sign,) = m.borrow(1)
+        load = [(q,) for i, q in enumerate(const) if (p >> i) & 1]
+
+        def compare_toggle(inv: bool) -> None:
+            (c0,) = m.borrow(1)
+            gates = _comparator_gates(a, low, c0, [(a[-1],), (a[-1], sign), (a[-1],)])
+            m.gates(gates, inv)
+            m.give_back([c0])
+
+        steps: list[Step] = [
+            lambda inv: m.gates(load, inv),
+            lambda inv: add(m, a, low, b[n], inverse=inv),
+            lambda inv: m.gates(_comp_sub_gates(const, b[:k], sign, k), inv),
+            compare_toggle,
+            lambda inv: m.gates(load, not inv),
+        ]
+        _run(steps, inverse)
+        m.give_back(const)
+        m.give_back([sign])
+        return
     (flag,) = m.borrow(1)
-    _run(_mod_add_steps(m, a, b, p, flag, compact=compact), inverse)
+    _run(_mod_add_steps(m, a, b, p, flag), inverse)
     m.give_back([flag])
 
 
@@ -1003,7 +1003,7 @@ def mod_inv(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
 
     Es la línea base de #133; :func:`mod_inv_folded` hace lo mismo sin la multiplicación de
     corrección. :data:`KaliskiMethod` elige el comparador de cada iteración (122n² + 48n con
-    ``"restoring"``; 100n² + 40n con ``"shared"``, #239/#248/#250/#254).
+    ``"restoring"``; 95n² + 30n con ``"shared"``, #239/#248/#250/#254/#259).
     """
     n = _check_inv_registers("mod_inv", x, z, p)
     request = _kaliski_check(kaliski)
@@ -1034,7 +1034,7 @@ def mod_inv_folded(  # noqa: PLR0913 - registros, módulo y opciones keyword-onl
     Como r es lineal en el valor inicial de s, empezar con s = -2⁻²ⁿ mod p en vez de 1 deja
     r = x⁻¹ al final de la pasada, y la multiplicación por la constante se sustituye por una
     suma modular z ← z + r. 112n² + 54n + 4 Toffoli, 12n + 6 qubits; con
-    ``kaliski="shared"`` (#239/#248/#250/#254), 92n² + 44n + 4 y los mismos qubits.
+    ``kaliski="shared"`` (#239/#248/#250/#254/#259), 88n² + 35n + 2 y los mismos qubits.
     """
     n = _check_inv_registers("mod_inv_folded", x, z, p)
     request = _kaliski_check(kaliski)
@@ -1066,7 +1066,7 @@ def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     en z y la pasada inversa borra r y la historia. Ahorra la copia de Bennett y la segunda
     inversión de «invertir, multiplicar, desinvertir»: dos pasadas en vez de cuatro.
     Con ``inverse`` borra z si vale y/x. 128n² + 48n - 4 Toffoli; con ``kaliski="shared"``
-    (#239/#248/#250/#254), 105n² + 39n - 2 y los mismos qubits.
+    (#239/#248/#250/#254/#259), 100n² + 29n - 2 y los mismos qubits.
     """
     n = len(x)
     if len(y) != n:
@@ -1259,22 +1259,22 @@ def toffoli_formula(
     if compact:
         formulas.update(
             {
-                "mod_add": 8 * n + 4,
-                "mod_sub": 8 * n + 4,
-                "mod_add_constant": 8 * n + 4,
-                "controlled_mod_add": 10 * n + 4,
+                "mod_add": 7 * n + 2,
+                "mod_sub": 7 * n + 2,
+                "mod_add_constant": 7 * n + 2,
+                "controlled_mod_add": 9 * n + 2,
                 "mod_double": 3 * n + 2,
-                "mod_mul": 13 * n * n + 3 * n - 2,
-                "mod_square": 13 * n * n + n - 2,
-                "mod_mul_constant": 8 * n * n + 4 * n,
+                "mod_mul": 12 * n * n + n - 2,
+                "mod_square": 12 * n * n - n - 2,
+                "mod_mul_constant": 7 * n * n + 2 * n,
             }
         )
     if kaliski == "shared":
         formulas.update(
             {
-                "mod_inv": 100 * n * n + 40 * n,
-                "mod_inv_folded": 92 * n * n + 44 * n + 4,
-                "mod_div": 105 * n * n + 39 * n - 2,
+                "mod_inv": 95 * n * n + 30 * n,
+                "mod_inv_folded": 88 * n * n + 35 * n + 2,
+                "mod_div": 100 * n * n + 29 * n - 2,
             }
         )
     if name not in formulas:

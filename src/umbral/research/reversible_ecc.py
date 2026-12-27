@@ -697,11 +697,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Con
     ``multiplication="direct"`` se sustituyen los tres productos controlados (dos productos y
     un cuadrado) por la versión directa: 580n² + 293n - 4 con Bennett y 316n² + 189n - 4 con
-    la división fusionada. Con ``kaliski="shared"`` (#239/#248/#250/#254) la variante compacta
-    propaga la suma y la duplicación modulares compactas a todas las operaciones de la suma:
-    504n² + 271n + 24 con Bennett, 288n² + 183n + 24 con fusión, 474n² + 239n + 12 con producto
-    directo y Bennett, y 258n² + 151n + 12 con producto directo y fusión. Los tests las comparan
-    con :func:`count_point_addition` y :func:`count_point_addition_complete`."""
+    la división fusionada. Con ``kaliski="shared"`` (#239/#248/#250/#254/#259) la variante
+    compacta propaga la suma y la duplicación modulares compactas a todas las operaciones de la
+    suma: 476n² + 205n + 4 con Bennett, 272n² + 141n + 4 con fusión, 449n² + 182n - 2 con
+    producto directo y Bennett, y 245n² + 118n - 2 con producto directo y fusión. Los tests las
+    comparan con :func:`count_point_addition` y :func:`count_point_addition_complete`."""
     if multiplication not in MULTIPLICATIONS:
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
@@ -710,11 +710,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     if request == "shared":
         if multiplication == "direct":
             if division == "fused":
-                return 258 * n * n + 151 * n + 12
-            return 474 * n * n + 239 * n + 12
+                return 245 * n * n + 118 * n - 2
+            return 449 * n * n + 182 * n - 2
         if division == "fused":
-            return 288 * n * n + 183 * n + 24
-        return 504 * n * n + 271 * n + 24
+            return 272 * n * n + 141 * n + 4
+        return 476 * n * n + 205 * n + 4
     if multiplication == "direct":
         if division == "fused":
             return 316 * n * n + 189 * n - 4

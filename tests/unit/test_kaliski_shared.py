@@ -229,11 +229,16 @@ def test_shared_closed_forms_match_counter() -> None:
 
 def test_compact_closed_forms_at_256_bits() -> None:
     n = 256
-    assert count_operation("mod_mul", SECP256K1_P, compact=True).toffoli == 13 * n * n + 3 * n - 2
-    assert count_operation("mod_square", SECP256K1_P, compact=True).toffoli == 13 * n * n + n - 2
+    for op in ("mod_add", "mod_sub", "mod_add_constant"):
+        count = count_operation(op, SECP256K1_P, compact=True)
+        assert count.toffoli == 7 * n + 2
+        assert count.qubits == count_operation(op, SECP256K1_P).qubits
+    assert count_operation("controlled_mod_add", SECP256K1_P, compact=True).toffoli == 9 * n + 2
+    assert count_operation("mod_mul", SECP256K1_P, compact=True).toffoli == 12 * n * n + n - 2
+    assert count_operation("mod_square", SECP256K1_P, compact=True).toffoli == 12 * n * n - n - 2
     assert (
         count_operation("mod_mul_constant", SECP256K1_P, constant=7, compact=True).toffoli
-        == 8 * n * n + 4 * n
+        == 7 * n * n + 2 * n
     )
     doubled = count_operation("mod_double", SECP256K1_P, compact=True)
     assert doubled.toffoli == 3 * n + 2
@@ -252,8 +257,8 @@ def test_shared_complete_point_addition_saving_at_256_bits() -> None:
         p, 0, (3, 5), division="fused", multiplication="direct", kaliski="shared"
     )
     assert shared.qubits == base.qubits == 3342
-    assert base.toffoli - shared.toffoli == 58 * n * n + 38 * n - 16
-    assert shared.toffoli == base.toffoli - 3_810_800
+    assert base.toffoli - shared.toffoli == 71 * n * n + 71 * n - 2
+    assert shared.toffoli == base.toffoli - 4_671_230
     assert shared.cx < base.cx
     assert shared.x > base.x
 
@@ -263,8 +268,8 @@ def test_shared_estimation_and_unknown_method() -> None:
     shared = ecdlp_exact_estimate(256, kaliski="shared")
     assert shared.logical_qubits == base.logical_qubits == 3342
     assert base.toffoli == 10_673_705_496
-    assert shared.toffoli == 8_714_954_296
-    assert base.toffoli - shared.toffoli == 1_958_751_200
+    assert shared.toffoli == 8_272_693_276
+    assert base.toffoli - shared.toffoli == 2_401_012_220
     assert shared.toffoli < base.toffoli
     counter = GateCounter()
     m = Machine(counter, QubitPool())
@@ -363,7 +368,7 @@ def test_compact_mod_add_counts_and_depth() -> None:
     compact = counts[True]
     assert compact[0] == base[0]
     assert base[1] == 10 * n + 4
-    assert compact[1] == 8 * n + 4
+    assert compact[1] == 7 * n + 2
     assert compact[2] < base[2]
     assert compact[3] > base[3]
     assert 0 < compact[4] < base[4]
