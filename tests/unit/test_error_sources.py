@@ -22,17 +22,23 @@ from umbral.hardware.experiments import (
 )
 from umbral.research.error_sources import (
     COHERENCE_DELAYS_S,
+    COHERENCE_GROUPS,
     CZ_COUNTS,
     CZ_PHASE_COUNTS,
     DURATIONS_S,
+    ECHO_DELAYS_S,
     EDGES,
     FOLLOWUP_EXPERIMENT_ID,
     GATES_EXPERIMENT_ID,
     IDLE_EXPERIMENT_ID,
+    RAMSEY_DELAYS_S,
+    RAMSEY_EXPERIMENT_ID,
     RB_EXPERIMENT_ID,
     RB_LENGTHS,
     RB_TRIALS,
     SX_LAYERS,
+    coherence_circuits,
+    coherence_params,
     followup_circuits,
     followup_params,
     gate_circuits,
@@ -121,27 +127,36 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_are_approved() -> None:
-    assert not CANDIDATES
+def test_error_sources_are_approved_and_ramsey_is_prediction_only() -> None:
+    assert list(CANDIDATES) == ["error_sources_ramsey"]
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
     followup = EXPERIMENTS["error_sources_followup"]
     rb = EXPERIMENTS["error_sources_rb"]
+    ramsey = CANDIDATES["error_sources_ramsey"]
     assert PREDICTABLE["error_sources_idle"] is idle
     assert PREDICTABLE["error_sources_gates"] is gates
     assert PREDICTABLE["error_sources_followup"] is followup
     assert PREDICTABLE["error_sources_rb"] is rb
+    assert PREDICTABLE["error_sources_ramsey"] is ramsey
     assert idle.experiment_id == IDLE_EXPERIMENT_ID
     assert gates.experiment_id == GATES_EXPERIMENT_ID
     assert followup.experiment_id == FOLLOWUP_EXPERIMENT_ID
     assert rb.experiment_id == RB_EXPERIMENT_ID
-    for experiment in (idle, gates, followup, rb):
-        assert experiment.approved
+    assert ramsey.experiment_id == RAMSEY_EXPERIMENT_ID
+    for experiment in (idle, gates, followup, rb, ramsey):
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
         assert get_predictable(experiment.key) is experiment
+    for experiment in (idle, gates, followup, rb):
+        assert experiment.approved
         assert get_experiment(experiment.key) is experiment
+    assert not ramsey.approved
+    with pytest.raises(ValueError, match="no permitido"):
+        get_experiment("error_sources_ramsey")
+    with pytest.raises(PlanNotAllowedError, match="es candidato"):
+        submission_limits(ramsey, 2048)
     assert submission_limits(rb, 2048).shots == 2048
     with pytest.raises(PlanNotAllowedError, match="no admite mitigación"):
         submission_limits(rb, 2048, mitigation="m3")
@@ -225,6 +240,48 @@ def test_rb_batch_has_24_identity_sequences() -> None:
     assert [entry["name"] for entry in rb_params()["circuits"]] == [  # type: ignore[index]
         item.name for item in items
     ]
+
+
+def test_coherence_batch_has_ramsey_and_echo_for_two_groups() -> None:
+    items = coherence_circuits()
+    assert len(items) == 30
+    assert len({item.name for item in items}) == 30
+    assert Counter(item.family for item in items) == {"coherence": 30}
+    assert [item.name for item in items[:4]] == [
+        "ramsey_012_0us",
+        "ramsey_34_0us",
+        "ramsey_012_2us",
+        "ramsey_34_2us",
+    ]
+    assert [item.name for item in items[-4:]] == [
+        "echo_012_40us",
+        "echo_34_40us",
+        "echo_012_60us",
+        "echo_34_60us",
+    ]
+    assert len(RAMSEY_DELAYS_S) == 10
+    assert len(ECHO_DELAYS_S) == 5
+    assert COHERENCE_GROUPS == ((0, 1, 2), (3, 4))
+    for item in items:
+        group = str(item.detail["group"])
+        assert item.ideal == "00000"
+        assert reference_probabilities(item.circuit) == {"00000": 1.0}
+        assert from_qasm(to_qasm3(item.circuit), name=item.name) == item.circuit
+        assert len(item.successes) == (8 if group == "012" else 4)
+        inactive = (3, 4) if group == "012" else (0, 1, 2)
+        assert all(outcome[q] == "0" for outcome in item.successes for q in inactive)
+    assert [entry["name"] for entry in coherence_params()["circuits"]] == [  # type: ignore[index]
+        item.name for item in items
+    ]
+    ramsey = CANDIDATES["error_sources_ramsey"]
+    assert (
+        ramsey.batch[0].validator({"00000": 500, "11100": 500}, {"00000": 1.0}).verdict.status
+        == "pass"
+    )
+    assert (
+        ramsey.batch[1].validator({"00000": 500, "00011": 500}, {"00000": 1.0}).verdict.status
+        == "pass"
+    )
 
 
 def test_reference_and_stim_ignore_delay_and_barrier() -> None:
