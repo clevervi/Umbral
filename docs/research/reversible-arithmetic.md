@@ -274,6 +274,27 @@ con `T_base`/`Q_base` de la tabla anterior (`616n² + 331n + 8` / `14n + 10` con
 - **Orden de una curva de 256 bits.** Las cotas se enuncian en función de r = ord(G); aquí no se instancia ninguna curva de 256 bits de orden conocido.
 - **Valor sucio de λ** en los casos R = −P y R = −2P de `point_add_constant` (ver arriba); `point_add_complete` lo limpia en el subespacio válido.
 
+### Producto controlado directo (#233)
+
+`_controlled_product` calculaba el producto `a·b` (o `a²`) en un registro temporal, lo sumaba al destino controlado por `c`, y descomputaba el producto: dos multiplicaciones modulares por cada producto controlado. La variante `multiplication="direct"` (base `multiplication="standard"`, sin cambios) evita ese doble cálculo:
+
+1. copia `c·a` en un temporal de `n + 1` qubits con `n` Toffoli;
+2. para cada bit `b_i` (o `a_i` si es un cuadrado), suma `b_i·2^i·(c·a)` al destino con `controlled_mod_add` y duplica el temporal con `mod_double`, de LSB a MSB;
+3. deshace los `n - 1` dobles con `mod_double(inverse=True)` y borra la copia controlada.
+
+El resultado es exactamente `target ← target ± c·a·b mod p` (también `a²`), con el temporal limpio; para la inversa se aplica el signo contrario. Los tres productos controlados de la suma de puntos (`lam·x`, `lam²`, `lam·x`) pasan de `32n² + 20n - 4` / `32n² + 16n - 4` Toffoli cada uno a `20n² + 6n - 8`. La suma exacta completa pasa de `616n² + 331n + 8` (Bennett) / `352n² + 227n + 8` (fusionada) a `580n² + 293n - 4` / `316n² + 189n - 4`, más el sobrecoste de las banderas de #223 (`k(8n+4)` Toffoli y `1+k` qubits). Los qubits no cambian: el temporal del producto directo también tiene `n+1` qubits.
+
+| Variante | Qubits | Toffoli estándar | Toffoli directo | Ahorro | Profundidad estándar → directa (p = 31) |
+|---|---:|---:|---:|---:|---:|
+| Completa, Bennett, k=4, n=256 | 3599 | 40 463 128 | **38 094 092** | 5,9 % | — |
+| Completa, fusionada, k=4, n=256 | 3342 | 23 135 000 | **20 765 964** | 10,2 % | — |
+| Completa, Bennett, p = 13 | 71 | 11 332 | 10 592 | 6,5 % | 9139 → 8463 |
+| Completa, fusionada, p = 13 | 66 | 6692 | 5952 | 11,1 % | 5479 → 4809 |
+| Completa, Bennett, p = 31 | 85 | 17 239 | 16 137 | 6,4 % | 13 776 → 12 785 |
+| Completa, fusionada, p = 31 | 79 | 10 119 | 9017 | 10,9 % | 8198 → 7213 |
+
+**Evidencia.** *Demostrado* algebraicamente: la rutina directa implementa la suma de los términos `b_i·2^i·(c·a)` y restaura el temporal. *Exhaustivo*: todas las curvas no singulares sobre F_5 y F_7 y curvas sintéticas de 7, 11 y 13 bits con todos los puntos, `P`, `c = 0, 1` y la inversa, comparado con la ley de grupo clásica y con la línea base; *muestreado*: un caso de 256 bits con `BatchSimulator` y el contador exacto. El ahorro de Toffoli es `36n² + 38n + 12`; los qubits de la suma completa no cambian. La profundidad baja también en los tamaños medidos (hasta 31 bits); a 256 bits no se ha medido la profundidad. El método aplica a cualquier primo de `n` bits, incluido `secp256k1`; la validación específica sobre los puntos de `secp256k1` está en #231. Tests: [`tests/unit/test_direct_controlled_product.py`](../../tests/unit/test_direct_controlled_product.py).
+
 ## Validación de la aritmética
 
 [`tests/unit/test_reversible_arithmetic.py`](../../tests/unit/test_reversible_arithmetic.py) compara cada operación con el resultado clásico:

@@ -51,6 +51,7 @@ from umbral.research.reversible_arithmetic import (
     largest_prime_below,
     mod_add_constant,
     mod_div,
+    mod_double,
     mod_inv,
     mod_mul,
     mod_square,
@@ -60,11 +61,13 @@ __all__ = [
     "DIVISIONS",
     "DIVISION_DEPTH_BITS",
     "EXCEPTIONAL_SAMPLES",
+    "MULTIPLICATIONS",
     "POINT_ADDITION_BITS",
     "POINT_ADDITION_REGISTERS",
     "DivisionMethod",
     "ExactExceptionalRow",
     "ExceptionalRow",
+    "MultiplicationMethod",
     "PointAdditionResources",
     "addition_weights",
     "average_exceptional_bound",
@@ -107,6 +110,12 @@ multiplicación y descomputación de la inversa, cuatro pasadas de Kaliski) o ``
 
 DIVISIONS: Final[tuple[DivisionMethod, ...]] = ("bennett", "fused")
 
+MultiplicationMethod = Literal["standard", "direct"]
+"""``"standard"`` calcula y descomputa el producto en un temporal; ``"direct"`` acumula
+``b_i·2^i·(control·a)`` en el destino con :func:`mod_double` y :func:`controlled_mod_add`."""
+
+MULTIPLICATIONS: Final[tuple[MultiplicationMethod, ...]] = ("standard", "direct")
+
 POINT_ADDITION_REGISTERS: Final = ("control", "x", "y")
 """Registros de datos, en el orden en que se reservan: control (1 qubit), x e y (n + 1)."""
 
@@ -145,7 +154,7 @@ def _divide(  # noqa: PLR0913, PLR0917 - registros, módulo y método
     return step
 
 
-def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino, signo y p
+def _controlled_product_direct(  # noqa: PLR0913, PLR0917 - control, factores, destino y p
     m: Machine,
     control: int,
     a: Sequence[int],
@@ -154,9 +163,56 @@ def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino,
     p: int,
     subtract: bool,
 ) -> Step:
+    """Producto controlado directo: acumula ``target ± c·a·b`` sin calcular y descomputar
+    el producto entero en un registro aparte. ``a`` y ``b`` son de n + 1 qubits (``b=None``
+    para ``a²``)."""
+    n = len(a) - 1
+    if len(target) != n + 1 or (b is not None and len(b) != n + 1):
+        raise ValueError("_controlled_product_direct necesita registros de n + 1 qubits")
+    factor_bits: list[int] = [*a[:n], *([] if b is None else list(b[:n]))]
+    if control in factor_bits:
+        raise ValueError("el control no puede compartir qubit con los factores")
+
+    def step(inv: bool) -> None:
+        temp = m.borrow(n + 1)
+        load = [
+            (control, q, t) if q != control else (control, t)
+            for q, t in zip(a[:n], temp[:n], strict=True)
+        ]
+        m.gates(load, False)
+        bits = a[:n] if b is None else b[:n]
+        effective_subtract = subtract != inv
+        for i, bit in enumerate(bits):
+            controlled_mod_add(m, bit, temp[:n], target, p, inverse=effective_subtract)
+            if i != n - 1:
+                mod_double(m, temp, p)
+        for _ in range(n - 1):
+            mod_double(m, temp, p, inverse=True)
+        m.gates(load, True)
+        m.give_back(temp)
+
+    return step
+
+
+def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino, signo y p
+    m: Machine,
+    control: int,
+    a: Sequence[int],
+    b: Sequence[int] | None,
+    target: Sequence[int],
+    p: int,
+    subtract: bool,
+    multiplication: MultiplicationMethod = "standard",
+) -> Step:
     """Paso que hace target ← target ± c·a·b mod p (a² si ``b`` es ``None``), con a y b de
     n + 1 qubits. Los registros se cortan al ejecutar el paso, no al crearlo, porque
     ``mod_double`` reetiqueta en el sitio las listas que recibe (λ entre ellas)."""
+    if multiplication not in MULTIPLICATIONS:
+        raise ValueError(
+            f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
+        )
+    if multiplication == "direct":
+        return _controlled_product_direct(m, control, a, b, target, p, subtract)
     n = len(a) - 1
 
     def step(inv: bool) -> None:
@@ -213,6 +269,7 @@ def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     p: int,
     lam: list[int],
     division: DivisionMethod,
+    multiplication: MultiplicationMethod = "standard",
 ) -> list[Step]:
     """Pasos de la suma afín de Roetteler et al., con λ en el registro ``lam``."""
     x2, y2 = point[0] % p, point[1] % p
@@ -220,10 +277,14 @@ def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
         lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
         lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
         _divide(m, y, x, lam, p, division),
-        _controlled_product(m, control, lam, x, y, p, subtract=True),
+        _controlled_product(m, control, lam, x, y, p, subtract=True, multiplication=multiplication),
         lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
-        _controlled_product(m, control, lam, None, x, p, subtract=True),
-        _controlled_product(m, control, lam, x, y, p, subtract=False),
+        _controlled_product(
+            m, control, lam, None, x, p, subtract=True, multiplication=multiplication
+        ),
+        _controlled_product(
+            m, control, lam, x, y, p, subtract=False, multiplication=multiplication
+        ),
         lambda i: _divide(m, y, x, lam, p, division)(not i),
         lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
         _controlled_negate(m, control, x, p),
@@ -241,6 +302,7 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     *,
     inverse: bool = False,
     division: DivisionMethod = "bennett",
+    multiplication: MultiplicationMethod = "standard",
 ) -> None:
     """(x, y) ← (x, y) + c·P en el sitio, con x e y de n + 1 qubits en [0, p).
 
@@ -251,11 +313,15 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     """
     if division not in DIVISIONS:
         raise ValueError(f"división desconocida: {division!r}; opciones: {DIVISIONS}")
+    if multiplication not in MULTIPLICATIONS:
+        raise ValueError(
+            f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
+        )
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
         raise ValueError(f"point_add_constant necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
     lam = m.borrow(n + 1)
-    _run(_point_add_steps(m, control, x, y, point, p, lam, division), inverse)
+    _run(_point_add_steps(m, control, x, y, point, p, lam, division, multiplication), inverse)
     m.give_back(lam)
 
 
@@ -419,6 +485,7 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
     *,
     inverse: bool = False,
     division: DivisionMethod = "bennett",
+    multiplication: MultiplicationMethod = "standard",
 ) -> None:
     """Suma controlada exacta |c⟩|O o R⟩ → |c⟩|R + c·P⟩ con todas las ancillas limpias.
 
@@ -432,6 +499,10 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
     """
     if division not in DIVISIONS:
         raise ValueError(f"división desconocida: {division!r}; opciones: {DIVISIONS}")
+    if multiplication not in MULTIPLICATIONS:
+        raise ValueError(
+            f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
+        )
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
         raise ValueError(f"point_add_complete necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
@@ -458,7 +529,10 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
             item.input_y,
         )
     lam = m.borrow(n + 1)
-    _run(_point_add_steps(m, control, x, y, point, p, lam, division), False)
+    _run(
+        _point_add_steps(m, control, x, y, point, p, lam, division, multiplication),
+        False,
+    )
     for flag, item in zip(flags, corrections, strict=True):
         _apply_complete_correction(m, flag, infinity, x, y, lam, n, item)
     for flag, item in zip(flags, corrections, strict=True):
@@ -531,14 +605,29 @@ def point_addition_depth(
     return counter.depth
 
 
-def toffoli_point_addition(n: int, division: DivisionMethod = "bennett") -> int:
+def toffoli_point_addition(
+    n: int,
+    division: DivisionMethod = "bennett",
+    multiplication: MultiplicationMethod = "standard",
+) -> int:
     """Toffoli de la suma de puntos en función de n = bits de p, en forma cerrada.
 
     ``"bennett"``: cuatro inversiones (dos por división), ocho multiplicaciones o cuadrados,
     cinco sumas de constante controladas y la negación controlada, 616n² + 331n + 8.
     ``"fused"``: cada división pasa de 2·(122n² + 48n) + 16n² + 4n - 4 a 128n² + 48n - 4
-    (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Los tests las
-    comparan con :func:`count_point_addition`."""
+    (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Con
+    ``multiplication="direct"`` se sustituyen los tres productos controlados (dos productos y
+    un cuadrado) por la versión directa: 580n² + 293n - 4 con Bennett y 316n² + 189n - 4 con
+    la división fusionada. Los tests las comparan con :func:`count_point_addition` y
+    :func:`count_point_addition_complete`."""
+    if multiplication not in MULTIPLICATIONS:
+        raise ValueError(
+            f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
+        )
+    if multiplication == "direct":
+        if division == "fused":
+            return 316 * n * n + 189 * n - 4
+        return 580 * n * n + 293 * n - 4
     if division == "fused":
         return 352 * n * n + 227 * n + 8
     return 616 * n * n + 331 * n + 8
@@ -613,6 +702,7 @@ def _apply_complete(  # noqa: PLR0913, PLR0917 - módulo, curva, punto y opcione
     sink: GateSink,
     division: DivisionMethod = "bennett",
     inverse: bool = False,
+    multiplication: MultiplicationMethod = "standard",
 ) -> tuple[dict[str, list[int]], int]:
     n = p.bit_length()
     m = Machine(sink, QubitPool())
@@ -633,39 +723,43 @@ def _apply_complete(  # noqa: PLR0913, PLR0917 - módulo, curva, punto y opcione
         a,
         inverse=inverse,
         division=division,
+        multiplication=multiplication,
     )
     return regs, m.pool.num_qubits
 
 
-def build_point_addition_complete(
+def build_point_addition_complete(  # noqa: PLR0913
     p: int,
     a: int,
     point: tuple[int, int],
     *,
     division: DivisionMethod = "bennett",
     inverse: bool = False,
+    multiplication: MultiplicationMethod = "standard",
 ) -> Circuit:
     """Circuito de la IR de la suma exacta de ``point`` sobre y² = x³ + a·x + b sobre F_p.
 
     El registro es ``control`` (qubit 0), ``infinity`` (qubit 1), ``x`` (qubits 2..n+2) e
     ``y`` (qubits n+3..2n+3), con n = bits de p. Todas las ancillas quedan a |0⟩ en los estados
-    válidos (el infinito es ``infinity = 1, x = y = 0``)."""
+    válidos (el infinito es ``infinity = 1, x = y = 0``). ``multiplication`` elige el producto
+    controlado estándar o el directo."""
     sink = BuilderSink()
-    _, total = _apply_complete(p, a, point, sink, division, inverse)
+    _, total = _apply_complete(p, a, point, sink, division, inverse, multiplication)
     return sink.circuit(total, name=f"point_add_complete_p{p}")
 
 
-def count_point_addition_complete(
+def count_point_addition_complete(  # noqa: PLR0913
     p: int,
     a: int,
     point: tuple[int, int],
     *,
     division: DivisionMethod = "bennett",
     inverse: bool = False,
+    multiplication: MultiplicationMethod = "standard",
 ) -> PointAdditionResources:
     """Recuento exacto del generador de :func:`build_point_addition_complete`."""
     counter = GateCounter()
-    _, total = _apply_complete(p, a, point, counter, division, inverse)
+    _, total = _apply_complete(p, a, point, counter, division, inverse, multiplication)
     return PointAdditionResources(
         p.bit_length(), total, counter.ccx_count, counter.cx_count, counter.x_count
     )
@@ -681,6 +775,7 @@ def evaluate_point_addition_complete(  # noqa: PLR0913, PLR0917 - registros
     *,
     division: DivisionMethod = "bennett",
     inverse: bool = False,
+    multiplication: MultiplicationMethod = "standard",
 ) -> tuple[int, int, int]:
     """Aplica la suma exacta a un estado base y devuelve ``(infinity, x, y)``. Comprueba que
     todas las ancillas quedan limpias y que el control y el bit de infinito son válidos."""
@@ -697,7 +792,7 @@ def evaluate_point_addition_complete(  # noqa: PLR0913, PLR0917 - registros
     sim.write(initial["infinity"], infinity)
     sim.write(initial["x"], start[0] % p)
     sim.write(initial["y"], start[1] % p)
-    regs, total = _apply_complete(p, a, point, sim, division, inverse)
+    regs, total = _apply_complete(p, a, point, sim, division, inverse, multiplication)
     data = {q for reg in regs.values() for q in reg}
     leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
     if leftover:
@@ -707,17 +802,18 @@ def evaluate_point_addition_complete(  # noqa: PLR0913, PLR0917 - registros
     return sim.read(regs["infinity"]), sim.read(regs["x"]), sim.read(regs["y"])
 
 
-def point_addition_complete_depth(
+def point_addition_complete_depth(  # noqa: PLR0913
     p: int,
     a: int,
     point: tuple[int, int],
     *,
     division: DivisionMethod = "bennett",
     inverse: bool = False,
+    multiplication: MultiplicationMethod = "standard",
 ) -> int:
     """Profundidad Toffoli por orden ASAP de la suma exacta (:class:`DepthCounter`)."""
     counter = DepthCounter()
-    _apply_complete(p, a, point, counter, division, inverse)
+    _apply_complete(p, a, point, counter, division, inverse, multiplication)
     return counter.depth
 
 
@@ -729,6 +825,7 @@ def evaluate_point_addition_complete_batch(  # noqa: PLR0913
     *,
     division: DivisionMethod = "bennett",
     inverse: bool = False,
+    multiplication: MultiplicationMethod = "standard",
 ) -> list[tuple[int, int, int, int, bool]]:
     """Versión por lotes de :func:`evaluate_point_addition_complete` con
     :class:`BatchSimulator`. ``inputs`` son ``(control, infinity, x, y)``; devuelve
@@ -747,7 +844,7 @@ def evaluate_point_addition_complete_batch(  # noqa: PLR0913
     ):
         values = [v % p if key in ("x", "y") else v for v in column]
         sim.write(initial[key], values)
-    regs, total = _apply_complete(p, a, point, sim, division, inverse)
+    regs, total = _apply_complete(p, a, point, sim, division, inverse, multiplication)
     data = {q for reg in regs.values() for q in reg}
     dirty = sim.dirty | sim.nonzero([q for q in range(total) if q not in data])
     controls, infinities, xs, ys = (
