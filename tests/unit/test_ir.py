@@ -8,7 +8,16 @@ import numpy as np
 import pytest
 
 from umbral.core.contracts import Circuit as CircuitProtocol
-from umbral.engines.ir import GATES, Circuit, CircuitBuilder, Measure, Operation, Reset
+from umbral.engines.ir import (
+    GATES,
+    Barrier,
+    Circuit,
+    CircuitBuilder,
+    Delay,
+    Measure,
+    Operation,
+    Reset,
+)
 from umbral.engines.qasm import QasmError, from_qasm, to_qasm2, to_qasm3
 from umbral.engines.unitary import gate_matrix, unitary
 
@@ -222,7 +231,45 @@ def test_qasm_reads_pi_expressions_comments_and_barriers() -> None:
     assert c.operations[0] == Operation("p", (0,), (math.pi / 2,))
     assert c.operations[1].params == pytest.approx((-math.pi / 2,))
     assert c.operations[2] == Operation("cp", (0, 1), (math.pi,))
+    assert Barrier((0, 1)) in c.instructions
     assert c.instructions[-1] == Measure(1, 0)
+
+
+def test_barrier_and_delay_validation_ir_and_qasm() -> None:
+    with pytest.raises(ValueError, match="al menos un qubit"):
+        Barrier(())
+    with pytest.raises(ValueError, match="repetidos"):
+        Barrier((0, 0))
+    with pytest.raises(ValueError, match="negativos"):
+        Barrier((-1,))
+    with pytest.raises(ValueError, match="negativo"):
+        Delay(-1, 1e-6)
+    with pytest.raises(ValueError, match="no finita"):
+        Delay(0, math.nan)
+    with pytest.raises(ValueError, match="> 0"):
+        Delay(0, 0.0)
+    with pytest.raises(ValueError, match="fuera de rango"):
+        Circuit(1, (Delay(1, 1e-6),))
+    with pytest.raises(ValueError, match="fuera de rango"):
+        Circuit(1, (Barrier((0, 1)),))
+    c = CircuitBuilder(2, 2, name="espera").h(0).barrier(0, 1).delay(0, 2.72e-6)
+    c.delay(1, 1.884e-6).measure(0, 0).measure(1, 1)
+    circuit = c.build()
+    assert circuit.count_ops() == {"h": 1, "barrier": 1, "delay": 2, "measure": 2}
+    assert circuit.is_unitary is False
+    assert from_qasm(to_qasm3(circuit), name="espera") == circuit
+    barrier_only = CircuitBuilder(2).barrier(0, 1).build()
+    assert "barrier q[0], q[1];" in to_qasm2(barrier_only)
+    with pytest.raises(QasmError, match="delay"):
+        to_qasm2(CircuitBuilder(1).delay(0, 1e-6).build())
+    parsed = from_qasm("OPENQASM 3.0; qubit[1] q; delay[2720ns] q[0]; delay[1.5us] q[0];")
+    assert len(parsed.instructions) == 2
+    first, second = parsed.instructions
+    assert isinstance(first, Delay)
+    assert isinstance(second, Delay)
+    assert first.qubit == second.qubit == 0
+    assert first.duration_s == pytest.approx(2.72e-6)
+    assert second.duration_s == pytest.approx(1.5e-6)
 
 
 def test_qasm3_rzz_definition_is_accepted() -> None:

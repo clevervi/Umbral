@@ -39,7 +39,7 @@ from umbral.core.contracts import (
 )
 from umbral.core.contracts import Circuit as CircuitProtocol
 from umbral.engines.base import BaseAdapter, EngineUnavailableError, UnsupportedCircuitError
-from umbral.engines.ir import GATES, Circuit, Measure, Operation, Reset
+from umbral.engines.ir import GATES, Barrier, Circuit, Delay, Measure, Operation, Reset
 from umbral.engines.memory import measured_dense_bytes
 from umbral.engines.statevector import check_terminal_measurements, output_from_probabilities
 
@@ -125,6 +125,8 @@ def to_stim_circuit(
             sc.append(STIM_GATES[ins.gate], list(ins.qubits))
         elif isinstance(ins, Reset):
             sc.append("R", [ins.qubit])
+        elif isinstance(ins, Barrier | Delay):
+            continue
         elif include_measurements:
             sc.append("M", [ins.qubit])
             clbit_to_record[ins.clbit] = record_index

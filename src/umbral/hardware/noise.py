@@ -7,6 +7,7 @@ qubits físicos ``$n``) con un modelo de ruido construido desde la calibración 
 - por puerta, relajación térmica con T1, T2 y la duración de la puerta, y un canal
   despolarizante que completa el error publicado (el modelo estándar de Qiskit Aer,
   ``basic_device_gate_errors``);
+- en las esperas explícitas (``delay``), relajación térmica con T1, T2 y la duración de la espera;
 - en la lectura, la matriz de asignación de cada qubit medido (``prob_meas1_prep0`` y
   ``prob_meas0_prep1``; si faltan, el ``readout_error`` simétrico).
 
@@ -14,9 +15,10 @@ La simulación es exacta con matriz densidad sobre los qubits activos (sin muest
 devuelve la distribución con ruido de los bits clásicos. Por eso el número de qubits activos
 está acotado por :data:`umbral.hardware.limits.PREDICT_MAX_QUBITS`.
 
-El modelo no incluye decoherencia en reposo entre puertas, diafonía, fugas ni deriva entre
-calibraciones, así que tiende a ser optimista. Si falta la calibración de un qubit o de una
-puerta que el circuito usa, se niega a predecir en vez de suponer un valor.
+El modelo no incluye decoherencia en reposo entre puertas (solo en los ``delay`` explícitos),
+diafonía, fugas ni deriva entre calibraciones, así que tiende a ser optimista. Si falta la
+calibración de un qubit o de una puerta que el circuito usa, se niega a predecir en vez de
+suponer un valor.
 
 Qiskit, Qiskit Aer y ``qiskit_qasm3_import`` se importan solo al predecir (extras ``ibm`` y
 ``aer``).
@@ -25,6 +27,7 @@ Qiskit, Qiskit Aer y ``qiskit_qasm3_import`` se importan solo al predecir (extra
 from __future__ import annotations
 
 import importlib
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib import metadata
@@ -124,6 +127,12 @@ def _parse(qiskit: Any, transpiled_qasm3: str) -> _Parsed:
             continue
         if instruction.clbits or getattr(instruction.operation, "condition", None) is not None:
             raise NoisePredictionError(f"{name}: operaciones clásicas no admitidas")
+        if name == "delay":
+            duration = getattr(instruction.operation, "duration", None)
+            if isinstance(duration, bool) or not isinstance(duration, int | float):
+                raise NoisePredictionError("delay sin duración legible")
+            if len(qubits) != 1 or not math.isfinite(float(duration)) or float(duration) <= 0.0:
+                raise NoisePredictionError("delay con qubits o duración no admitidos")
         ops.append((name, qubits, instruction.operation))
     if sorted(measured) != list(range(int(circuit.num_clbits))):
         raise NoisePredictionError("cada bit clásico debe medirse exactamente una vez")
@@ -175,7 +184,7 @@ def _noise_model(qiskit: Any, noise: Any, parsed: _Parsed, calibration: Mapping[
             raise NoisePredictionError(f"falta T1 o T2 del qubit {q}")
         properties.append(transpiler.QubitProperties(t1=float(t1), t2=float(t2)))
     gates = _calibrated_gates(calibration, set(parsed.active))
-    used = {(name, qubits): op for name, qubits, op in parsed.ops}
+    used = {(name, qubits): op for name, qubits, op in parsed.ops if name != "delay"}
     missing = sorted(f"{name} {list(qs)}" for name, qs in used if (name, qs) not in gates)
     if missing:
         raise NoisePredictionError(f"falta la calibración de: {', '.join(missing)}")
@@ -200,7 +209,39 @@ def _noise_model(qiskit: Any, noise: Any, parsed: _Parsed, calibration: Mapping[
     model: Any = noise.NoiseModel(basis_gates=sorted(by_name))
     for name, qargs, error in noise.device.basic_device_gate_errors(target=target):
         model.add_quantum_error(error, name, list(qargs))
+    _add_delay_errors(noise, parsed, calibration, index, model)
     return model
+
+
+def _add_delay_errors(
+    noise: Any,
+    parsed: _Parsed,
+    calibration: Mapping[str, Any],
+    index: Mapping[int, int],
+    model: Any,
+) -> None:
+    delays: dict[tuple[int, ...], float] = {}
+    for name, qs, op in parsed.ops:
+        if name != "delay":
+            continue
+        duration = float(op.duration)
+        key = tuple(index[q] for q in qs)
+        if key in delays and not math.isclose(delays[key], duration, rel_tol=1e-12):
+            raise NoisePredictionError(
+                f"delays con duraciones distintas en el qubit {list(qs)}: no admitido"
+            )
+        delays[key] = duration
+    if not delays:
+        return
+    thermal = importlib.import_module("qiskit_aer.noise").thermal_relaxation_error
+    for key, duration in sorted(delays.items()):
+        entry = _qubit(calibration, parsed.active[key[0]])
+        t1, t2 = entry.get("t1_s"), entry.get("t2_s")
+        if t1 is None or t2 is None:
+            raise NoisePredictionError(
+                f"falta T1 o T2 del qubit {parsed.active[key[0]]} para el delay"
+            )
+        model.add_quantum_error(thermal(float(t1), float(t2), duration), "delay", list(key))
 
 
 def _readout(calibration: Mapping[str, Any], q: int, notes: list[str]) -> tuple[float, float]:
@@ -257,6 +298,8 @@ def noisy_distribution(
     except Exception as exc:
         raise NoisePredictionError(f"falló la simulación con ruido: {exc}") from exc
     notes: list[str] = []
+    if any(name == "delay" for name, _, _ in parsed.ops):
+        notes.append("delay modelado como thermal_relaxation_error(T1, T2, duración)")
     flips = [_readout(calibration, q, notes) for q in parsed.measured]
     probs = _apply_readout(data["probabilities"], flips)
     m = len(parsed.measured)

@@ -2,7 +2,8 @@
 
 No es un parser general de OpenQASM: lee lo que :func:`to_qasm2` y :func:`to_qasm3` escriben y
 programas equivalentes (un registro cuántico y uno clásico, puertas del conjunto de la IR,
-``measure``, ``reset`` y ``barrier``, que se ignora). Los ángulos se escriben con ``repr`` de
+``measure``, ``reset``, ``barrier`` y ``delay``; ``delay`` solo se exporta a OpenQASM 3 porque
+OpenQASM 2 no lo tiene). Los ángulos se escriben con ``repr`` de
 float para que la ida y vuelta sea exacta; al leer se aceptan expresiones con ``pi``.
 """
 
@@ -13,7 +14,16 @@ import math
 import re
 from collections.abc import Callable
 
-from umbral.engines.ir import GATES, Circuit, Instruction, Measure, Operation, Reset
+from umbral.engines.ir import (
+    GATES,
+    Barrier,
+    Circuit,
+    Delay,
+    Instruction,
+    Measure,
+    Operation,
+    Reset,
+)
 
 __all__ = ["QasmError", "from_qasm", "to_qasm2", "to_qasm3"]
 
@@ -56,6 +66,10 @@ def to_qasm2(circuit: Circuit) -> str:
             lines.append(f"measure q[{ins.qubit}] -> c[{ins.clbit}];")
         elif isinstance(ins, Reset):
             lines.append(f"reset q[{ins.qubit}];")
+        elif isinstance(ins, Barrier):
+            lines.append(f"barrier {_qargs(ins.qubits)};")
+        elif isinstance(ins, Delay):
+            raise QasmError("OpenQASM 2.0 no tiene delay; usa OpenQASM 3")
         else:
             name = ins.gate
             n = len(ins.qubits)
@@ -83,6 +97,10 @@ def to_qasm3(circuit: Circuit) -> str:
             lines.append(f"c[{ins.clbit}] = measure q[{ins.qubit}];")
         elif isinstance(ins, Reset):
             lines.append(f"reset q[{ins.qubit}];")
+        elif isinstance(ins, Barrier):
+            lines.append(f"barrier {_qargs(ins.qubits)};")
+        elif isinstance(ins, Delay):
+            lines.append(f"delay[{_fmt(ins.duration_s)}s] q[{ins.qubit}];")
         elif ins.gate in {"mcx", "mcz"}:
             base = ins.gate[-1]
             lines.append(f"ctrl({len(ins.qubits) - 1}) @ {base} {_qargs(ins.qubits)};")
@@ -137,6 +155,10 @@ _DECL3 = re.compile(r"^(qubit|bit)\s*\[\s*(\d+)\s*\]\s+(\w+)$")
 _MEAS2 = re.compile(r"^measure\s+(\w+)\[(\d+)\]\s*->\s*(\w+)\[(\d+)\]$")
 _MEAS3 = re.compile(r"^(\w+)\[(\d+)\]\s*=\s*measure\s+(\w+)\[(\d+)\]$")
 _RESET = re.compile(r"^reset\s+(\w+)\[(\d+)\]$")
+_BARRIER = re.compile(r"^barrier\s+(.+)$")
+_DELAY = re.compile(r"^delay\s*\[\s*(.+?)\s*\]\s+(.+)$")
+_DURATION = re.compile(r"^(.+?)(ns|us|µs|ms|s)$")
+_UNIT_SECONDS: dict[str, float] = {"s": 1.0, "ms": 1e-3, "us": 1e-6, "µs": 1e-6, "ns": 1e-9}
 _GATE = re.compile(r"^(?:ctrl\s*\(\s*(\d+)\s*\)\s*@\s*)?(\w+)\s*(?:\((.*)\))?\s+(.+)$")
 _QARG = re.compile(r"^(\w+)\[(\d+)\]$")
 
@@ -217,17 +239,48 @@ class _Parser:
         self.instructions.append(Measure(self.qubit(qr, qi), self.clbit(cr, ci)))
         return True
 
+    def _qargs(self, text: str) -> list[int]:
+        qubits: list[int] = []
+        for arg in text.split(","):
+            qm = _QARG.match(arg.strip())
+            if qm is None:
+                raise QasmError(f"argumento de qubit no soportado: {arg.strip()!r}")
+            qubits.append(self.qubit(*qm.groups()))
+        return qubits
+
+    def barrier(self, stmt: str) -> bool:
+        m = _BARRIER.match(stmt)
+        if m is None:
+            return False
+        try:
+            self.instructions.append(Barrier(tuple(self._qargs(m.group(1)))))
+        except ValueError as exc:
+            raise QasmError(f"{stmt!r}: {exc}") from exc
+        return True
+
+    def delay(self, stmt: str) -> bool:
+        m = _DELAY.match(stmt)
+        if m is None:
+            return False
+        raw, qargs = m.groups()
+        dm = _DURATION.match(raw.replace(" ", ""))
+        if dm is None:
+            raise QasmError(f"duración de delay no soportada: {raw!r}")
+        value = _param(dm.group(1))
+        seconds = value * _UNIT_SECONDS[dm.group(2)]
+        if seconds <= 0.0:
+            raise QasmError(f"duración de delay debe ser > 0: {raw!r}")
+        qubits = self._qargs(qargs)
+        for qubit in qubits:
+            self.instructions.append(Delay(qubit, seconds))
+        return True
+
     def gate(self, stmt: str) -> bool:
         m = _GATE.match(stmt)
         if m is None:
             return False
         ctrl, gname, params, qargs = m.groups()
-        qubits: list[int] = []
-        for arg in qargs.split(","):
-            qm = _QARG.match(arg.strip())
-            if qm is None:
-                raise QasmError(f"argumento de qubit no soportado: {arg.strip()!r}")
-            qubits.append(self.qubit(*qm.groups()))
+        qubits = self._qargs(qargs)
         values = tuple(_param(p) for p in params.split(",")) if params else ()
         if ctrl is not None:
             if gname not in {"x", "z"} or values:
@@ -242,9 +295,15 @@ class _Parser:
         return True
 
     def feed(self, stmt: str) -> None:
-        if stmt.startswith(("OPENQASM", "include", "barrier")):
+        if stmt.startswith(("OPENQASM", "include")):
             return
-        if not (self.declare(stmt) or self.measure_or_reset(stmt) or self.gate(stmt)):
+        if not (
+            self.declare(stmt)
+            or self.measure_or_reset(stmt)
+            or self.barrier(stmt)
+            or self.delay(stmt)
+            or self.gate(stmt)
+        ):
             raise QasmError(f"instrucción no soportada: {stmt!r}")
 
 

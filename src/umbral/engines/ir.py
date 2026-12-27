@@ -26,8 +26,10 @@ from typing import Final
 
 __all__ = [
     "GATES",
+    "Barrier",
     "Circuit",
     "CircuitBuilder",
+    "Delay",
     "GateSpec",
     "Measure",
     "Operation",
@@ -143,7 +145,46 @@ class Reset:
             raise ValueError("Reset: índice negativo")
 
 
-type Instruction = Operation | Measure | Reset
+@dataclass(frozen=True, slots=True)
+class Barrier:
+    """Barrera lógica sobre uno o más qubits: impide optimizaciones entre sus lados."""
+
+    qubits: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "qubits", tuple(self.qubits))
+        if not self.qubits:
+            raise ValueError("Barrier necesita al menos un qubit")
+        if len(set(self.qubits)) != len(self.qubits):
+            raise ValueError(f"Barrier: qubits repetidos {self.qubits}")
+        if any(q < 0 for q in self.qubits):
+            raise ValueError(f"Barrier: índices de qubit negativos {self.qubits}")
+
+
+@dataclass(frozen=True, slots=True)
+class Delay:
+    """Espera explícita de ``duration_s`` segundos sobre un qubit (sin puerta)."""
+
+    qubit: int
+    duration_s: float
+
+    def __post_init__(self) -> None:
+        if self.qubit < 0:
+            raise ValueError("Delay: índice negativo")
+        if isinstance(self.duration_s, bool) or not math.isfinite(self.duration_s):
+            raise ValueError(f"Delay: duración no finita {self.duration_s!r}")
+        if self.duration_s <= 0.0:
+            raise ValueError("Delay: duration_s debe ser > 0")
+        object.__setattr__(self, "duration_s", float(self.duration_s))
+
+
+type Instruction = Operation | Measure | Reset | Barrier | Delay
+
+
+def _instruction_qubits(ins: Instruction) -> tuple[int, ...]:
+    if isinstance(ins, Operation | Barrier):
+        return ins.qubits
+    return (ins.qubit,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +203,7 @@ class Circuit:
             raise ValueError("Circuit.num_clbits no puede ser negativo")
         object.__setattr__(self, "instructions", tuple(self.instructions))
         for ins in self.instructions:
-            qubits = ins.qubits if isinstance(ins, Operation) else (ins.qubit,)
+            qubits = _instruction_qubits(ins)
             if any(q >= self.num_qubits for q in qubits):
                 raise ValueError(f"{ins}: qubit fuera de rango (num_qubits={self.num_qubits})")
             if isinstance(ins, Measure) and ins.clbit >= self.num_clbits:
@@ -177,8 +218,8 @@ class Circuit:
 
     @property
     def is_unitary(self) -> bool:
-        """``True`` si no hay medidas ni resets."""
-        return all(isinstance(i, Operation) for i in self.instructions)
+        """``True`` si no hay medidas ni resets (barreras y esperas son identidad ideal)."""
+        return all(isinstance(i, Operation | Barrier | Delay) for i in self.instructions)
 
     @property
     def is_clifford(self) -> bool:
@@ -189,7 +230,7 @@ class Circuit:
         """Profundidad contando cada instrucción como una capa sobre sus qubits."""
         level = [0] * self.num_qubits
         for ins in self.instructions:
-            qubits = ins.qubits if isinstance(ins, Operation) else (ins.qubit,)
+            qubits = _instruction_qubits(ins)
             layer = max(level[q] for q in qubits) + 1
             for q in qubits:
                 level[q] = layer
@@ -251,6 +292,14 @@ class CircuitBuilder:
 
     def reset(self, qubit: int) -> CircuitBuilder:
         self._instructions.append(Reset(qubit))
+        return self
+
+    def barrier(self, *qubits: int) -> CircuitBuilder:
+        self._instructions.append(Barrier(tuple(qubits)))
+        return self
+
+    def delay(self, qubit: int, duration_s: float) -> CircuitBuilder:
+        self._instructions.append(Delay(qubit, duration_s))
         return self
 
     def extend(self, circuit: Circuit) -> CircuitBuilder:

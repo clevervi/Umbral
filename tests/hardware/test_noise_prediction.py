@@ -81,6 +81,20 @@ def test_without_noise_the_prediction_is_ideal() -> None:
     assert active_qubits(BELL) == (3, 4)
 
 
+def test_delay_is_modeled_with_thermal_relaxation() -> None:
+    qasm = (
+        'OPENQASM 3.0;\ninclude "stdgates.inc";\nbit[1] c;\n'
+        "h $3;\nbarrier $3;\ndelay[2.72e-06s] $3;\nc[0] = measure $3;\n"
+    )
+    calibration = _ideal_calibration([3], [("h", [3])])
+    calibration["qubits"]["3"].update(t1_s=100e-6, t2_s=80e-6)
+    distribution = noisy_distribution(qasm, calibration, max_qubits=12)
+    assert active_qubits(qasm) == (3,)
+    assert distribution.probabilities["0"] > 0.5
+    assert distribution.probabilities["0"] < 1.0
+    assert any("delay modelado" in note for note in distribution.notes)
+
+
 def test_readout_matrices_follow_each_clbit() -> None:
     calibration = _ideal_calibration([3, 4], BELL_GATES)
     calibration["qubits"]["3"].update(prob_meas1_prep0=0.1, prob_meas0_prep1=0.2)
