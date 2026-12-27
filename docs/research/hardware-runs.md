@@ -1,6 +1,6 @@
 # Ejecuciones en QPU física
 
-Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#97](https://github.com/clevervi/Umbral/issues/97) (Q13), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14), [#101](https://github.com/clevervi/Umbral/issues/101) (Q17), [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104) (Q20), [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), [#91](https://github.com/clevervi/Umbral/issues/91) (Q10) y [#135](https://github.com/clevervi/Umbral/issues/135), M10. Estado: **10 ejecuciones `hardware_measured` publicadas** (2026-12-10 a 2026-12-27), cuatro de ellas con mitigación de lectura M3. La sexta certifica entrelazamiento genuino de hasta 8 qubits. La séptima mide la QFT inversa y la estimación de fase sin mitigación, y da el límite práctico de profundidad de esos qubits. La octava ejecuta el ECDLP de juguete con etiquetas compactas: da señal sobre el azar en cinco de los seis circuitos del veredicto, que queda `inconclusive`. La novena mide piezas de aritmética reversible (una duplicación modular plegada de 120 `cz` y una suma de 2 bits de 65): los 6 circuitos dan la cadena exacta muy por encima del azar y de las nulas, y el veredicto es `pass`. La décima mide el Job A de P7 de [#140](https://github.com/clevervi/Umbral/issues/140) ([#214](https://github.com/clevervi/Umbral/issues/214)): 24 circuitos de SPAM/crosstalk, reposo y eco; los 24 dan señal sobre el azar y el análisis de fuentes queda en #214.
+Issues: [#88](https://github.com/clevervi/Umbral/issues/88) (Q07), [#96](https://github.com/clevervi/Umbral/issues/96) (Q12), [#97](https://github.com/clevervi/Umbral/issues/97) (Q13), [#98](https://github.com/clevervi/Umbral/issues/98) (Q14), [#101](https://github.com/clevervi/Umbral/issues/101) (Q17), [#102](https://github.com/clevervi/Umbral/issues/102) (Q18), [#104](https://github.com/clevervi/Umbral/issues/104) (Q20), [#89](https://github.com/clevervi/Umbral/issues/89) (Q08), [#91](https://github.com/clevervi/Umbral/issues/91) (Q10) y [#135](https://github.com/clevervi/Umbral/issues/135), M10. Estado: **11 ejecuciones `hardware_measured` publicadas** (2026-12-10 a 2026-12-27), cuatro de ellas con mitigación de lectura M3. La sexta certifica entrelazamiento genuino de hasta 8 qubits. La séptima mide la QFT inversa y la estimación de fase sin mitigación, y da el límite práctico de profundidad de esos qubits. La octava ejecuta el ECDLP de juguete con etiquetas compactas: da señal sobre el azar en cinco de los seis circuitos del veredicto, que queda `inconclusive`. La novena mide piezas de aritmética reversible (una duplicación modular plegada de 120 `cz` y una suma de 2 bits de 65): los 6 circuitos dan la cadena exacta muy por encima del azar y de las nulas, y el veredicto es `pass`. La décima mide el Job A de P7 de [#140](https://github.com/clevervi/Umbral/issues/140) ([#214](https://github.com/clevervi/Umbral/issues/214)): 24 circuitos de SPAM/crosstalk, reposo y eco; los 24 dan señal sobre el azar y el análisis de fuentes queda en #214. La undécima mide el Job B de P7: 4 circuitos de amplificación de `sx` y 12 de `cz`; cuantifica la componente de bit-flip de `sx` y no mide el error total de `cz`.
 
 Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Cada fila enlaza el run de GitHub Actions que la produjo y su registro `hardware_run`, que se guarda en [`hardware-runs/`](hardware-runs/) porque los artefactos de Actions caducan a los 30 días. Cada cifra lleva su clase de evidencia ([METHODOLOGY §2](../methodology/METHODOLOGY.md#2-clasificación-de-la-evidencia)): `hardware_measured` para lo medido en la QPU, `hardware_mitigated` para las cifras corregidas con M3 (siempre junto a las brutas), `simulated` para la referencia ideal y `estimated` para las estimaciones previas al envío y las interpretaciones.
 
@@ -28,8 +28,9 @@ Este documento registra cada ejecución de UMBRAL en hardware cuántico real. Ca
 | 2026-12-11 20:14 | [48866561554](https://github.com/clevervi/Umbral/actions/runs/48866561554) | `ecdlp_toy` (`ecdlp_toy.v1`, etiquetas compactas, r = 2, 3, 4 y 5 sobre F_5: 10 circuitos en un job, sin mitigación) | `ibm_marrakesh` | `dce5j9om0k8s738m1v0g` | 4096 por circuito | 14 s (estimado 16,34 s) | P(éxito) = 0,415 / 0,306 / 0,300 / 0,118 por familia, con azar 0,250 / 0,281 / 0,125 / 0,141 | 0,17 a 0,48 por circuito | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a266be-1a6d-73c8-926d-f12a4080365e.json) |
 | 2026-12-12 02:52 | [48921644496](https://github.com/clevervi/Umbral/actions/runs/48921644496) | `reversible_pieces` (`reversible_pieces.v1`, duplicación modular con p = 3 plegada y suma entera de 2 bits: 6 circuitos de 5 a 8 qubits en un job, sin mitigación) | `ibm_marrakesh` | `dcebdkvamn1s73ar9vu0` | 4096 por circuito | 9 s (estimado 10,60 s) | P(exacta) = 0,408 / 0,578 / 0,296 por familia (duplicación, suma, control x = 0), con azar 0,0039 / 0,031 / 0,0039 | 0,37 a 0,70 por circuito | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a2682a-0271-7c81-86f3-4975357760a5.json) |
 | 2026-12-27 13:11 | [52113484856](https://github.com/clevervi/Umbral/actions/runs/52113484856) | `error_sources_idle` (`error_sources_idle.v1`, SPAM/crosstalk, reposo y eco: 24 circuitos en un job, sin mitigación) | `ibm_fez` | `dcogsq1kg2os73es0bjg` | 2048 por circuito | 15 s (estimado 19,20 s) | P(éxito) = 0,703 a 0,992; los 24 circuitos `pass` | 0,008 a 0,297 por circuito | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a2b7a0-2a9f-7a7d-86e4-fd416596e30b.json) |
+| 2026-12-27 14:45 | [52124753807](https://github.com/clevervi/Umbral/actions/runs/52124753807) | `error_sources_gates` (`error_sources_gates.v1`, amplificación de `sx` y de `cz` por arista: 16 circuitos en un job, sin mitigación) | `ibm_kingston` | `dcoi8re3bgfs73e05ovg` | 4096 por circuito | 20 s (estimado 24,94 s) | P(éxito) = 0,986 a 0,993; los 16 circuitos `pass` | 0,007 a 0,029 por circuito | `hardware_measured` | [JSON](hardware-runs/hardware-run-01a2b7f6-2b3a-7623-a1fa-3dc89a69220c.json) |
 
-En la ejecución 6, la cifra que decide es la fidelidad GHZ F de cada tamaño, que certifica entrelazamiento. P(ideal) y la TVD son las de sus cuatro circuitos de poblaciones. En la 7, la cifra es P(estimación correcta): la tabla da la de cada familia, juntando sus cuatro circuitos, y el veredicto se decide circuito a circuito. En la 8, la cifra es P(éxito) frente al azar u de cada familia, y el veredicto también se decide circuito a circuito. En la 9, la cifra es P(exacta), la fracción de disparos con la cadena correcta completa, frente al azar u = 1/2^bits y a las nulas, con el veredicto también circuito a circuito. En la 10, la cifra es P(éxito) de cada circuito determinista frente al azar uniforme 1/32, y los 24 circuitos pasan.
+En la ejecución 6, la cifra que decide es la fidelidad GHZ F de cada tamaño, que certifica entrelazamiento. P(ideal) y la TVD son las de sus cuatro circuitos de poblaciones. En la 7, la cifra es P(estimación correcta): la tabla da la de cada familia, juntando sus cuatro circuitos, y el veredicto se decide circuito a circuito. En la 8, la cifra es P(éxito) frente al azar u de cada familia, y el veredicto también se decide circuito a circuito. En la 9, la cifra es P(exacta), la fracción de disparos con la cadena correcta completa, frente al azar u = 1/2^bits y a las nulas, con el veredicto también circuito a circuito. En la 10, la cifra es P(éxito) de cada circuito determinista frente al azar uniforme 1/32, y los 24 circuitos pasan. En la 11, la misma cifra de P(éxito) en los 16 circuitos de puertas, con P(éxito) de 0,986 a 0,993.
 
 Antes de la ejecución 1, el run [48580106717](https://github.com/clevervi/Umbral/actions/runs/48580106717) (`check-account`, sin enviar ningún job) verificó la cuenta: plan `open` (`free`), región `us-east` y 600 s de cuota. Antes de la ejecución 3, el run [48614930718](https://github.com/clevervi/Umbral/actions/runs/48614930718) intentó el mismo envío y la API de IBM lo rechazó al crear el job: llevaba 9 etiquetas y el máximo es 8 (error 1204). No se creó ningún job ni se gastó cuota, y lo corrigió el [PR 110](https://github.com/clevervi/Umbral/pull/110).
 
@@ -917,11 +918,34 @@ Los 24 circuitos pasan. Las cuentas completas de cada circuito están en el regi
 
 | Qubit físico | T1 (µs) | T2 (µs) | Error de lectura |
 |---:|---:|---:|---:|
-| 2 | 189.9 | 156.8 | 0.34 % |
-| 4 | 148.3 | 126.3 | 0.37 % |
-| 50 | 114.2 | 95.6 | 0.24 % |
-| 58 | 160.3 | 131.6 | 0.28 % |
-| 132 | 193.6 | 167.0 | 0.31 % |
+| 2 | 189,9 | 156,8 | 0,34 % |
+| 4 | 148,3 | 126,3 | 0,37 % |
+| 50 | 114,2 | 95,6 | 0,24 % |
+| 58 | 160,3 | 131,6 | 0,28 % |
+| 132 | 193,6 | 167,0 | 0,31 % |
+
+### Análisis de canales (`estimated`)
+
+- **SPAM por qubit:** P(1\|0) sale de `spam_all0` y P(0\|1) de `spam_all1`; la segunda incluye el error de la X de preparación además de la lectura, así que no separa preparación y medida. La media publicada en `job.properties()` es el `readout_error` simétrico.
+
+| Qubit lógico | Físico | P(1\|0) medido | P(0\|1) medido | `readout_error` del job |
+|---:|---:|---:|---:|---:|
+| 0 | 132 | 0,0020 (4/2048) | 0,0063 (13/2048) | 0,31 % |
+| 1 | 58 | 0,0005 (1/2048) | 0,0083 (17/2048) | 0,28 % |
+| 2 | 2 | 0,0166 (34/2048) | 0,0049 (10/2048) | 0,34 % |
+| 3 | 4 | 0,0010 (2/2048) | 0,0059 (12/2048) | 0,37 % |
+| 4 | 50 | 0,0010 (2/2048) | 0,0122 (25/2048) | 0,24 % |
+
+- **Reposo (canal de Pauli aproximado):** para cada qubit y duración se normaliza la polarización de cada base frente a su referencia sin espera y se resuelven `p_X`, `p_Y`, `p_Z` con las ecuaciones del canal de Pauli de un qubit (`λ_X = 1 − 2(p_Y+p_Z)`, etc.). Es una estimación de primer orden con 2048 shots por circuito: cancela SPAM solo por cociente, supone errores simétricos y algunas componentes individuales compatibles con 0 pueden salir negativas; se da la media de los 5 qubits. El modelo térmico usa T1 y T2 del job con la fórmula del twirl de #140.
+
+| Duración | `t` (µs) | `p_X` medio | `p_Y` medio | `p_Z` medio | `p_X=p_Y` térmico | `p_Z` térmico |
+|---|---:|---:|---:|---:|---:|---:|
+| a | 1,884 | 0,0041 | 0,0073 | 0,0214 | 0,0030 | 0,0042 |
+| b | 2,720 | 0,0081 | 0,0098 | 0,0185 | 0,0043 | 0,0060 |
+| c | 4,604 | 0,0166 | 0,0140 | 0,0354 | 0,0073 | 0,0100 |
+
+- El reposo medido crece más rápido que el térmico: en c la media es 0,017/0,014/0,035 (X/Y/Z) frente a 0,007/0,007/0,010 del modelo con T1/T2 del job. El peor qubit es el 50 (físico 4): T1 = 114,2 µs y T2 = 95,6 µs, y a c da `p_X` ≈ 0,037, `p_Y` ≈ 0,039 y `p_Z` ≈ 0,037.
+- **Eco frente a reposo libre:** en c, P(ideal) del eco de Hahn está entre 0,9512 y 0,9756 por qubit, frente a 0,9224–0,9629 del reposo libre en X; mejora en los 5 qubits, compatible con recuperación parcial de coherencia. Con una sola longitud el eco mezcla T2* y T2 de eco y el error de la X, así que no se separa T2* de T2 de eco.
 
 ### Uso de la cuota de Open Plan
 
@@ -936,4 +960,82 @@ Los 24 circuitos pasan. Las cuentas completas de cada circuito están en el regi
 - El lote mide todas las operaciones sobre los 5 qubits a la vez; los resultados no son independientes del crosstalk ni de la deriva dentro del job.
 - No hay mitigación de lectura ni separación de preparación frente a lectura; la asimetría P(1\|0)/P(0\|1) se mide, pero preparación y lectura quedan agregadas.
 - Las esperas se cuantizan a `dt` = 4 ns; el eco incluye una X y usa dos esperas de `c/2`; no se hizo tomografía completa ni RB.
-- Este documento publica el registro y una lectura descriptiva; el análisis de canales y la separación fina de fuentes quedan para [#214](https://github.com/clevervi/Umbral/issues/214). Job B (`error_sources_gates`) sigue como candidato sin autorización de QPU.
+- Este documento publica el registro, la lectura descriptiva y el análisis de canales (`estimated`); la separación fina de fuentes y las cuestiones abiertas quedan en [#214](https://github.com/clevervi/Umbral/issues/214). El Job B (`error_sources_gates`) se ejecutó en la [ejecución 11](#ejecución-11-puertas-y-capa-de-clifford-p7-en-ibm_kingston).
+
+## Ejecución 11: puertas y capa de Clifford (P7) en `ibm_kingston`
+
+Registro [`hardware-run-01a2b7f6-2b3a-7623-a1fa-3dc89a69220c.json`](hardware-runs/hardware-run-01a2b7f6-2b3a-7623-a1fa-3dc89a69220c.json) (`hardware_run.v2`, `run_id` `01a2b7f6-2b3a-7623-a1fa-3dc89a69220c`). Es el Job B de P7 de [#140](https://github.com/clevervi/Umbral/issues/140) ([#214](https://github.com/clevervi/Umbral/issues/214)): 16 circuitos deterministas de `error_sources_gates`, sin mitigación, 4 de amplificación de `sx` (0, 4, 8 y 12 capas de `sx` en los 5 qubits) y 4 aristas × 3 longitudes de `cz` (2, 4 y 8 aplicaciones de la arista objetivo más 2 de cada una de las otras tres, con `barrier` entre capas). Son 16 PUB × 4096 shots = 65 536 ejecuciones, el máximo por job. `error_sources_gates` se aprobó con su [predicción con ruido](noise-predictions.md#p7-de-140-error_sources_idle-y-error_sources_gates) y recibió autorización expresa antes del envío.
+
+### Ejecución
+
+| Campo | Valor |
+|---|---|
+| Procesador | `ibm_kingston`, Heron r2, 156 qubits, versión 1.0.0 |
+| Job | `dcoi8re3bgfs73e05ovg`, estado del proveedor `DONE` |
+| Tiempos de IBM (UTC) | creado 14:45:01.24, en ejecución 14:45:02.88, terminado 14:45:25.83 (2026-12-27) |
+| Circuitos | `sx_layers_0`, `sx_layers_4`, `sx_layers_8`, `sx_layers_12` y `cz_e0_2`…`cz_e3_8`; todos miden los 5 qubits |
+| Circuitos transpilados | layout compartido [108, 109, 118, 129, 128] (referencia `cz_e0_2`, cadena conectada): 0, 20, 40 o 60 `sx` y 8, 10 o 14 `cz` según el circuito; profundidad máxima 15; todos usan 5 qubits activos |
+| Opciones | Sampler en modo job, 4096 shots por PUB, `max_execution_time` 30 s para el job completo, tope de 65 536 ejecuciones, nivel de optimización 3, sin twirling, desacoplamiento dinámico ni mitigación |
+| Etiquetas | 8 |
+| Software | umbral 0.1.0 (commit `5bfd7d1`), adaptador `ibm.v2`, qiskit 2.6.3, qiskit-ibm-runtime 0.52.1, Python 3.12.16 |
+
+### Resultados por circuito (cuentas en bruto)
+
+Cada circuito tiene el resultado ideal `00000` y pasa si el intervalo de Wilson al 95 % de P(éxito) excluye por debajo el azar uniforme 1/32 = 0,03125. La columna predicha sale de la predicción del run 52106281853 (`simulated`, también en `ibm_kingston`, pero con layout [89, 78, 69, 68, 67] y calibración de las 11:47:23 UTC; el job usó layout [108, 109, 118, 129, 128] y `job.properties()` de las 14:38:03 UTC, así que el contraste directo solo es cualitativo). P(éxito) medido va de 0,971 a 0,993 y el predicho de 0,970 a 0,985.
+
+| Circuito | `sx` | `cz` | P(éxito) [IC 95 %] — `hardware_measured` | Predicha — `simulated` | Veredicto |
+|---|---:|---:|---|---:|---|
+| `sx_layers_0` | 0 | 0 | 0,9893 [0,9856, 0,9920] | 0,9854 | pass |
+| `sx_layers_4` | 20 | 0 | 0,9868 [0,9828, 0,9899] | 0,9810 | pass |
+| `sx_layers_8` | 40 | 0 | 0,9814 [0,9768, 0,9851] | 0,9763 | pass |
+| `sx_layers_12` | 60 | 0 | 0,9714 [0,9659, 0,9761] | 0,9719 | pass |
+| `cz_e0_2` | 0 | 8 | 0,9905 [0,9870, 0,9930] | 0,9771 | pass |
+| `cz_e0_4` | 0 | 10 | 0,9902 [0,9867, 0,9928] | 0,9749 | pass |
+| `cz_e0_8` | 0 | 14 | 0,9907 [0,9873, 0,9932] | 0,9702 | pass |
+| `cz_e1_2` | 0 | 8 | 0,9883 [0,9845, 0,9911] | 0,9771 | pass |
+| `cz_e1_4` | 0 | 10 | 0,9912 [0,9879, 0,9936] | 0,9746 | pass |
+| `cz_e1_8` | 0 | 14 | 0,9917 [0,9884, 0,9941] | 0,9700 | pass |
+| `cz_e2_2` | 0 | 8 | 0,9919 [0,9887, 0,9943] | 0,9771 | pass |
+| `cz_e2_4` | 0 | 10 | 0,9890 [0,9853, 0,9918] | 0,9746 | pass |
+| `cz_e2_8` | 0 | 14 | 0,9919 [0,9887, 0,9943] | 0,9697 | pass |
+| `cz_e3_2` | 0 | 8 | 0,9905 [0,9870, 0,9930] | 0,9771 | pass |
+| `cz_e3_4` | 0 | 10 | 0,9927 [0,9896, 0,9949] | 0,9758 | pass |
+| `cz_e3_8` | 0 | 14 | 0,9861 [0,9820, 0,9892] | 0,9734 | pass |
+
+Los 16 circuitos pasan. Las cuentas completas de cada circuito están en el registro; `analysis` es `null` porque el lote de caracterización no define un veredicto de conjunto.
+
+### Contraste, lectura y límites del Job B
+
+- **`sx`:** P(éxito) baja de 0,9893 con 0 capas a 0,9714 con 12 capas (60 `sx` por circuito, 5 qubits en paralelo). El ajuste de `ln P(éxito)` frente a las capas da una pérdida de ≈ 0,030 % por `sx`, consistente con la calibración del job (`sx` de 0,019 % a 0,046 %, media 0,029 %): es la fracción de error que invierte el bit, aproximadamente 2/3 del error de proceso despolarizante. El Job B mide, por tanto, la componente de bit-flip de `sx` en 5 qubits y coincide con lo publicado; no es una medida de RB ni separa errores coherentes.
+- **`cz`:** las 12 medidas, con 8 a 14 `cz` en el circuito, dan P(éxito) de 0,9861 a 0,9927, sin aumento apreciable al pasar de 8 a 14 `cz`: la regresión conjunta de `ln P(éxito)` frente al total de `cz` es compatible con cero y el error observado es del orden del de `sx_layers_0` (44 errores en 4096, dentro de las fluctuaciones de 4096 shots). Con esta estadística no se mide el error de `cz` publicado (r de 0,13 % a 0,23 %, e = 5/4·r de 0,16 % a 0,28 %) y, sobre todo, una secuencia de `cz` que es identidad en la base Z es ciega a errores Z y ZZ; solo vería la componente que invierte bits. El Job B **no resuelve** el de-embedding de la capa de Clifford de `cz` ni la parte de fase: hace falta una secuencia sensible a la fase o RB interleaved, no incluida en esta autorización.
+- **Contraste con la predicción:** el layout y la calibración cambiaron entre predecir y enviar, de modo que la predicción del run 52106281853 no se refiere a los mismos qubits; ambas coinciden en que los circuitos de `sx` pierden más con más capas (`sx_layers_12` predicho 0,9719 y medido 0,9714) y en que `cz` queda cerca de 0,99. La predicción no sirve para cuantificar el error de `cz` de esta ejecución.
+- **Sin umbral:** todo es caracterización de compuertas en 5 qubits; no se deriva ningún umbral QEC ni se mezcla con P2b/P2c.
+
+### Calibración de los qubits usados
+
+`job.properties()` tiene `last_update` 2026-12-27 14:38:03 UTC.
+
+| Qubit físico | T1 (µs) | T2 (µs) | Error de lectura |
+|---:|---:|---:|---:|
+| 108 | 121,0 | 118,6 | 0,90 % |
+| 109 | 150,9 | 152,8 | 0,61 % |
+| 118 | 217,0 | 150,7 | 0,56 % |
+| 128 | 275,2 | 78,2 | 0,27 % |
+| 129 | 246,5 | 143,8 | 0,51 % |
+
+Errores publicados de `cz` en las aristas usadas: 0,13 % a 0,23 % (r de RB, con la capa de Clifford incluida). Errores de `sx`: 0,019 % a 0,046 %.
+
+### Uso de la cuota de Open Plan
+
+- Antes del envío, UMBRAL estimó 24,94 s (`estimated`): 2 s + 350 µs × 16 PUB × 4096 shots (65 536 ejecuciones). IBM facturó **20 s**, el 80 % de lo estimado.
+- IBM registra 23,0 s entre «en ejecución» y «terminado» (24,6 s entre creado y terminado), que no son cuota facturada.
+- `quota_after` confirma 478 s restantes y 20 s consumidos: 11 ejecuciones suman 122 s facturados.
+- Con un coste fijo de 2 s, los 20 s equivalen a unos 275 µs por ejecución, o entre 259 y 290 µs si lo facturado se aparta hasta 1 s del tiempo real; el rango solapa con el de las ejecuciones 4–10.
+
+### Limitaciones
+
+- Es una sola ejecución en `ibm_kingston`; el layout [108, 109, 118, 129, 128] no es el de la predicción y la calibración es 2 h 51 min posterior.
+- Sin mitigación de lectura: P(éxito) incluye el error de lectura y SPAM.
+- La secuencia de `cz` está en la base Z y solo es sensible a errores que invierten el bit; no mide la componente de fase/ZZ ni el error total de `cz`.
+- 4096 shots por circuito dan intervalos de ±0,4 puntos porcentuales en P(éxito) cerca de 0,99: insuficientes para una tasa de `cz` de 0,2 % con 8 a 14 puertas.
+- El Job B no incluye RB, tomografía ni secuencias de eco; sus conclusiones son cotas cualitativas de la componente de bit-flip.
