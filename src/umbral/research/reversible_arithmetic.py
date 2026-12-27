@@ -50,9 +50,9 @@ Construcciones (todas reversibles; la inversa recorre los pasos al revés):
   Es la línea base; #142 añade :func:`mod_inv_folded` (corrección plegada en el valor inicial
   de s, 112n² + 54n + 4) y :func:`mod_div` (división fusionada z ← y·x⁻¹ con dos pasadas de
   Kaliski en vez de cuatro, 128n² + 48n - 4). La opción ``kaliski="shared"`` de
-  #239/#248/#250 usa comparadores de media cadena y la aritmética modular compacta en toda la
-  pasada y en la multiplicación, y baja a 104n² + 48n, 96n² + 52n + 4 y 110n² + 48n - 4,
-  respectivamente.
+  #239/#248/#250/#254 usa comparadores de media cadena y la aritmética modular compacta en
+  toda la pasada y en la multiplicación, y baja a 100n² + 40n, 92n² + 44n + 4 y
+  105n² + 39n - 2, respectivamente.
 
 No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
 de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
@@ -546,6 +546,42 @@ def _comparator_gates(
     return [*flip, *maj, *middle, *reversed(maj), *flip]
 
 
+def _comp_sub_gates(A: Sequence[int], B: Sequence[int], Z: int, k: int) -> list[tuple[int, ...]]:  # noqa: N803
+    """COMP-N-SUB circuit-I de Mukhopadhyay, Gheorghiu y Krovi (arXiv:2603.18110, §3.1).
+
+    Mapea |a>|b>|0> → |a>|b-a>|Z> si b ≥ a y |a>|b>|Z> si b < a, con 3k - 1 Toffoli y una
+    ancilla Z; el bit de signo queda en Z (lo limpia quien llama). Los registros A y B se
+    restauran/modifican en sitio; ``k = len(A) = len(B)``. Las puertas Toffoli con control
+    negado ¬Z se escriben como X(Z) · ccx · X(Z).
+    """
+    gates: list[tuple[int, ...]] = []
+
+    def add(*items: tuple[int, ...]) -> None:
+        gates.extend(items)
+
+    for i in range(k):
+        add((B[i],))
+    for i in range(1, k):
+        add((A[i], B[i]))
+    add((A[k - 1], Z))
+    for i in range(k - 2, 0, -1):
+        add((A[i], A[i + 1]))
+    for i in range(k - 1):
+        add((B[i], A[i], A[i + 1]))
+    add((B[k - 1], A[k - 1], Z))
+    add((Z,), (Z, A[k - 1], B[k - 1]), (Z,))
+    for i in range(k - 2, -1, -1):
+        add((B[i], A[i], A[i + 1]))
+        add((Z,), (Z, A[i], B[i]), (Z,))
+    for i in range(1, k - 1):
+        add((A[i], A[i + 1]))
+    for i in range(1, k):
+        add((A[i], B[i]))
+    for i in range(k):
+        add((B[i],))
+    return gates
+
+
 def _mod_add_steps(  # noqa: PLR0913 - registros, módulo, bandera y variante
     m: Machine,
     a: Sequence[int],
@@ -668,27 +704,52 @@ def controlled_mod_add(  # noqa: PLR0913 - registros, módulo y opciones keyword
     m.give_back(tmp)
 
 
-def mod_double(m: Machine, x: list[int], p: int, *, inverse: bool = False) -> None:
+def mod_double(
+    m: Machine,
+    x: list[int],
+    p: int,
+    *,
+    inverse: bool = False,
+    compact: bool = False,
+) -> None:
     """x ← 2x mod p en el sitio, con x de n + 1 qubits (bit alto a 0) en [0, p).
 
     El producto por 2 es un reetiquetado: **la lista ``x`` se rota en el sitio** (el qubit alto,
     a 0, pasa a ser el bit 0) y el que llama debe seguir usando la misma lista. Luego se resta p,
     el bit alto decide si se suma de nuevo y la bandera, que vale 1 si no hubo reducción, se
     borra con el bit 0, que vale 0 exactamente en ese caso porque p es impar. Con ``inverse``,
-    x ← x/2 mod p. 4n + 4 Toffoli.
+    x ← x/2 mod p. 4n + 4 Toffoli; con ``compact`` (#254), una resta condicional COMP-N-SUB de
+    3n + 2 Toffoli con los mismos qubits y el bit de signo limpio por el bit 0 del resultado.
     """
     _prime(p)
     n = len(x) - 1
     if n < 1 or p >> n:
         raise ValueError(f"mod_double necesita p < 2ⁿ y x de n + 1 qubits (n = {n})")
     _check_distinct(x)
-    (flag,) = m.borrow(1)
-    wrap = (1 << (n + 1)) - p
 
     def shift(inv: bool) -> None:
         x[:] = x[1:] + x[:1] if inv else x[-1:] + x[:-1]
 
-    steps: list[Step] = [
+    if compact:
+        k = n + 1
+        const = m.borrow(k)
+        (sign,) = m.borrow(1)
+        load = [(q,) for i, q in enumerate(const) if (p >> i) & 1]
+        steps: list[Step] = [
+            shift,
+            lambda inv: m.gates(load, inv),
+            lambda inv: m.gates(_comp_sub_gates(const, x[:k], sign, k), inv),
+            lambda inv: m.gates([(x[0],), (x[0], sign), (x[0],)], inv),
+            lambda inv: m.gates(load, not inv),
+        ]
+        _run(steps, inverse)
+        m.give_back(const)
+        m.give_back([sign])
+        return
+
+    (flag,) = m.borrow(1)
+    wrap = (1 << (n + 1)) - p
+    steps = [
         shift,
         lambda inv: add_constant(m, wrap, x, inverse=inv),  # x -= p; alto = [2x < p]
         lambda inv: m.gates([(x[n], flag)], inv),
@@ -724,7 +785,7 @@ def mod_mul(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     steps: list[Step] = []
     for i in reversed(range(n)):
         if i != n - 1:
-            steps.append(lambda inv: mod_double(m, z, p, inverse=inv))
+            steps.append(lambda inv: mod_double(m, z, p, inverse=inv, compact=compact))
         steps.append(
             lambda inv, c=y[i]: controlled_mod_add(m, c, x, z, p, inverse=inv, compact=compact)
         )
@@ -868,7 +929,7 @@ def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia, 
         swap,
         subtract,
         accumulate,
-        lambda inv: mod_double(m, s, p, inverse=inv),
+        lambda inv: mod_double(m, s, p, inverse=inv, compact=kaliski == "shared"),
         halve,
         swap,
     ]
@@ -942,7 +1003,7 @@ def mod_inv(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
 
     Es la línea base de #133; :func:`mod_inv_folded` hace lo mismo sin la multiplicación de
     corrección. :data:`KaliskiMethod` elige el comparador de cada iteración (122n² + 48n con
-    ``"restoring"``; 104n² + 48n con ``"shared"``, #239/#248/#250).
+    ``"restoring"``; 100n² + 40n con ``"shared"``, #239/#248/#250/#254).
     """
     n = _check_inv_registers("mod_inv", x, z, p)
     request = _kaliski_check(kaliski)
@@ -973,7 +1034,7 @@ def mod_inv_folded(  # noqa: PLR0913 - registros, módulo y opciones keyword-onl
     Como r es lineal en el valor inicial de s, empezar con s = -2⁻²ⁿ mod p en vez de 1 deja
     r = x⁻¹ al final de la pasada, y la multiplicación por la constante se sustituye por una
     suma modular z ← z + r. 112n² + 54n + 4 Toffoli, 12n + 6 qubits; con
-    ``kaliski="shared"`` (#239/#248/#250), 96n² + 52n + 4 y los mismos qubits.
+    ``kaliski="shared"`` (#239/#248/#250/#254), 92n² + 44n + 4 y los mismos qubits.
     """
     n = _check_inv_registers("mod_inv_folded", x, z, p)
     request = _kaliski_check(kaliski)
@@ -1005,7 +1066,7 @@ def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     en z y la pasada inversa borra r y la historia. Ahorra la copia de Bennett y la segunda
     inversión de «invertir, multiplicar, desinvertir»: dos pasadas en vez de cuatro.
     Con ``inverse`` borra z si vale y/x. 128n² + 48n - 4 Toffoli; con ``kaliski="shared"``
-    (#239/#248/#250), 110n² + 48n - 4 y los mismos qubits.
+    (#239/#248/#250/#254), 105n² + 39n - 2 y los mismos qubits.
     """
     n = len(x)
     if len(y) != n:
@@ -1104,7 +1165,7 @@ def _apply(  # noqa: PLR0912, PLR0913, PLR0917 - operación, opciones explícita
         case "mod_add_constant":
             mod_add_constant(m, constant, regs["b"], p, compact=compact)
         case "mod_double":
-            mod_double(m, regs["x"], p)
+            mod_double(m, regs["x"], p, compact=compact)
         case "mod_mul":
             mod_mul(m, regs["x"], regs["y"], regs["z"], p, compact=compact)
         case "mod_square":
@@ -1202,17 +1263,18 @@ def toffoli_formula(
                 "mod_sub": 8 * n + 4,
                 "mod_add_constant": 8 * n + 4,
                 "controlled_mod_add": 10 * n + 4,
-                "mod_mul": 14 * n * n + 4 * n - 4,
-                "mod_square": 14 * n * n + 2 * n - 4,
+                "mod_double": 3 * n + 2,
+                "mod_mul": 13 * n * n + 3 * n - 2,
+                "mod_square": 13 * n * n + n - 2,
                 "mod_mul_constant": 8 * n * n + 4 * n,
             }
         )
     if kaliski == "shared":
         formulas.update(
             {
-                "mod_inv": 104 * n * n + 48 * n,
-                "mod_inv_folded": 96 * n * n + 52 * n + 4,
-                "mod_div": 110 * n * n + 48 * n - 4,
+                "mod_inv": 100 * n * n + 40 * n,
+                "mod_inv_folded": 92 * n * n + 44 * n + 4,
+                "mod_div": 105 * n * n + 39 * n - 2,
             }
         )
     if name not in formulas:

@@ -27,6 +27,7 @@ from umbral.research.reversible_arithmetic import (
     mod_add,
     mod_add_constant,
     mod_div,
+    mod_double,
     mod_inv_folded,
     toffoli_depth,
     toffoli_formula,
@@ -135,6 +136,8 @@ def test_shared_matches_oracle_at_256_bits() -> None:
     assert got["z"] == y * pow(x, -1, SECP256K1_P) % SECP256K1_P
     assert got["x"] == x
     assert got["y"] == y
+    doubled = evaluate_operation("mod_double", SECP256K1_P, {"x": x}, compact=True)
+    assert doubled["x"] == 2 * x % SECP256K1_P
 
 
 @pytest.mark.parametrize("p", [5, 7, 13])
@@ -181,6 +184,22 @@ def test_compact_multiplication_operations_match_oracle(p: int) -> None:
         assert scaled["z"] == constant * x % p
 
 
+@pytest.mark.parametrize("p", PRIMES_8)
+def test_compact_mod_double_every_x_and_inverse(p: int) -> None:
+    n = p.bit_length()
+    values = list(range(p))
+    sim = BatchSimulator(len(values))
+    m = Machine(sim, QubitPool())
+    x = m.pool.register(n + 1)
+    sim.write(x, values)
+    mod_double(m, x, p, compact=True)
+    assert sim.read(x) == [2 * v % p for v in values]
+    assert sim.dirty == 0
+    mod_double(m, x, p, inverse=True, compact=True)
+    assert sim.read(x) == values
+    assert sim.dirty == 0
+
+
 def test_shared_closed_forms_match_counter() -> None:
     for p in (3, 5, 7, 11, 251):
         n = p.bit_length()
@@ -188,6 +207,9 @@ def test_shared_closed_forms_match_counter() -> None:
             count = count_operation(op, p, constant=p - 2, compact=True)
             assert count.toffoli == toffoli_formula(op, n, compact=True)
             assert count.qubits == count_operation(op, p, constant=p - 2).qubits
+        count = count_operation("mod_double", p, compact=True)
+        assert count.toffoli == toffoli_formula("mod_double", n, compact=True)
+        assert count.qubits <= count_operation("mod_double", p).qubits
         for op in ("mod_mul", "mod_square", "mod_mul_constant"):
             count = count_operation(op, p, constant=p - 2, compact=True)
             assert count.toffoli == toffoli_formula(op, n, compact=True)
@@ -207,14 +229,15 @@ def test_shared_closed_forms_match_counter() -> None:
 
 def test_compact_closed_forms_at_256_bits() -> None:
     n = 256
-    assert count_operation("mod_mul", SECP256K1_P, compact=True).toffoli == 14 * n * n + 4 * n - 4
-    assert (
-        count_operation("mod_square", SECP256K1_P, compact=True).toffoli == 14 * n * n + 2 * n - 4
-    )
+    assert count_operation("mod_mul", SECP256K1_P, compact=True).toffoli == 13 * n * n + 3 * n - 2
+    assert count_operation("mod_square", SECP256K1_P, compact=True).toffoli == 13 * n * n + n - 2
     assert (
         count_operation("mod_mul_constant", SECP256K1_P, constant=7, compact=True).toffoli
         == 8 * n * n + 4 * n
     )
+    doubled = count_operation("mod_double", SECP256K1_P, compact=True)
+    assert doubled.toffoli == 3 * n + 2
+    assert doubled.qubits < count_operation("mod_double", SECP256K1_P).qubits
     with pytest.raises(ValueError, match="compact no se combina"):
         count_operation("mod_div", SECP256K1_P, compact=True)
     with pytest.raises(ValueError, match="compact no se combina"):
@@ -229,8 +252,8 @@ def test_shared_complete_point_addition_saving_at_256_bits() -> None:
         p, 0, (3, 5), division="fused", multiplication="direct", kaliski="shared"
     )
     assert shared.qubits == base.qubits == 3342
-    assert base.toffoli - shared.toffoli == 42 * n * n + 14 * n
-    assert shared.toffoli == base.toffoli - 2_756_096
+    assert base.toffoli - shared.toffoli == 58 * n * n + 38 * n - 16
+    assert shared.toffoli == base.toffoli - 3_810_800
     assert shared.cx < base.cx
     assert shared.x > base.x
 
@@ -240,8 +263,8 @@ def test_shared_estimation_and_unknown_method() -> None:
     shared = ecdlp_exact_estimate(256, kaliski="shared")
     assert shared.logical_qubits == base.logical_qubits == 3342
     assert base.toffoli == 10_673_705_496
-    assert shared.toffoli == 9_257_072_152
-    assert base.toffoli - shared.toffoli == 1_416_633_344
+    assert shared.toffoli == 8_714_954_296
+    assert base.toffoli - shared.toffoli == 1_958_751_200
     assert shared.toffoli < base.toffoli
     counter = GateCounter()
     m = Machine(counter, QubitPool())

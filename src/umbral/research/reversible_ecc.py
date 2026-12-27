@@ -201,9 +201,9 @@ def _controlled_product_direct(  # noqa: PLR0913, PLR0917 - control, factores, d
                 m, bit, temp[:n], target, p, inverse=effective_subtract, compact=compact
             )
             if i != n - 1:
-                mod_double(m, temp, p)
+                mod_double(m, temp, p, compact=compact)
         for _ in range(n - 1):
-            mod_double(m, temp, p, inverse=True)
+            mod_double(m, temp, p, inverse=True, compact=compact)
         m.gates(load, True)
         m.give_back(temp)
 
@@ -697,11 +697,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Con
     ``multiplication="direct"`` se sustituyen los tres productos controlados (dos productos y
     un cuadrado) por la versión directa: 580n² + 293n - 4 con Bennett y 316n² + 189n - 4 con
-    la división fusionada. Con ``kaliski="shared"`` (#239/#248/#250) la variante compacta
-    propaga la suma modular compacta a todas las operaciones de la suma: 528n² + 311n + 8 con
-    Bennett, 304n² + 207n + 8 con fusión, 498n² + 279n - 4 con producto directo y Bennett, y
-    274n² + 175n - 4 con producto directo y fusión. Los tests las comparan con
-    :func:`count_point_addition` y :func:`count_point_addition_complete`."""
+    la división fusionada. Con ``kaliski="shared"`` (#239/#248/#250/#254) la variante compacta
+    propaga la suma y la duplicación modulares compactas a todas las operaciones de la suma:
+    504n² + 271n + 24 con Bennett, 288n² + 183n + 24 con fusión, 474n² + 239n + 12 con producto
+    directo y Bennett, y 258n² + 151n + 12 con producto directo y fusión. Los tests las comparan
+    con :func:`count_point_addition` y :func:`count_point_addition_complete`."""
     if multiplication not in MULTIPLICATIONS:
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
@@ -710,11 +710,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     if request == "shared":
         if multiplication == "direct":
             if division == "fused":
-                return 274 * n * n + 175 * n - 4
-            return 498 * n * n + 279 * n - 4
+                return 258 * n * n + 151 * n + 12
+            return 474 * n * n + 239 * n + 12
         if division == "fused":
-            return 304 * n * n + 207 * n + 8
-        return 528 * n * n + 311 * n + 8
+            return 288 * n * n + 183 * n + 24
+        return 504 * n * n + 271 * n + 24
     if multiplication == "direct":
         if division == "fused":
             return 316 * n * n + 189 * n - 4
