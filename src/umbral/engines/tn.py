@@ -39,9 +39,9 @@ from umbral.engines.base import (
     BaseAdapter,
     EngineUnavailableError,
     UnsupportedCircuitError,
-    statevector_bytes,
 )
 from umbral.engines.ir import Circuit, Operation
+from umbral.engines.memory import measured_dense_bytes
 from umbral.engines.statevector import check_terminal_measurements, output_from_amplitudes
 from umbral.engines.unitary import gate_matrix
 
@@ -216,13 +216,13 @@ class TensorNetworkEngine(BaseAdapter):
         )
 
     def _memory_bytes(self, num_qubits: int, opts: EngineOptions) -> int:
-        # La salida de run() materializa la distribución completa (2^n) más el estado MPS/TN.
-        dense = statevector_bytes(num_qubits, opts.precision)
+        # run() materializa la distribución completa (2ⁿ): coste medido en #13 sin max_bond.
+        # Con max_bond se suma además el MPS truncado.
+        dense = measured_dense_bytes(self.name, num_qubits, opts)
         if opts.method == "mps" and self.max_bond is not None:
             itemsize = 8 if opts.precision == "complex64" else 16
-            mps_bytes = num_qubits * 2 * (self.max_bond**2) * itemsize
-            return mps_bytes + dense
-        return 2 * dense
+            return num_qubits * 2 * (self.max_bond**2) * itemsize + dense
+        return dense
 
     def mps_simulate(
         self, circuit: Circuit, precision: Precision = "complex128"

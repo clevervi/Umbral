@@ -24,8 +24,9 @@ from numpy.typing import NDArray
 
 from umbral.core.contracts import Capability, EngineOptions, EngineOutput, Environment
 from umbral.core.contracts import Circuit as CircuitProtocol
-from umbral.engines.base import BaseAdapter, UnsupportedCircuitError, statevector_bytes
+from umbral.engines.base import BaseAdapter, UnsupportedCircuitError
 from umbral.engines.ir import Circuit, Operation
+from umbral.engines.memory import measured_dense_bytes
 from umbral.engines.statevector import check_terminal_measurements, output_from_amplitudes
 from umbral.engines.unitary import gate_matrix
 
@@ -112,8 +113,8 @@ class QsimEngine(BaseAdapter):
         )
 
     def _memory_bytes(self, num_qubits: int, opts: EngineOptions) -> int:
-        # Estado de qsim + copia que devuelve qsimcirq + probabilidades float64.
-        return 2 * statevector_bytes(num_qubits, "complex64") + (2**num_qubits) * 8
+        # Estado de qsim, copia de qsimcirq, probabilidades y salida: coste medido en #13.
+        return measured_dense_bytes(self.name, num_qubits, opts)
 
     def _execute(self, circuit: CircuitProtocol, opts: EngineOptions, seed: int) -> EngineOutput:
         if not isinstance(circuit, Circuit):

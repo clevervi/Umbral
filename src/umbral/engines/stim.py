@@ -40,6 +40,7 @@ from umbral.core.contracts import (
 from umbral.core.contracts import Circuit as CircuitProtocol
 from umbral.engines.base import BaseAdapter, EngineUnavailableError, UnsupportedCircuitError
 from umbral.engines.ir import GATES, Circuit, Measure, Operation, Reset
+from umbral.engines.memory import measured_dense_bytes
 from umbral.engines.statevector import check_terminal_measurements, output_from_probabilities
 
 __all__ = [
@@ -208,7 +209,8 @@ class StimEngine(BaseAdapter):
 
     def _memory_bytes(self, num_qubits: int, opts: EngineOptions) -> int:
         if opts.shots is None:
-            return (2**num_qubits) * 16
+            # Probabilidades exactas (hasta STIM_EXACT_MAX_QUBITS): coste medido en #13.
+            return measured_dense_bytes(self.name, num_qubits, opts)
         # Tableau de estabilizadores: O(n^2) bits + buffer de muestras (shots x n bytes).
         tableau_bytes = max(64, (num_qubits * num_qubits) // 2)
         sample_bytes = opts.shots * max(1, num_qubits)

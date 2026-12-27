@@ -64,11 +64,11 @@ skip_empty = true
 [build-system]
 # uv_build: backend del mismo proyecto que uv (UMBRAL-0003), sin dependencias,
 # suficiente para un paquete Python puro con layout src/.
-requires = ["uv_build>=0.13.13,<0.14"]
+requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
 [tool.uv]
-required-version = ">=0.13.13"
+required-version = ">=0.14.0"
 
 [tool.ruff]
 line-length = 100
