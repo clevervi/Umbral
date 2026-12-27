@@ -177,6 +177,31 @@ def test_dirty_ancilla_is_detected() -> None:
         m.give_back([q])
 
 
+@pytest.mark.parametrize("p", [9, 15, 21, 25, 49, 341, 561])
+def test_composite_moduli_are_rejected(p: int) -> None:
+    for name in OPERATIONS:
+        with pytest.raises(ValueError, match="primo impar"):
+            count_operation(name, p)
+
+
+def test_large_composite_modulus_is_rejected() -> None:
+    # Producto de un primo de 256 bits por 3: por encima de MILLER_RABIN_LIMIT.
+    with pytest.raises(ValueError, match="primo impar"):
+        count_operation("mod_add", 3 * (2**256 - 2**32 - 977))
+
+
+def test_mod_mul_rejects_invalid_registers_and_modulus() -> None:
+    m = Machine(GateCounter(), QubitPool())
+    with pytest.raises(ValueError, match="primo impar"):
+        mod_mul(m, [0, 1], [2, 3], [4, 5, 6], 9)
+    with pytest.raises(ValueError, match="mod_mul necesita"):
+        mod_mul(m, [0, 1], [2, 3], [4, 5], 3)
+    with pytest.raises(ValueError, match="mod_mul necesita"):
+        mod_mul(m, [0, 1], [2, 3], [4, 5, 6], 7)
+    with pytest.raises(ValueError, match="mod_mul necesita"):
+        mod_mul(m, [], [], [0], 3)
+
+
 def test_invalid_arguments() -> None:
     m = Machine(GateCounter(), QubitPool())
     with pytest.raises(ValueError, match="primo impar"):
