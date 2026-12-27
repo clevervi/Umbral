@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Añadido
+- Aprobado `error_sources_rb` (P7d de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214)) para enviar tras publicar la predicción del run 52161910304; queda pendiente de autorización expresa de QPU.
 - Predicción con ruido de P7d `error_sources_rb` publicada (run 52161910304, `ibm_kingston`): 24/24 circuitos `pass`; candidato pendiente de autorización de QPU.
 - Candidato P7d de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214): `error_sources_rb` en [`umbral.research.error_sources`](src/umbral/research/error_sources.py), 24 circuitos de 1Q Clifford RB (longitudes 1/8/32/64 × 6 secuencias) en 5 qubits, sin QPU; solo `predict` hasta publicar su predicción y aprobarlo.
 - Ejecución 12 en QPU (P7c de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214)): `error_sources_followup` en `ibm_kingston`, 25 circuitos × 2048 shots, 23/25 `pass` (2 Ramsey a 40 µs por fase coherente), 16 s facturados (estimado 19,92 s) y cuota restante 462 s. Registro y análisis en [ejecuciones en QPU](docs/research/hardware-runs.md#ejecución-12-coherencia-y-fase-de-cz-p7c-en-ibm_kingston).

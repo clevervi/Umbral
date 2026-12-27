@@ -38,11 +38,13 @@ APPROVED_CANDIDATES = (
     "error_sources_idle",
     "error_sources_gates",
     "error_sources_followup",
+    "error_sources_rb",
 )
 """Experimentos que entraron como candidatos en una etapa ya aprobada y se aprobaron con su
 predicción (METHODOLOGY §2): ``qft_qpe`` (#89) está en la etapa de 5 qubits; ``ghz_parity`` (#104),
 ``ecdlp_toy`` (#91) y ``reversible_pieces`` (#135), en la de 8; ``error_sources_idle``,
-``error_sources_gates`` y ``error_sources_followup`` (#140/#214), en la de 5."""
+``error_sources_gates``, ``error_sources_followup`` y ``error_sources_rb`` (#140/#214), en la
+de 5."""
 
 
 def _load(path: Path) -> dict[str, Any]:
