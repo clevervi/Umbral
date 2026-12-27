@@ -295,6 +295,32 @@ El resultado es exactamente `target ← target ± c·a·b mod p` (también `a²`
 
 **Evidencia.** *Demostrado* algebraicamente: la rutina directa implementa la suma de los términos `b_i·2^i·(c·a)` y restaura el temporal. *Exhaustivo*: todas las curvas no singulares sobre F_5 y F_7 y curvas sintéticas de 7, 11 y 13 bits con todos los puntos, `P`, `c = 0, 1` y la inversa, comparado con la ley de grupo clásica y con la línea base; *muestreado*: un caso de 256 bits con `BatchSimulator` y el contador exacto. El ahorro de Toffoli es `36n² + 38n + 12`; los qubits de la suma completa no cambian. La profundidad baja también en los tamaños medidos (hasta 31 bits); a 256 bits no se ha medido la profundidad. El método aplica a cualquier primo de `n` bits, incluido `secp256k1`; la validación específica sobre los puntos de `secp256k1` está en #231. Tests: [`tests/unit/test_direct_controlled_product.py`](../../tests/unit/test_direct_controlled_product.py).
 
+### Estimación lógica con suma exacta y producto directo (#237)
+
+`ecdlp_exact_estimate` usa la suma exacta de #223 (`+1` qubit de infinito y `k ≤ 4` banderas; por defecto la cota superior 4) y el producto elegido de #233. Mantiene la convención de #47: `2(n + 1)` sumas controladas, QFT semiclásica de un solo qubit de control (supuesta, no construida todavía en la IR) y `7` T por Toffoli. Las tablas anteriores de #47/#142/#225 se conservan sin cambios; esta es una versión nueva.
+
+| n | Sumas de puntos | Qubits lógicos | Toffoli | T (7 por Toffoli) |
+|---:|---:|---:|---:|---:|
+| 8 | 18 | 118 | 3,96·10⁵ | 2,77·10⁶ |
+| 16 | 34 | 222 | 2,87·10⁶ | 2,01·10⁷ |
+| 32 | 66 | 430 | 2,18·10⁷ | 1,53·10⁸ |
+| 64 | 130 | 846 | 1,70·10⁸ | 1,19·10⁹ |
+| 128 | 258 | 1678 | 1,34·10⁹ | 9,40·10⁹ |
+| 192 | 386 | 2510 | 4,51·10⁹ | 3,16·10¹⁰ |
+| 256 | 514 | 3342 | 1,07·10¹⁰ | 7,47·10¹⁰ |
+
+A 256 bits, frente a la línea base y a las variantes exactas:
+
+| Variante | División | Producto | Banderas | Qubits lógicos | Toffoli | T | Toffoli / fusionada #142 |
+|---|---|---|---:|---:|---:|---:|---:|
+| Línea base #47 | `bennett` | `standard` | — | 3594 | 2,08·10¹⁰ | 1,46·10¹¹ | 1,75 |
+| Fusionada #142 | `fused` | `standard` | — | 3337 | 1,19·10¹⁰ | 8,32·10¹⁰ | 1 |
+| Exacta + producto directo #223/#233 | `fused` | `direct` | 4 | 3342 | 1,07·10¹⁰ | 7,47·10¹⁰ | 0,90 |
+| Exacta, producto estándar, fusionada | `fused` | `standard` | 4 | 3342 | 1,19·10¹⁰ | 8,32·10¹⁰ | 1,00 |
+| Exacta + producto directo, Bennett | `bennett` | `direct` | 4 | 3599 | 1,96·10¹⁰ | 1,37·10¹¹ | 1,65 |
+
+La estimación exacta fusionada con producto directo reduce el Toffoli lógico de la línea base en un factor ~1,95 y el de la suma fusionada aproximada en ~10 %, y sigue siendo `simulated` (fórmulas exactas contrastadas con el generador de la suma completa; no es un circuito Shor de 256 bits simulado). El supuesto de QFT semiclásica, la ausencia de QEC/fábricas y la corrección exacta de los caminos excepcionales en el algoritmo completo siguen siendo límites separados.
+
 ## Validación de la aritmética
 
 [`tests/unit/test_reversible_arithmetic.py`](../../tests/unit/test_reversible_arithmetic.py) compara cada operación con el resultado clásico:
