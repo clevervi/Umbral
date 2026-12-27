@@ -29,6 +29,9 @@ from umbral.research.error_sources import (
     FOLLOWUP_EXPERIMENT_ID,
     GATES_EXPERIMENT_ID,
     IDLE_EXPERIMENT_ID,
+    RB_EXPERIMENT_ID,
+    RB_LENGTHS,
+    RB_TRIALS,
     SX_LAYERS,
     followup_circuits,
     followup_params,
@@ -36,6 +39,8 @@ from umbral.research.error_sources import (
     gate_params,
     idle_circuits,
     idle_params,
+    rb_circuits,
+    rb_params,
 )
 
 
@@ -116,26 +121,35 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_are_approved() -> None:
-    assert not CANDIDATES
+def test_error_sources_are_approved_and_rb_is_prediction_only() -> None:
+    assert list(CANDIDATES) == ["error_sources_rb"]
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
     followup = EXPERIMENTS["error_sources_followup"]
+    rb = CANDIDATES["error_sources_rb"]
     assert PREDICTABLE["error_sources_idle"] is idle
     assert PREDICTABLE["error_sources_gates"] is gates
     assert PREDICTABLE["error_sources_followup"] is followup
+    assert PREDICTABLE["error_sources_rb"] is rb
     assert idle.experiment_id == IDLE_EXPERIMENT_ID
     assert gates.experiment_id == GATES_EXPERIMENT_ID
     assert followup.experiment_id == FOLLOWUP_EXPERIMENT_ID
+    assert rb.experiment_id == RB_EXPERIMENT_ID
     assert idle.approved
     assert gates.approved
     assert followup.approved
-    for experiment in (idle, gates, followup):
+    assert not rb.approved
+    for experiment in (idle, gates, followup, rb):
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
         assert get_predictable(experiment.key) is experiment
+    for experiment in (idle, gates, followup):
         assert get_experiment(experiment.key) is experiment
+    with pytest.raises(ValueError, match="no permitido"):
+        get_experiment("error_sources_rb")
+    with pytest.raises(PlanNotAllowedError, match="es candidato"):
+        submission_limits(rb, 2048)
 
 
 def test_error_sources_reject_readout_mitigation_when_approved() -> None:
@@ -194,6 +208,26 @@ def test_followup_batch_has_coherence_and_phase_circuits() -> None:
         assert reference_probabilities(item.circuit) == {item.ideal: 1.0}
         assert from_qasm(to_qasm3(item.circuit), name=item.name) == item.circuit
     assert [entry["name"] for entry in followup_params()["circuits"]] == [  # type: ignore[index]
+        item.name for item in items
+    ]
+
+
+def test_rb_batch_has_24_identity_sequences() -> None:
+    items = rb_circuits()
+    assert len(items) == 24
+    assert len({item.name for item in items}) == 24
+    assert Counter(item.family for item in items) == {"rb_1q": 24}
+    assert [item.detail["length"] for item in items] == [
+        length for length in RB_LENGTHS for _ in range(RB_TRIALS)
+    ]
+    for item in items:
+        length = int(item.detail["length"])
+        assert item.name == f"rb_len{length}_t{item.detail['trial']}"
+        assert item.ideal == "00000"
+        assert reference_probabilities(item.circuit) == {"00000": 1.0}
+        assert from_qasm(to_qasm3(item.circuit), name=item.name) == item.circuit
+        assert sum(1 for ins in item.circuit.instructions if isinstance(ins, Barrier)) == length + 1
+    assert [entry["name"] for entry in rb_params()["circuits"]] == [  # type: ignore[index]
         item.name for item in items
     ]
 

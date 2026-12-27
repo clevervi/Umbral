@@ -9,8 +9,11 @@ describen qué se medirá y no se envían hasta que un PR publique su predicció
 
 from __future__ import annotations
 
+import math
+import random
 from dataclasses import dataclass
-from typing import Final
+from functools import lru_cache
+from typing import Final, NamedTuple
 
 from umbral.core.contracts import JSONValue
 from umbral.engines.ir import Circuit, CircuitBuilder
@@ -25,6 +28,9 @@ __all__ = [
     "GATES_EXPERIMENT_ID",
     "IDLE_EXPERIMENT_ID",
     "QUBITS",
+    "RB_EXPERIMENT_ID",
+    "RB_LENGTHS",
+    "RB_TRIALS",
     "SX_LAYERS",
     "ErrorSourceCircuit",
     "followup_circuits",
@@ -33,6 +39,8 @@ __all__ = [
     "gate_params",
     "idle_circuits",
     "idle_params",
+    "rb_circuits",
+    "rb_params",
 ]
 
 QUBITS: Final = 5
@@ -57,12 +65,19 @@ CZ_COUNTS: Final[tuple[int, ...]] = (2, 4, 8)
 IDLE_EXPERIMENT_ID: Final = "error_sources_idle.v1"
 GATES_EXPERIMENT_ID: Final = "error_sources_gates.v1"
 FOLLOWUP_EXPERIMENT_ID: Final = "error_sources_followup.v1"
+RB_EXPERIMENT_ID: Final = "error_sources_rb.v1"
 
 COHERENCE_DELAYS_S: Final[tuple[float, ...]] = (0.0, 10e-6, 20e-6, 40e-6)
 """Duración total de la espera en los circuitos de coherencia (Ramsey y eco)."""
 
 CZ_PHASE_COUNTS: Final[tuple[int, ...]] = (4, 12, 24)
 """Aplicaciones pares de ``cz`` en los circuitos sensibles a la fase."""
+
+RB_LENGTHS: Final[tuple[int, ...]] = (1, 8, 32, 64)
+"""Longitudes (en cliffords) de los circuitos de 1Q RB."""
+
+RB_TRIALS: Final = 6
+"""Secuencias aleatorias independientes por longitud en 1Q RB."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +358,121 @@ def followup_circuits() -> tuple[ErrorSourceCircuit, ...]:
     return tuple(circuits)
 
 
+_Matrix = tuple[tuple[complex, complex], tuple[complex, complex]]
+
+
+class _CliffordElement(NamedTuple):
+    matrix: _Matrix
+    word: tuple[str, ...]
+
+
+def _mat_mul(left: _Matrix, right: _Matrix) -> _Matrix:
+    return (
+        (
+            left[0][0] * right[0][0] + left[0][1] * right[1][0],
+            left[0][0] * right[0][1] + left[0][1] * right[1][1],
+        ),
+        (
+            left[1][0] * right[0][0] + left[1][1] * right[1][0],
+            left[1][0] * right[0][1] + left[1][1] * right[1][1],
+        ),
+    )
+
+
+def _mat_adjoint(matrix: _Matrix) -> _Matrix:
+    return (
+        (matrix[0][0].conjugate(), matrix[1][0].conjugate()),
+        (matrix[0][1].conjugate(), matrix[1][1].conjugate()),
+    )
+
+
+def _normalize(matrix: _Matrix) -> _Matrix:
+    first = next(value for row in matrix for value in row if abs(value) > 1e-9)
+    phase = first / abs(first)
+    return (
+        (matrix[0][0] / phase, matrix[0][1] / phase),
+        (matrix[1][0] / phase, matrix[1][1] / phase),
+    )
+
+
+def _mat_key(matrix: _Matrix) -> tuple[float, ...]:
+    normalized = _normalize(matrix)
+    values = [value for row in normalized for value in row]
+    return tuple(round(value.real, 9) if abs(value.real) > 1e-9 else 0 for value in values) + tuple(
+        round(value.imag, 9) if abs(value.imag) > 1e-9 else 0 for value in values
+    )
+
+
+@lru_cache(maxsize=1)
+def _clifford_group() -> tuple[_CliffordElement, ...]:
+    """Las 24 puertas de Clifford de un qubit como palabras en H y S (módulo fase global)."""
+    root = math.sqrt(0.5)
+    identity: _Matrix = ((1 + 0j, 0j), (0j, 1 + 0j))
+    generators = {
+        "h": ((root, root), (root, -root)),
+        "s": ((1 + 0j, 0j), (0j, 1j)),
+    }
+    seen: dict[tuple[float, ...], _CliffordElement] = {
+        _mat_key(identity): _CliffordElement(identity, ())
+    }
+    queue: list[_CliffordElement] = [seen[_mat_key(identity)]]
+    index = 0
+    while index < len(queue):
+        current = queue[index]
+        index += 1
+        for name, generator in generators.items():
+            matrix = _normalize(_mat_mul(generator, current.matrix))
+            key = _mat_key(matrix)
+            if key not in seen:
+                element = _CliffordElement(matrix, (*current.word, name))
+                seen[key] = element
+                queue.append(element)
+                if len(queue) == 24:
+                    break
+        if len(queue) == 24:
+            break
+    if len(queue) != 24:
+        raise RuntimeError(f"el grupo de Clifford de un qubit tiene {len(queue)} elementos")
+    return tuple(queue)
+
+
+def _rb_circuit(length: int, trial: int) -> ErrorSourceCircuit:
+    group = _clifford_group()
+    by_key = {_mat_key(element.matrix): element for element in group}
+    rng = random.Random(100_000 + 100 * length + trial)  # noqa: S311 - secuencias RB públicas deterministas
+    sequences: list[list[tuple[str, ...]]] = []
+    for _ in range(QUBITS):
+        elements = [group[rng.randrange(24)] for _ in range(length)]
+        product = ((1 + 0j, 0j), (0j, 1 + 0j))
+        words: list[tuple[str, ...]] = []
+        for element in elements:
+            product = _normalize(_mat_mul(element.matrix, product))
+            words.append(element.word)
+        inverse = by_key[_mat_key(_mat_adjoint(product))]
+        words.append(inverse.word)
+        sequences.append(words)
+    name = f"rb_len{length}_t{trial}"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    for step in range(length + 1):
+        for qubit in range(QUBITS):
+            for gate in sequences[qubit][step]:
+                b.gate(gate, qubit)
+        b.barrier(*range(QUBITS))
+    _measure_all(b)
+    return ErrorSourceCircuit(
+        name,
+        "rb_1q",
+        "00000",
+        {"kind": "single_qubit_rb", "length": length, "trial": trial},
+        b.build(),
+    )
+
+
+def rb_circuits() -> tuple[ErrorSourceCircuit, ...]:
+    """P7d: 24 circuitos de 1Q RB sobre los 5 qubits en paralelo (4 longitudes x 6 secuencias)."""
+    return tuple(_rb_circuit(length, trial) for length in RB_LENGTHS for trial in range(RB_TRIALS))
+
+
 def _params(circuits: tuple[ErrorSourceCircuit, ...]) -> dict[str, JSONValue]:
     return {
         "criterion": "error_sources.v1",
@@ -371,3 +501,8 @@ def gate_params() -> dict[str, JSONValue]:
 def followup_params() -> dict[str, JSONValue]:
     """Parámetros públicos del lote de coherencia y fase."""
     return _params(followup_circuits())
+
+
+def rb_params() -> dict[str, JSONValue]:
+    """Parámetros públicos del lote de 1Q RB."""
+    return _params(rb_circuits())

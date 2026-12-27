@@ -342,11 +342,11 @@ def test_status_shows_the_approved_stages() -> None:
         "error_sources_followup" in out
     )
     assert "etapas de qubits aprobadas (5, 8)" in out
-    assert "candidatos" not in out
+    assert "candidatos (solo predict): error_sources_rb\n" in out
 
 
 def test_status_lists_candidates(candidate: HardwareExperiment) -> None:
-    assert f"candidatos (solo predict): {candidate.key}\n" in _status()
+    assert f"candidatos (solo predict): error_sources_rb, {candidate.key}\n" in _status()
 
 
 def test_check_request_rejects_extended_shots_in_predict() -> None:
