@@ -63,6 +63,7 @@ _RULE_KEY_ORDER: Final[tuple[str, ...]] = (
     "clifford",
     "min_qubits",
     "max_qubits",
+    "time_max_qubits",
     "min_depth",
     "max_depth",
     "require_shots",
@@ -127,6 +128,7 @@ def _validate_rule_bounds(idx: int, raw: Mapping[str, JSONValue]) -> None:
     for ikey, minimum in (
         ("min_qubits", 1),
         ("max_qubits", 1),
+        ("time_max_qubits", 1),
         ("min_depth", 0),
         ("max_depth", 0),
     ):
@@ -140,6 +142,9 @@ def _validate_rule_bounds(idx: int, raw: Mapping[str, JSONValue]) -> None:
     max_q = raw.get("max_qubits")
     if isinstance(min_q, int) and isinstance(max_q, int) and min_q > max_q:
         raise ValueError(f"rule[{idx}]: min_qubits ({min_q}) > max_qubits ({max_q})")
+    time_q = raw.get("time_max_qubits")
+    if isinstance(min_q, int) and isinstance(time_q, int) and min_q > time_q:
+        raise ValueError(f"rule[{idx}]: min_qubits ({min_q}) > time_max_qubits ({time_q})")
 
     min_d = raw.get("min_depth")
     max_d = raw.get("max_depth")
@@ -265,6 +270,7 @@ def _regime_signature(rule: Mapping[str, JSONValue]) -> tuple[object, ...]:
         rule.get("clifford"),
         rule.get("min_qubits"),
         rule.get("max_qubits"),
+        rule.get("time_max_qubits"),
         rule.get("min_depth"),
         rule.get("max_depth"),
         rule.get("require_shots"),

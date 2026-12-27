@@ -3,12 +3,17 @@
 # está disponible en el entorno y cabe en el presupuesto de memoria gana.
 # Archivo candidato a refinamiento basado en evidencia en M6 (#48, #53).
 #
-# Los max_qubits salen de la campaña del techo de qubits (#13, #204): el mayor número de qubits
-# que el motor resolvió 3 de 3 veces en 90 segundos, en un runner estándar, con todos los
-# circuitos medidos (GHZ, QFT y capas). Ver docs/research/engine-limits.md. Cuando el modo
-# exacto (sin shots) y el muestreo tienen máximos distintos, hay una regla por modo
-# (require_shots = false / true). Por encima de todos los máximos la selección no propone
-# motor (NoFeasibleEngineError): la regla de respaldo de cada motor también tiene máximo.
+# Dos límites de qubits distintos:
+# - max_qubits acota el dominio de la regla (qué circuitos le tocan) y siempre se aplica.
+#   También recoge los topes del código (Stim exacto 20, quimb 24).
+# - time_max_qubits es el techo medido en la campaña del techo de qubits (#13, #204): el mayor
+#   número de qubits que el motor resolvió 3 de 3 veces en 90 segundos, en un runner estándar,
+#   con todos los circuitos medidos (GHZ, QFT y capas). Ver docs/research/engine-limits.md.
+#   SelectionConstraints(apply_time_ceilings=False) y `umbral run --no-time-ceilings` lo
+#   ignoran; el presupuesto de memoria sigue limitando.
+# Cuando el modo exacto (sin shots) y el muestreo tienen techos distintos, hay una regla por modo
+# (require_shots = false / true). Por encima de todos los límites la selección no propone motor
+# (NoFeasibleEngineError).
 
 [selection]
 schema_version = 1
@@ -17,7 +22,7 @@ schema_version = 1
 name = "clifford_large_stim"
 clifford = true
 min_qubits = 16
-max_qubits = 1216
+time_max_qubits = 1216
 require_shots = true
 engine = "stim"
 method = "stabilizer"
@@ -36,7 +41,7 @@ rationale = "circuito Clifford: simulador de estabilizadores Stim"
 [[rule]]
 name = "clifford_aer_stabilizer"
 clifford = true
-max_qubits = 24
+time_max_qubits = 24
 require_shots = false
 engine = "aer"
 method = "stabilizer"
@@ -46,7 +51,7 @@ rationale = "circuito Clifford exacto: respaldo stabilizer en Qiskit Aer"
 [[rule]]
 name = "clifford_aer_stabilizer_shots"
 clifford = true
-max_qubits = 25
+time_max_qubits = 25
 require_shots = true
 engine = "aer"
 method = "stabilizer"
@@ -66,7 +71,7 @@ rationale = "circuito ancho y poco profundo: contracción de redes tensoriales"
 [[rule]]
 name = "statevector_aer"
 min_qubits = 15
-max_qubits = 25
+time_max_qubits = 25
 require_shots = false
 engine = "aer"
 method = "statevector"
@@ -76,7 +81,7 @@ rationale = "circuito general mediano/grande exacto: statevector C++ en Qiskit A
 [[rule]]
 name = "statevector_qsim"
 min_qubits = 15
-max_qubits = 25
+time_max_qubits = 25
 require_shots = false
 engine = "qsim"
 method = "statevector"
@@ -86,7 +91,7 @@ rationale = "circuito general mediano/grande exacto: statevector SIMD complex64 
 [[rule]]
 name = "statevector_aer_shots"
 min_qubits = 15
-max_qubits = 26
+time_max_qubits = 26
 require_shots = true
 engine = "aer"
 method = "statevector"
@@ -96,7 +101,7 @@ rationale = "circuito general mediano/grande con shots: statevector C++ en Qiski
 [[rule]]
 name = "statevector_qsim_shots"
 min_qubits = 15
-max_qubits = 28
+time_max_qubits = 28
 require_shots = true
 engine = "qsim"
 method = "statevector"
@@ -106,7 +111,7 @@ rationale = "circuito general mediano/grande con shots: statevector SIMD complex
 [[rule]]
 name = "mps_aer"
 min_qubits = 18
-max_qubits = 23
+time_max_qubits = 23
 engine = "aer"
 method = "mps"
 precision = "complex128"
@@ -147,7 +152,7 @@ rationale = "respaldo statevector complex64 en qsim para circuitos pequeños"
 
 [[rule]]
 name = "statevector_reference_fallback"
-max_qubits = 23
+time_max_qubits = 23
 engine = "reference"
 method = "statevector"
 precision = "complex128"

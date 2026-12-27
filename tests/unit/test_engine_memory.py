@@ -184,7 +184,9 @@ def test_every_default_rule_maximum_fits_the_standard_runner() -> None:
     """Los máximos de las reglas caben en el presupuesto del runner con la nueva estimación."""
     budget = int(RUNNER_AVAILABLE_BYTES * MEMORY_SAFETY_FRACTION)
     for rule in default_selection_rules():
-        assert rule.max_qubits is not None, rule.name
+        limits = [q for q in (rule.max_qubits, rule.time_max_qubits) if q is not None]
+        assert limits, rule.name
+        top = min(limits)
         modes = (
             [None, 1024]
             if rule.require_shots is None
@@ -193,5 +195,5 @@ def test_every_default_rule_maximum_fits_the_standard_runner() -> None:
         for shots in modes:
             if rule.engine == "stim" and shots is None:
                 continue  # tope de 20 qubits en exacto, comprobado por StimEngine
-            memory = _estimate(rule.engine, rule.method, rule.precision, rule.max_qubits, shots)
+            memory = _estimate(rule.engine, rule.method, rule.precision, top, shots)
             assert memory <= budget, (rule.name, shots, memory, budget)
