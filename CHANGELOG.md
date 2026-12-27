@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Añadido
+- Ejecución 13 en QPU (P7d de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214)): `error_sources_rb` en `ibm_kingston`, 24 circuitos × 2048 shots, 24/24 `pass`, 16 s facturados (estimado 19,20 s) y cuota restante 446 s. Error medio por Clifford de 0,025-0,048 % (media 0,038 %), 1,2-3,7 veces la estimación estrecha con la calibración de `sx`/`x`; registro y análisis en [ejecuciones en QPU](docs/research/hardware-runs.md#ejecución-13-1q-clifford-rb-p7d-en-ibm_kingston).
 - Aprobado `error_sources_rb` (P7d de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214)) para enviar tras publicar la predicción del run 52161910304; queda pendiente de autorización expresa de QPU.
 - Predicción con ruido de P7d `error_sources_rb` publicada (run 52161910304, `ibm_kingston`): 24/24 circuitos `pass`; candidato pendiente de autorización de QPU.
 - Candidato P7d de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214): `error_sources_rb` en [`umbral.research.error_sources`](src/umbral/research/error_sources.py), 24 circuitos de 1Q Clifford RB (longitudes 1/8/32/64 × 6 secuencias) en 5 qubits, sin QPU; solo `predict` hasta publicar su predicción y aprobarlo.
