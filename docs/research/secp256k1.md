@@ -40,9 +40,30 @@ uv run pytest tests/unit/test_secp256k1.py -q
 
 Los tests están en [`tests/unit/test_secp256k1.py`](../../tests/unit/test_secp256k1.py). No se usa QPU, cuota ni ninguna clave privada real.
 
+## Suma reversible exacta sobre secp256k1 (#231)
+
+[`umbral.research.secp256k1_reversible`](../../src/umbral/research/secp256k1_reversible.py) envuelve `point_add_complete` con `p` y `a = 0` de secp256k1 y valida el punto clásico contra este oráculo:
+
+- `point_add_secp256k1` (el infinito es la identidad y no emite puertas);
+- `build_point_addition_secp256k1`, `count_point_addition_secp256k1`;
+- `evaluate_point_addition_secp256k1(_batch)`, `point_addition_secp256k1_depth`.
+
+**Validación a 256 bits reales:** con el `BatchSimulator` de bits se simula la suma completa sobre secp256k1 para `P = G`, con `R ∈ {O, G, -G, 2G, -2G, 3G, 7G}`, `c ∈ {0, 1}` (14 estados a la vez), comparando con `umbral.research.secp256k1.add`, y después la inversa; todas las salidas coinciden, las ancillas quedan limpias y la composición vuelve al estado inicial. Los puntos son múltiplos públicos sintéticos: no son claves privadas ni fondos reales.
+
+**Recursos exactos** (`count_point_addition_secp256k1(G, division="fused")`):
+
+| Variante | Qubits | Toffoli | CX | X |
+|---|---:|---:|---:|---:|
+| División fusionada | 3342 | 23 135 000 | 44 080 945 | 180 724 |
+| Bennett (sobrecoste lineal; contado en el generador) | 3599 | 40 463 128 | — | — |
+
+El sobrecoste de la corrección exacta es el de la suma genérica más `k = 4` banderas: `+5` qubits y `+8208` Toffoli. Es un recuento **`simulated`** del circuito; no es simulación de QFT, no es Shor-256 y no incluye QEC ni fábricas.
+
+Tests: [`tests/unit/test_secp256k1_reversible.py`](../../tests/unit/test_secp256k1_reversible.py) (`uv run pytest tests/unit/test_secp256k1_reversible.py -q`).
+
 ## Límites y siguiente paso
 
-Este módulo valida la curva real y sirve de oráculo clásico, pero **no** implementa todavía:
+Este módulo valida la curva real y la suma exacta de un punto sobre ella, pero **no** implementa todavía:
 
 - aritmética reversible especializada para `a = 0` y para el primo de secp256k1 (reducción modular/sumadores dedicados);
 - el circuito Shor-256 ni su estimación física derivada de una construcción ejecutada;
