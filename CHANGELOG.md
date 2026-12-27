@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). V
 ## [Sin publicar]
 
 ### Añadido
+- Ejecución 14 en QPU (P7e de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214)): `error_sources_ramsey` en `ibm_fez`, 30 circuitos × 2048 shots, 30/30 `pass`, 20 s facturados (estimado 23,50 s) y cuota restante 426 s. T2* de 44 a 107 µs (q0 sin acotar por arriba) frente a T2 de eco de 71 a 148 µs; registro y análisis en [ejecuciones en QPU](docs/research/hardware-runs.md#ejecución-14-ramsey-y-eco-p7e-en-ibm_fez).
 - Aprobado `error_sources_ramsey` (P7e de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214)) para enviar tras publicar la predicción del run 52179075985; queda pendiente de autorización expresa de QPU.
 - Predicción con ruido de P7e `error_sources_ramsey` publicada (run 52179075985, `ibm_fez`): 30/30 circuitos `pass`; candidato pendiente de autorización de QPU.
 - Candidato P7e de [#140](https://github.com/clevervi/Umbral/issues/140)/[#214](https://github.com/clevervi/Umbral/issues/214): `error_sources_ramsey` en [`umbral.research.error_sources`](src/umbral/research/error_sources.py), 30 circuitos de Ramsey X (10 retrasos de 0 a 40 µs) y eco de Hahn (5 retrasos de 0 a 60 µs) en los grupos 012 y 34, para separar T2* de T2 de eco; sin QPU, solo `predict` hasta publicar su predicción y aprobarlo.
