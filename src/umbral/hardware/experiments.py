@@ -18,9 +18,9 @@ hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, com
 ``ecdlp_toy`` (#91) con la del run 48778395580, ``reversible_pieces`` (#135) con la del run
 48915674143, ``error_sources_idle`` (#140/#214) con la del run 52104459901 y
 ``error_sources_gates`` (#140/#214) con la del run 52106281853, ``error_sources_followup``
-(P7c de #140/#214) con la del run 52153058669 y ``error_sources_rb`` (P7d de #140/#214:
-1Q Clifford RB) con la del run 52161910304. Hoy el candidato es ``error_sources_ramsey``
-(P7e de #140/#214: Ramsey y eco para T2*).
+(P7c de #140/#214) con la del run 52153058669, ``error_sources_rb`` (P7d de #140/#214:
+1Q Clifford RB) con la del run 52161910304 y ``error_sources_ramsey`` (P7e de #140/#214:
+Ramsey y eco para T2*) con la del run 52179075985. Hoy no hay candidatos.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -789,25 +789,24 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             rb_params(),
             candidate=False,
         ),
+        "error_sources_ramsey": _error_sources(
+            "error_sources_ramsey",
+            RAMSEY_EXPERIMENT_ID,
+            "P7e de #140: Ramsey X a 10 retrasos (0 a 40 µs) y eco de Hahn a 5 (0 a 60 µs) en "
+            "dos grupos de qubits (012 y 34) para separar T2* de T2 de eco en 30 circuitos, "
+            "sin mitigación",
+            coherence_circuits(),
+            coherence_params(),
+            candidate=False,
+        ),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
-    approved=False,
-    error_sources_ramsey=_error_sources(
-        "error_sources_ramsey",
-        RAMSEY_EXPERIMENT_ID,
-        "P7e de #140: Ramsey X a 10 retrasos (0 a 40 µs) y eco de Hahn a 5 (0 a 60 µs) en "
-        "dos grupos de qubits (012 y 34) para separar T2* de T2 de eco en 30 circuitos, "
-        "sin mitigación",
-        coherence_circuits(),
-        coherence_params(),
-    ),
-)
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
 """Experimentos candidatos (solo ``predict`` hasta que un PR publique su predicción y los
-apruebe): ``error_sources_ramsey`` (P7e de #140/#214); los demás experimentos de #140/#214 ya
-están aprobados."""
+apruebe): ninguno; ``error_sources_ramsey`` (P7e) se aprobó con la predicción del run
+52179075985."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
