@@ -1,0 +1,2784 @@
+{
+  "backend": {
+    "name": "ibm_kingston",
+    "num_qubits": 156,
+    "processor_type": "Heron r2",
+    "simulator": false,
+    "version": "1.0.0"
+  },
+  "calibration": {
+    "gates": [
+      {
+        "error": 0.00026031520926755153,
+        "gate": "id",
+        "length_s": 3.2e-08,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.00016783063282535022,
+        "gate": "id",
+        "length_s": 3.2e-08,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.00016724551722670981,
+        "gate": "id",
+        "length_s": 3.2e-08,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0003850577819869047,
+        "gate": "id",
+        "length_s": 3.2e-08,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.00024842293332399284,
+        "gate": "id",
+        "length_s": 3.2e-08,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.002685546875,
+        "gate": "measure_2",
+        "length_s": 1.3800000000000001e-06,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.013671875,
+        "gate": "measure_2",
+        "length_s": 1.3800000000000001e-06,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.009521484375,
+        "gate": "measure_2",
+        "length_s": 1.3800000000000001e-06,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0322265625,
+        "gate": "measure_2",
+        "length_s": 1.3800000000000001e-06,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.002685546875,
+        "gate": "measure_2",
+        "length_s": 1.3800000000000001e-06,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.212e-06,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.212e-06,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.212e-06,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.212e-06,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset",
+        "length_s": 2.212e-06,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": null,
+        "gate": "measure_reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": null,
+        "gate": "reset_2",
+        "length_s": 1.412e-06,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.00026031520926755153,
+        "gate": "rx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.00016783063282535022,
+        "gate": "rx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.00016724551722670981,
+        "gate": "rx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0003850577819869047,
+        "gate": "rx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.00024842293332399284,
+        "gate": "rx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.0,
+        "gate": "rz",
+        "length_s": 0.0,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.00026031520926755153,
+        "gate": "sx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.00016783063282535022,
+        "gate": "sx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.00016724551722670981,
+        "gate": "sx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0003850577819869047,
+        "gate": "sx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.00024842293332399284,
+        "gate": "sx",
+        "length_s": 3.2e-08,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.00026031520926755153,
+        "gate": "x",
+        "length_s": 3.2e-08,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.00016783063282535022,
+        "gate": "x",
+        "length_s": 3.2e-08,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.00016724551722670981,
+        "gate": "x",
+        "length_s": 3.2e-08,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0003850577819869047,
+        "gate": "x",
+        "length_s": 3.2e-08,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.00024842293332399284,
+        "gate": "x",
+        "length_s": 3.2e-08,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.00026031520926755153,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          67
+        ]
+      },
+      {
+        "error": 0.00016783063282535022,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          68
+        ]
+      },
+      {
+        "error": 0.00016724551722670981,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          69
+        ]
+      },
+      {
+        "error": 0.0003850577819869047,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          78
+        ]
+      },
+      {
+        "error": 0.00024842293332399284,
+        "gate": "xslow",
+        "length_s": 1.0000000000000002e-06,
+        "qubits": [
+          89
+        ]
+      },
+      {
+        "error": 0.0010795398994135341,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          67,
+          68
+        ]
+      },
+      {
+        "error": 0.0010795398994135341,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          68,
+          67
+        ]
+      },
+      {
+        "error": 0.0017013832950644736,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          68,
+          69
+        ]
+      },
+      {
+        "error": 0.0017013832950644736,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          69,
+          68
+        ]
+      },
+      {
+        "error": 0.0019117635026644209,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          69,
+          78
+        ]
+      },
+      {
+        "error": 0.0019117635026644209,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          78,
+          69
+        ]
+      },
+      {
+        "error": 0.0018943749050678582,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          78,
+          89
+        ]
+      },
+      {
+        "error": 0.0018943749050678582,
+        "gate": "cz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          89,
+          78
+        ]
+      },
+      {
+        "error": 0.0014681873816478896,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          67,
+          68
+        ]
+      },
+      {
+        "error": 0.0014681873816478896,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          68,
+          67
+        ]
+      },
+      {
+        "error": 0.001558519420476745,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          68,
+          69
+        ]
+      },
+      {
+        "error": 0.001558519420476745,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          69,
+          68
+        ]
+      },
+      {
+        "error": 0.001832801442916726,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          69,
+          78
+        ]
+      },
+      {
+        "error": 0.001832801442916726,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          78,
+          69
+        ]
+      },
+      {
+        "error": 0.0016770781691720638,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          78,
+          89
+        ]
+      },
+      {
+        "error": 0.0016770781691720638,
+        "gate": "rzz",
+        "length_s": 6.8e-08,
+        "qubits": [
+          89,
+          78
+        ]
+      }
+    ],
+    "last_update": "2026-12-27 11:47:23+00:00",
+    "qubits": {
+      "67": {
+        "prob_meas0_prep1": 0.0068359375,
+        "prob_meas1_prep0": 0.0087890625,
+        "readout_error": 0.0078125,
+        "readout_length_s": 2.1800000000000003e-06,
+        "t1_s": 0.00033513385019922005,
+        "t2_s": 0.00018393592771249507
+      },
+      "68": {
+        "prob_meas0_prep1": 0.0087890625,
+        "prob_meas1_prep0": 0.0009765625,
+        "readout_error": 0.0048828125,
+        "readout_length_s": 2.1800000000000003e-06,
+        "t1_s": 0.0002819661457187796,
+        "t2_s": 0.00012996387840940986
+      },
+      "69": {
+        "prob_meas0_prep1": 0.0146484375,
+        "prob_meas1_prep0": 0.0009765625,
+        "readout_error": 0.0078125,
+        "readout_length_s": 2.1800000000000003e-06,
+        "t1_s": 0.00027672620566358374,
+        "t2_s": 0.0002429463645649947
+      },
+      "78": {
+        "prob_meas0_prep1": 0.009765625,
+        "prob_meas1_prep0": 0.00390625,
+        "readout_error": 0.0068359375,
+        "readout_length_s": 2.1800000000000003e-06,
+        "t1_s": 0.00024369872815044167,
+        "t2_s": 5.6160063000498337e-05
+      },
+      "89": {
+        "prob_meas0_prep1": 0.0078125,
+        "prob_meas1_prep0": 0.0,
+        "readout_error": 0.00390625,
+        "readout_length_s": 2.1800000000000003e-06,
+        "t1_s": 0.0003075580926491164,
+        "t2_s": 0.00019740462215939443
+      }
+    },
+    "source": "backend.properties()"
+  },
+  "circuits": [
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 1,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "sx_layers_0",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 4036,
+          "00001": 36,
+          "00010": 4,
+          "00100": 4,
+          "01000": 16
+        },
+        "probabilities": {
+          "00000": 0.9854115648522566,
+          "00001": 0.008737639491300797,
+          "00010": 0.0009632566616346594,
+          "00011": 8.541192073607817e-06,
+          "00100": 0.0009632566616346594,
+          "00101": 8.541192073607817e-06,
+          "00110": 9.415998647455126e-07,
+          "00111": 8.349161362275481e-09,
+          "01000": 0.0038643590778519865,
+          "01001": 3.426525290706195e-05,
+          "01010": 3.7774771044496447e-06,
+          "01011": 3.34948708768934e-08,
+          "01100": 3.7774771044496447e-06,
+          "01101": 3.34948708768934e-08,
+          "01110": 3.6925484891980886e-09,
+          "01111": 3.2741809263825417e-11
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9853515624999999,
+            "p_success": 0.9853515625,
+            "p_success_ci95_high": 0.9886023369670586,
+            "p_success_ci95_low": 0.9811912611355577,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.0146484375,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9848790322580645,
+            "visibility_ci95_high": 0.9882346704176088,
+            "visibility_ci95_low": 0.9805845276238014
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.985, IC95 [0.981, 0.989], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.0146484375,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 5,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "sx_layers_4",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 4,
+        "measure": 5,
+        "sx": 20
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 4018,
+          "00001": 40,
+          "00010": 6,
+          "00100": 7,
+          "01000": 21,
+          "10000": 4
+        },
+        "probabilities": {
+          "00000": 0.9808602360259081,
+          "00001": 0.009695065655716496,
+          "00010": 0.0015691436795995009,
+          "00011": 1.550980500403565e-05,
+          "00100": 0.0016008761093043466,
+          "00101": 1.5823456203348943e-05,
+          "00110": 2.5610219850569568e-06,
+          "00111": 2.5313775999398675e-08,
+          "01000": 0.005206311598345219,
+          "01001": 5.146047409831847e-05,
+          "01010": 8.328863418585923e-06,
+          "01011": 8.232455011854917e-08,
+          "01100": 8.497296097121033e-06,
+          "01101": 8.398938047236211e-08,
+          "01110": 1.3593657868256945e-08,
+          "01111": 1.3436309639742303e-10,
+          "10000": 0.0009484081608506662,
+          "10001": 9.374301302208307e-06,
+          "10010": 1.5172280582092148e-06,
+          "10011": 1.499665813684802e-08,
+          "10100": 1.5479106103340132e-06,
+          "10101": 1.529993208493773e-08,
+          "10110": 2.4762897631652712e-09,
+          "10111": 2.4476258175745275e-11,
+          "11000": 5.034059110969644e-06,
+          "11001": 4.975788782467599e-08,
+          "11010": 8.053300283194108e-09,
+          "11011": 7.960082031579216e-11,
+          "11100": 8.216160323401224e-09,
+          "11101": 8.121056642195956e-11,
+          "11110": 1.3143913785895572e-11
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9809570312499999,
+            "p_success": 0.98095703125,
+            "p_success_ci95_high": 0.984714250954033,
+            "p_success_ci95_low": 0.9762985198015777,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.01904296875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9803427419354839,
+            "visibility_ci95_high": 0.9842211622751308,
+            "visibility_ci95_low": 0.9755339559242092
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.981, IC95 [0.976, 0.985], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.01904296875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 9,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "sx_layers_8",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 8,
+        "measure": 5,
+        "sx": 40
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3999,
+          "00001": 44,
+          "00010": 9,
+          "00100": 9,
+          "01000": 27,
+          "10000": 8
+        },
+        "probabilities": {
+          "00000": 0.9763345752018373,
+          "00001": 0.010643495883435132,
+          "00010": 0.002169416417759577,
+          "00011": 2.3649858663565313e-05,
+          "00100": 0.0022325826263124857,
+          "00101": 2.433846408403794e-05,
+          "00110": 4.96080086329328e-06,
+          "00111": 5.408009193223117e-08,
+          "01000": 0.0065357740885755,
+          "01001": 7.124963754606184e-05,
+          "01010": 1.4522496663210763e-05,
+          "01011": 1.5831676697443737e-07,
+          "01100": 1.4945343584350996e-05,
+          "01101": 1.6292642601196312e-07,
+          "01110": 3.320856863666798e-08,
+          "01111": 3.620226822023422e-10,
+          "10000": 0.0018880482022167152,
+          "10001": 2.058252752532892e-05,
+          "10010": 4.195245023007712e-06,
+          "10011": 4.573439706288426e-08,
+          "10100": 4.3173966394351925e-06,
+          "10101": 4.7066030978344537e-08,
+          "10110": 9.59325972022823e-09,
+          "10111": 1.0458076369504577e-10,
+          "11000": 1.2638962945118868e-05,
+          "11001": 1.377834540489822e-07,
+          "11010": 2.8083788493853617e-08,
+          "11011": 3.061549790250353e-10,
+          "11100": 2.890149523046392e-08,
+          "11101": 3.150691906552217e-10,
+          "11110": 6.421915659877245e-11
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9763183593750001,
+            "p_success": 0.976318359375,
+            "p_success_ci95_high": 0.9805478346089073,
+            "p_success_ci95_low": 0.9711962850581976,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.023681640625,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.975554435483871,
+            "visibility_ci95_high": 0.979920345402743,
+            "visibility_ci95_low": 0.9702671329633007
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.976, IC95 [0.971, 0.981], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.023681640625,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 13,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "sx_layers_12",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 12,
+        "measure": 5,
+        "sx": 60
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nsx q[0];\nsx q[1];\nsx q[2];\nsx q[3];\nsx q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3981,
+          "00001": 48,
+          "00010": 11,
+          "00100": 12,
+          "01000": 32,
+          "10000": 12
+        },
+        "probabilities": {
+          "00000": 0.9718344208568257,
+          "00001": 0.011583004765837469,
+          "00010": 0.002764121956399405,
+          "00011": 3.29447456348352e-05,
+          "00100": 0.0028584257645628895,
+          "00101": 3.406872461308327e-05,
+          "00110": 8.130024258251603e-06,
+          "00111": 9.689933567452009e-08,
+          "01000": 0.007852847345654543,
+          "01001": 9.35957466395505e-05,
+          "01010": 2.2335314846401855e-05,
+          "01011": 2.662079596466049e-07,
+          "01100": 2.3097330878864305e-05,
+          "01101": 2.7529020162034037e-07,
+          "01110": 6.569415330164511e-08,
+          "01111": 7.829890171775505e-10,
+          "10000": 0.0028189925521988255,
+          "10001": 3.3598731909697995e-05,
+          "10010": 8.017867078223211e-06,
+          "10011": 9.556256764279643e-08,
+          "10100": 8.291413401725767e-06,
+          "10101": 9.882288473841569e-08,
+          "10110": 2.3582698173970942e-08,
+          "10111": 2.810751434219106e-10,
+          "11000": 2.2778693269002163e-05,
+          "11001": 2.7149245492141616e-07,
+          "11010": 6.47878741954571e-08,
+          "11011": 7.721873633305033e-10,
+          "11100": 6.699824816787132e-08,
+          "11101": 7.985321452044985e-10,
+          "11110": 1.9055852556963318e-10,
+          "11111": 2.271202562478105e-12
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.971923828125,
+            "p_success": 0.971923828125,
+            "p_success_ci95_high": 0.976557438817772,
+            "p_success_ci95_low": 0.9664058535023272,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.028076171875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9710181451612904,
+            "visibility_ci95_high": 0.9758012271667325,
+            "visibility_ci95_low": 0.965322171357241
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.972, IC95 [0.966, 0.977], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.028076171875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nsx $67;\nsx $68;\nsx $69;\nsx $78;\nsx $89;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 9,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e0_2",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 2,
+        "cz": 8,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 4002,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 11,
+          "00110": 4,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9770273722472249,
+          "00001": 0.009081522278927882,
+          "00010": 0.0022115250495789093,
+          "00011": 0.0004309580255798161,
+          "00100": 0.0025768944306859914,
+          "00101": 2.4301612432577094e-05,
+          "00110": 0.000823644481540165,
+          "00111": 8.731756152513864e-06,
+          "01000": 0.005396642289166784,
+          "01001": 5.016236648013112e-05,
+          "01010": 1.2881553506119747e-05,
+          "01011": 2.3865969569228688e-06,
+          "01100": 0.0007878557585842722,
+          "01101": 7.325082273294715e-06,
+          "01110": 6.28026589209161e-06,
+          "01111": 3.8927967942682054e-07,
+          "10000": 0.0007682163874462446,
+          "10001": 7.1406131015163605e-06,
+          "10010": 1.7393968656669376e-06,
+          "10011": 3.3885820403258663e-07,
+          "10100": 2.6306828956319234e-06,
+          "10101": 2.472693268762946e-08,
+          "10110": 6.48967110113224e-07,
+          "10111": 7.132102090758629e-09,
+          "11000": 0.0007580153327153506,
+          "11001": 7.0457937433033236e-06,
+          "11010": 1.7163003342507213e-06,
+          "11011": 3.34358552572384e-07,
+          "11100": 2.5965798680001432e-06,
+          "11101": 2.4406296905446925e-08,
+          "11110": 6.403514083026242e-07,
+          "11111": 7.037761431976656e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9770507812499999,
+            "p_success": 0.97705078125,
+            "p_success_ci95_high": 0.9812091424523306,
+            "p_success_ci95_low": 0.971998448439275,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.02294921875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9763104838709677,
+            "visibility_ci95_high": 0.9806029857572445,
+            "visibility_ci95_low": 0.9710951725824774
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.977, IC95 [0.972, 0.981], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.02294921875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 11,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e0_4",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 4,
+        "cz": 10,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3993,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 11,
+          "00110": 4,
+          "01000": 25,
+          "01100": 3,
+          "10000": 6,
+          "11000": 6
+        },
+        "probabilities": {
+          "00000": 0.9747532206214177,
+          "00001": 0.009060383916925747,
+          "00010": 0.0022063783509327314,
+          "00011": 0.0004299549260046871,
+          "00100": 0.002571939859983512,
+          "00101": 2.4254746520685128e-05,
+          "00110": 0.0008217296820680364,
+          "00111": 8.711891924630217e-06,
+          "01000": 0.006150008445527,
+          "01001": 5.716494483404026e-05,
+          "01010": 1.4584886365163346e-05,
+          "01011": 2.7188821021664555e-06,
+          "01100": 0.00078760171964321,
+          "01101": 7.322990284073054e-06,
+          "01110": 6.910347688395518e-06,
+          "01111": 3.9502460795063983e-07,
+          "10000": 0.0015337952395366966,
+          "10001": 1.4256710168609307e-05,
+          "10010": 3.4728221790053745e-06,
+          "10011": 6.765530015801949e-07,
+          "10100": 5.252751616569485e-06,
+          "10101": 4.937285338468089e-08,
+          "10110": 1.2957070409824992e-06,
+          "10111": 1.4239901558779723e-08,
+          "11000": 0.0015132219500720422,
+          "11001": 1.4065480324438447e-05,
+          "11010": 3.4262408080468398e-06,
+          "11011": 6.674781849101497e-07,
+          "11100": 5.183120790604834e-06,
+          "11101": 4.8718277322028234e-08,
+          "11110": 1.278329153258051e-06,
+          "11111": 1.4049261323782345e-08
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.974853515625,
+            "p_success": 0.974853515625,
+            "p_success_ci95_high": 0.9792218156108773,
+            "p_success_ci95_low": 0.9695953616072256,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.025146484375,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9740423387096774,
+            "visibility_ci95_high": 0.978551551598325,
+            "visibility_ci95_low": 0.968614566820362
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.975, IC95 [0.970, 0.979], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.025146484375,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 15,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e0_8",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 8,
+        "cz": 14,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[0], q[1];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3974,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 11,
+          "00110": 4,
+          "01000": 31,
+          "01100": 3,
+          "10000": 13,
+          "11000": 12
+        },
+        "probabilities": {
+          "00000": 0.970228508716688,
+          "00001": 0.00901832647576231,
+          "00010": 0.002196138342281839,
+          "00011": 0.00042795913268468464,
+          "00100": 0.002562080232712601,
+          "00101": 2.4161483366345723e-05,
+          "00110": 0.0008179199424493741,
+          "00111": 8.672368704091019e-06,
+          "01000": 0.007649410494603737,
+          "01001": 7.110196635412887e-05,
+          "01010": 1.7974981822039513e-05,
+          "01011": 3.380219283010889e-06,
+          "01100": 0.0007870998209754344,
+          "01101": 7.3188611212666445e-06,
+          "01110": 8.164388870633138e-06,
+          "01111": 4.0646020116412676e-07,
+          "10000": 0.003058013339906584,
+          "10001": 2.842440030795323e-05,
+          "10010": 6.923960139532385e-06,
+          "10011": 1.34888155587255e-06,
+          "10100": 1.0473121261857495e-05,
+          "10101": 9.844129131738668e-08,
+          "10110": 2.5833245165194835e-06,
+          "10111": 2.8391071711223045e-08,
+          "11000": 0.0030143137053550715,
+          "11001": 2.801820982844387e-05,
+          "11010": 6.825016041537428e-06,
+          "11011": 1.3296057697760529e-06,
+          "11100": 1.0324277084005362e-05,
+          "11101": 9.704215653514447e-08,
+          "11110": 2.5464101141461034e-06,
+          "11111": 2.7985718497056644e-08
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9702148437499999,
+            "p_success": 0.97021484375,
+            "p_success_ci95_high": 0.9749964163687698,
+            "p_success_ci95_low": 0.9645521097608273,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.02978515625,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9692540322580645,
+            "visibility_ci95_high": 0.9741898491548591,
+            "visibility_ci95_low": 0.9634086294305314
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.970, IC95 [0.965, 0.975], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.02978515625,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 7,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e1_2",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 2,
+        "cz": 8,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[1], q[2];\ncz q[0], q[1];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\ncz q[0], q[1];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 4002,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 11,
+          "00110": 4,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9770273809779568,
+          "00001": 0.009081522360159563,
+          "00010": 0.0022115252544628716,
+          "00011": 0.00043095803115011076,
+          "00100": 0.002577109450356787,
+          "00101": 2.4303611052763748e-05,
+          "00110": 0.0008236449699161515,
+          "00111": 8.731851011309853e-06,
+          "01000": 0.005396633558434913,
+          "01001": 5.0162285248451445e-05,
+          "01010": 1.2881348622156641e-05,
+          "01011": 2.3865913866281965e-06,
+          "01100": 0.0007876407389134771,
+          "01101": 7.3230836531080654e-06,
+          "01110": 6.279777516104901e-06,
+          "01111": 3.891848206308299e-07,
+          "10000": 0.0007680068554876618,
+          "10001": 7.138665490688506e-06,
+          "10010": 1.7389227305477595e-06,
+          "10011": 3.3876578271335014e-07,
+          "10100": 2.630299273685801e-06,
+          "10101": 2.4723292001612744e-08,
+          "10110": 6.487908505824391e-07,
+          "10111": 7.130304000255497e-09,
+          "11000": 0.000758224864673933,
+          "11001": 7.047741354131174e-06,
+          "11010": 1.7167744693698985e-06,
+          "11011": 3.344509738916205e-07,
+          "11100": 2.596963489946264e-06,
+          "11101": 2.440993759146363e-08,
+          "11110": 6.405276678334089e-07,
+          "11111": 7.039559522479786e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9770507812499999,
+            "p_success": 0.97705078125,
+            "p_success_ci95_high": 0.9812091424523306,
+            "p_success_ci95_low": 0.971998448439275,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.02294921875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9763104838709677,
+            "visibility_ci95_high": 0.9806029857572445,
+            "visibility_ci95_low": 0.9710951725824774
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.977, IC95 [0.972, 0.981], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.02294921875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 9,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e1_4",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 4,
+        "cz": 10,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[1], q[2];\ncz q[0], q[1];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\ncz q[0], q[1];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3992,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 14,
+          "00110": 4,
+          "01000": 25,
+          "01100": 7,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9746857802710639,
+          "00001": 0.009059757515492131,
+          "00010": 0.0022073035124904115,
+          "00011": 0.00042993518845718063,
+          "00100": 0.0033581048152812117,
+          "00101": 3.1561988270768814e-05,
+          "00110": 0.0008230313901723151,
+          "00111": 9.05422490727622e-06,
+          "01000": 0.006180758371275679,
+          "01001": 5.7451053600789656e-05,
+          "01010": 1.5325486678593902e-05,
+          "01011": 2.738677246884746e-06,
+          "01100": 0.001564121268041308,
+          "01101": 1.4540782750196335e-05,
+          "01110": 8.670961175964487e-06,
+          "01111": 7.375677573380788e-07,
+          "10000": 0.0007672074718002418,
+          "10001": 7.131235759678975e-06,
+          "10010": 1.7384799400502058e-06,
+          "10011": 3.3842587381252165e-07,
+          "10100": 3.849116404038259e-06,
+          "10101": 3.605182908560375e-08,
+          "10110": 6.505331981048287e-07,
+          "10111": 7.658473207053895e-09,
+          "11000": 0.0007566046524661826,
+          "11001": 7.0326819699229785e-06,
+          "11010": 1.714455687020723e-06,
+          "11011": 3.3374883746436876e-07,
+          "11100": 3.797742254764729e-06,
+          "11101": 3.5570515725204326e-08,
+          "11110": 6.415468931577485e-07,
+          "11111": 7.553435643761749e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.974609375,
+            "p_success": 0.974609375,
+            "p_success_ci95_high": 0.9790003922320873,
+            "p_success_ci95_low": 0.9693289612445153,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.025390625,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9737903225806451,
+            "visibility_ci95_high": 0.9783229855298966,
+            "visibility_ci95_low": 0.9683395728975641
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.975, IC95 [0.969, 0.979], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.025390625,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 13,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e1_8",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 8,
+        "cz": 14,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[1], q[2];\ncz q[0], q[1];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\ncz q[0], q[1];\ncz q[2], q[3];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[1], q[2];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3973,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 20,
+          "00110": 4,
+          "01000": 32,
+          "01100": 13,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9700277052016523,
+          "00001": 0.009016461371411141,
+          "00010": 0.0021989040787196087,
+          "00011": 0.0004279004669796779,
+          "00100": 0.004912670903673111,
+          "00101": 4.600974204997302e-05,
+          "00110": 0.0008218150268103725,
+          "00111": 9.695954099132238e-06,
+          "01000": 0.007741238592363105,
+          "01001": 7.19563704280044e-05,
+          "01010": 2.0189522724357247e-05,
+          "01011": 3.4393601576894978e-06,
+          "01100": 0.0031071500279735583,
+          "01101": 2.8883856224769116e-05,
+          "01110": 1.3422722262945215e-05,
+          "01111": 1.429877132179971e-06,
+          "10000": 0.0007656155478393473,
+          "10001": 7.116439902227861e-06,
+          "10010": 1.737597356628828e-06,
+          "10011": 3.37748958558711e-07,
+          "10100": 6.275149682691955e-06,
+          "10101": 5.860107513660292e-08,
+          "10110": 6.540001549032948e-07,
+          "10111": 8.709773665524896e-09,
+          "11000": 0.0007533843492789527,
+          "11001": 7.0027502218247296e-06,
+          "11010": 1.7098459004760757e-06,
+          "11011": 3.323532749017916e-07,
+          "11100": 6.183936124235515e-06,
+          "11101": 5.774887522357021e-08,
+          "11110": 6.435723063253063e-07,
+          "11111": 8.574613001678483e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.969970703125,
+            "p_success": 0.969970703125,
+            "p_success_ci95_high": 0.9747730370565226,
+            "p_success_ci95_low": 0.964287665331574,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.030029296875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9690020161290323,
+            "visibility_ci95_high": 0.973959264058346,
+            "visibility_ci95_low": 0.9631356545358183
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.970, IC95 [0.964, 0.975], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.030029296875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 5,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e2_2",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 2,
+        "cz": 8,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[2], q[3];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 4002,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 11,
+          "00110": 4,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.977027383438876,
+          "00001": 0.0090815224686814,
+          "00010": 0.002211725820197589,
+          "00011": 0.00043095989486104406,
+          "00100": 0.0025768832390350854,
+          "00101": 2.4301422679058583e-05,
+          "00110": 0.0008234437109214848,
+          "00111": 8.729886871285797e-06,
+          "01000": 0.005396452405572843,
+          "01001": 5.016060197532446e-05,
+          "01010": 1.2882232425687573e-05,
+          "01011": 2.386523497833818e-06,
+          "01100": 0.0007880456421782138,
+          "01101": 7.326846778101371e-06,
+          "01110": 6.2795869725237795e-06,
+          "01111": 3.8935313851587004e-07,
+          "10000": 0.0007682162478187899,
+          "10001": 7.1406118710765695e-06,
+          "10010": 1.7395543914047721e-06,
+          "10011": 3.3885960833910833e-07,
+          "10100": 2.6308225230863617e-06,
+          "10101": 2.4728163127417807e-08,
+          "10110": 6.488095843753888e-07,
+          "10111": 7.1306977842368805e-09,
+          "11000": 0.0007580151947383209,
+          "11001": 7.045792527309258e-06,
+          "11010": 1.7164557677552664e-06,
+          "11011": 3.3435993814138623e-07,
+          "11100": 2.596717845029676e-06,
+          "11101": 2.440751289951174e-08,
+          "11110": 6.401959747980782e-07,
+          "11111": 7.036375862974409e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9770507812499999,
+            "p_success": 0.97705078125,
+            "p_success_ci95_high": 0.9812091424523306,
+            "p_success_ci95_low": 0.971998448439275,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.02294921875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9763104838709677,
+            "visibility_ci95_high": 0.9806029857572445,
+            "visibility_ci95_low": 0.9710951725824774
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.977, IC95 [0.972, 0.981], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.02294921875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 7,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e2_4",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 4,
+        "cz": 10,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[2], q[3];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3992,
+          "00001": 37,
+          "00010": 13,
+          "00011": 2,
+          "00100": 14,
+          "00110": 7,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9745462388423836,
+          "00001": 0.009059017270391679,
+          "00010": 0.0030489525783032687,
+          "00011": 0.0004374958173151669,
+          "00100": 0.003402810101165044,
+          "00101": 3.2327618087874384e-05,
+          "00110": 0.001641434687178168,
+          "00111": 1.6672967298070363e-05,
+          "01000": 0.005383805536936943,
+          "01001": 5.004640956103223e-05,
+          "01010": 1.8172246958617928e-05,
+          "01011": 2.4292502769773344e-06,
+          "01100": 0.0007902426881714656,
+          "01101": 7.349629458793707e-06,
+          "01110": 1.143939508224299e-05,
+          "01111": 4.380360929722539e-07,
+          "10000": 0.0007662662018071859,
+          "10001": 7.122924404443764e-06,
+          "10010": 2.3983685378138105e-06,
+          "10011": 3.4400384602122e-07,
+          "10100": 3.2783836592026763e-06,
+          "10101": 3.102215452550573e-08,
+          "10110": 1.2924803134539959e-06,
+          "10111": 1.3379935336843457e-08,
+          "11000": 0.0007560910442917459,
+          "11001": 7.02833994130452e-06,
+          "11010": 2.3665223125170647e-06,
+          "11011": 3.394358732024724e-07,
+          "11100": 3.2356775574476595e-06,
+          "11101": 3.06179040219286e-08,
+          "11110": 1.275320164193406e-06,
+          "11111": 1.3202635684209768e-08
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.974609375,
+            "p_success": 0.974609375,
+            "p_success_ci95_high": 0.9790003922320873,
+            "p_success_ci95_low": 0.9693289612445153,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.025390625,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9737903225806451,
+            "visibility_ci95_high": 0.9783229855298966,
+            "visibility_ci95_low": 0.9683395728975641
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.975, IC95 [0.969, 0.979], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.025390625,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 11,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e2_8",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 8,
+        "cz": 14,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[2], q[3];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3972,
+          "00001": 37,
+          "00010": 19,
+          "00011": 2,
+          "00100": 21,
+          "00110": 14,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9696117973540455,
+          "00001": 0.009014258729157901,
+          "00010": 0.004714814849737009,
+          "00011": 0.0004505028671505168,
+          "00100": 0.005046159887821904,
+          "00101": 4.829736299551234e-05,
+          "00110": 0.0032666641174256394,
+          "00111": 3.245471378886047e-05,
+          "01000": 0.005358652268267226,
+          "01001": 4.9819290140787e-05,
+          "01010": 2.869798384951439e-05,
+          "01011": 2.51427555826048e-06,
+          "01100": 0.0007946184338184993,
+          "01101": 7.394997675279987e-06,
+          "01110": 2.1691181214027866e-05,
+          "01111": 5.347620154480602e-07,
+          "10000": 0.0007623879954261284,
+          "10001": 7.08774740157787e-06,
+          "10010": 3.7092363693226155e-06,
+          "10011": 3.542413193657656e-07,
+          "10100": 4.566841829923333e-06,
+          "10101": 4.354535721764881e-08,
+          "10110": 2.5713606922820008e-06,
+          "10111": 2.5796262166047474e-08,
+          "11000": 0.000752264338409574,
+          "11001": 6.993630071265544e-06,
+          "11010": 3.659984704767062e-06,
+          "11011": 3.4953741847930375e-07,
+          "11100": 4.507021403282041e-06,
+          "11101": 4.2974766648169746e-08,
+          "11110": 2.5372198082808786e-06,
+          "11111": 2.5454097820113094e-08
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9697265625,
+            "p_success": 0.9697265625,
+            "p_success_ci95_high": 0.9745495670419884,
+            "p_success_ci95_low": 0.964023311604608,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.0302734375,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.96875,
+            "visibility_ci95_high": 0.9737285853336654,
+            "visibility_ci95_low": 0.9628627732692727
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.970, IC95 [0.964, 0.975], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.0302734375,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 7,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e3_2",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 2,
+        "cz": 8,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 4002,
+          "00001": 37,
+          "00010": 9,
+          "00011": 2,
+          "00100": 11,
+          "00110": 4,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9770272684396548,
+          "00001": 0.009081620181142665,
+          "00010": 0.002211628857149143,
+          "00011": 0.00043086012336503713,
+          "00100": 0.002576697097591397,
+          "00101": 2.4300038945716587e-05,
+          "00110": 0.0008238418146347601,
+          "00111": 8.733329639374371e-06,
+          "01000": 0.005396641555273704,
+          "01001": 5.0162905754225296e-05,
+          "01010": 1.2882287399201471e-05,
+          "01011": 2.386057682828704e-06,
+          "01100": 0.0007878545912975437,
+          "01101": 7.3251511476641896e-06,
+          "01110": 6.281433178820026e-06,
+          "01111": 3.8921080505734634e-07,
+          "10000": 0.0007682163056990774,
+          "10001": 7.140690078834331e-06,
+          "10010": 1.739478612834142e-06,
+          "10011": 3.38781226714617e-07,
+          "10100": 2.630527676294243e-06,
+          "10101": 2.4725756098823123e-08,
+          "10110": 6.491223294509043e-07,
+          "10111": 7.133278679564964e-09,
+          "11000": 0.0007580152520535222,
+          "11001": 7.045869698446975e-06,
+          "11010": 1.7163809960790456e-06,
+          "11011": 3.3428259742873313e-07,
+          "11100": 2.5964267097188333e-06,
+          "11101": 2.4405136023592534e-08,
+          "11110": 6.40504566583933e-07,
+          "11111": 7.038922313831042e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9770507812499999,
+            "p_success": 0.97705078125,
+            "p_success_ci95_high": 0.9812091424523306,
+            "p_success_ci95_low": 0.971998448439275,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.02294921875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9763104838709677,
+            "visibility_ci95_high": 0.9806029857572445,
+            "visibility_ci95_low": 0.9710951725824774
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.977, IC95 [0.972, 0.981], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.02294921875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 9,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e3_4",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 4,
+        "cz": 10,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3997,
+          "00001": 39,
+          "00010": 11,
+          "00011": 4,
+          "00100": 11,
+          "00110": 3,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9757971904005642,
+          "00001": 0.009488210057270286,
+          "00010": 0.0026211471177902505,
+          "00011": 0.000844830025686882,
+          "00100": 0.002574197851291226,
+          "00101": 2.5727693124423433e-05,
+          "00110": 0.000823491556626914,
+          "00111": 1.0155179768684553e-05,
+          "01000": 0.005389847786312281,
+          "01001": 5.240900746696364e-05,
+          "01010": 1.5143109703672174e-05,
+          "01011": 4.672902627044279e-06,
+          "01100": 0.0007868667773540137,
+          "01101": 7.654970861018791e-06,
+          "01110": 6.603795533261818e-06,
+          "01111": 7.248426807908729e-07,
+          "10000": 0.0007672491212874813,
+          "10001": 7.460383503622356e-06,
+          "10010": 2.0614734291898833e-06,
+          "10011": 6.642773971672867e-07,
+          "10100": 2.6278014599638227e-06,
+          "10101": 2.6099856824318014e-08,
+          "10110": 6.491003411404195e-07,
+          "10111": 8.507382594975344e-09,
+          "11000": 0.0007570609107702145,
+          "11001": 7.3613179522932e-06,
+          "11010": 2.034100080026495e-06,
+          "11011": 6.554565429427941e-07,
+          "11100": 2.5937356501324376e-06,
+          "11101": 2.5761335414677998e-08,
+          "11110": 6.40483217974259e-07,
+          "11111": 8.395131118816354e-09
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.975830078125,
+            "p_success": 0.975830078125,
+            "p_success_ci95_high": 0.9801063201225003,
+            "p_success_ci95_low": 0.9706621520616038,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.024169921875,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9750504032258065,
+            "visibility_ci95_high": 0.9794645885135487,
+            "visibility_ci95_low": 0.9697157698700426
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.976, IC95 [0.971, 0.980], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.024169921875,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    },
+    {
+      "active_qubits": [
+        67,
+        68,
+        69,
+        78,
+        89
+      ],
+      "depth": 13,
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "name": "cz_e3_8",
+      "num_clbits": 5,
+      "num_qubits": 5,
+      "ops": {
+        "barrier": 8,
+        "cz": 14,
+        "measure": 5
+      },
+      "original_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[5] q;\nbit[5] c;\ncz q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\ncz q[0], q[1];\ncz q[1], q[2];\ncz q[2], q[3];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\ncz q[3], q[4];\nbarrier q[0], q[1], q[2], q[3], q[4];\nc[0] = measure q[0];\nc[1] = measure q[1];\nc[2] = measure q[2];\nc[3] = measure q[3];\nc[4] = measure q[4];\n",
+      "predicted": {
+        "evidence_class": "simulated",
+        "expected_counts": {
+          "00000": 3987,
+          "00001": 42,
+          "00010": 14,
+          "00011": 7,
+          "00100": 11,
+          "00110": 4,
+          "01000": 22,
+          "01100": 3,
+          "10000": 3,
+          "11000": 3
+        },
+        "probabilities": {
+          "00000": 0.9733443624330352,
+          "00001": 0.010299422642199994,
+          "00010": 0.0034380097108136164,
+          "00011": 0.0016695828152628314,
+          "00100": 0.0025692132683681136,
+          "00101": 2.8576067915366245e-05,
+          "00110": 0.0008227950295262962,
+          "00111": 1.298791500147374e-05,
+          "01000": 0.005376300721032474,
+          "01001": 5.689034375860279e-05,
+          "01010": 1.965275446882705e-05,
+          "01011": 9.228986850057462e-06,
+          "01100": 0.0007848970289192817,
+          "01101": 8.313014406113306e-06,
+          "01110": 7.2468206910928064e-06,
+          "01111": 1.3935224125977408e-06,
+          "10000": 0.0007653205144024719,
+          "10001": 8.098223609161828e-06,
+          "10010": 2.7037537533242384e-06,
+          "10011": 1.312763852502618e-06,
+          "10100": 2.622364498481183e-06,
+          "10101": 2.8841389427795232e-08,
+          "10110": 6.4905815563992e-07,
+          "10111": 1.1244996974637332e-08,
+          "11000": 0.0007551579136296809,
+          "11001": 7.99068825497904e-06,
+          "11010": 2.667851637059592e-06,
+          "11011": 1.2953318237573686e-06,
+          "11100": 2.5883688029196357e-06,
+          "11101": 2.8467152234089048e-08,
+          "11110": 6.40442286245371e-07,
+          "11111": 1.1097093241095653e-08
+        },
+        "validation": {
+          "criterion": "P(éxito): fracción de disparos cuyo posprocesado clásico da una solución verificada, con intervalo de Wilson al 95 %, frente a u, la de una medida uniforme (resultados aceptados / 2^bits): pass si el límite inferior > u (señal sobre el azar), fail si el superior ≤ u, inconclusive si contiene u. Visibilidad V = (P - u)/(P_ideal - u): 1 en el ideal, 0 con ruido despolarizante total.",
+          "metrics": {
+            "hellinger_fidelity": 0.9733886718750001,
+            "p_success": 0.973388671875,
+            "p_success_ci95_high": 0.9778915728113404,
+            "p_success_ci95_low": 0.9679986619577605,
+            "p_success_ideal": 1.0,
+            "shots": 4096.0,
+            "tvd": 0.026611328125,
+            "uniform_baseline": 0.03125,
+            "visibility": 0.9725302419354839,
+            "visibility_ci95_high": 0.9771783977407386,
+            "visibility_ci95_low": 0.9669663607305915
+          },
+          "verdict": {
+            "detail": "P(éxito) = 0.973, IC95 [0.968, 0.978], azar 0.031, ideal 1.000: señal sobre el azar",
+            "max_error": 0.026611328125,
+            "status": "pass"
+          }
+        }
+      },
+      "reference": {
+        "engine": "reference",
+        "engine_version": "1",
+        "evidence_class": "simulated",
+        "probabilities": {
+          "00000": 1.0
+        }
+      },
+      "transpiled_qasm3": "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nbit[5] c;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\ncz $89, $78;\ncz $78, $69;\ncz $69, $68;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\ncz $68, $67;\nbarrier $89, $78, $69, $68, $67;\nc[0] = measure $89;\nc[1] = measure $78;\nc[2] = measure $69;\nc[3] = measure $68;\nc[4] = measure $67;\n"
+    }
+  ],
+  "evidence": {
+    "class": "simulated"
+  },
+  "execution": {
+    "initial_layout": [
+      89,
+      78,
+      69,
+      68,
+      67
+    ],
+    "max_qubits": 5,
+    "options": {
+      "dynamical_decoupling": false,
+      "mode": "job",
+      "optimization_level": 3,
+      "primitive": "Sampler",
+      "rep_delay": null,
+      "twirling": false,
+      "twirling_enable_gates": false,
+      "twirling_enable_measure": false
+    },
+    "shots": 4096,
+    "stage_approved": false
+  },
+  "experiment": "error_sources_gates",
+  "experiment_id": "error_sources_gates.v1",
+  "layout_selection": {
+    "chosen": {
+      "backend": "ibm_kingston",
+      "calibration_last_update": "2026-12-27 11:47:23+00:00",
+      "depth": 9,
+      "factors": {
+        "coherence": 0.9933834803078944,
+        "readout": 0.9691320167542017,
+        "single_qubit": 1.0,
+        "two_qubit": 0.9869011069687393
+      },
+      "final_layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "layout": [
+        89,
+        78,
+        69,
+        68,
+        67
+      ],
+      "score": 0.9501091728443272,
+      "two_qubit_gates": 8
+    },
+    "discarded": [
+      {
+        "backend": "ibm_kingston",
+        "calibration_last_update": "2026-12-27 11:47:23+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9853721753877388,
+          "readout": 0.972924191632299,
+          "single_qubit": 1.0,
+          "two_qubit": 0.985258588403304
+        },
+        "final_layout": [
+          46,
+          47,
+          48,
+          49,
+          38
+        ],
+        "layout": [
+          46,
+          47,
+          48,
+          49,
+          38
+        ],
+        "reason": "menor puntuación",
+        "score": 0.944559947532143,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_fez",
+        "calibration_last_update": "2026-12-27 11:09:02+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9857348813000627,
+          "readout": 0.970799633355523,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9818096484839207
+        },
+        "final_layout": [
+          98,
+          111,
+          110,
+          109,
+          108
+        ],
+        "layout": [
+          98,
+          111,
+          110,
+          109,
+          108
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9395437851621755,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_kingston",
+        "calibration_last_update": "2026-12-27 11:47:23+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9948166356740272,
+          "readout": 0.9515692311540735,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9867156645939874
+        },
+        "final_layout": [
+          15,
+          19,
+          35,
+          34,
+          33
+        ],
+        "layout": [
+          15,
+          19,
+          35,
+          34,
+          33
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9340614590450629,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_fez",
+        "calibration_last_update": "2026-12-27 11:09:02+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9851027095663292,
+          "readout": 0.970414053902026,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9767420401902854
+        },
+        "final_layout": [
+          58,
+          71,
+          70,
+          69,
+          68
+        ],
+        "layout": [
+          58,
+          71,
+          70,
+          69,
+          68
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9337238924620476,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_kingston",
+        "calibration_last_update": "2026-12-27 11:47:23+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9872904181927855,
+          "readout": 0.9508488548511982,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9827341994708332
+        },
+        "final_layout": [
+          149,
+          148,
+          147,
+          137,
+          127
+        ],
+        "layout": [
+          149,
+          148,
+          147,
+          137,
+          127
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9225554522056469,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_fez",
+        "calibration_last_update": "2026-12-27 11:09:02+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9834851292160414,
+          "readout": 0.9653055335516323,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9672777377472062
+        },
+        "final_layout": [
+          4,
+          5,
+          6,
+          7,
+          17
+        ],
+        "layout": [
+          4,
+          5,
+          6,
+          7,
+          17
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9182983114817835,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_fez",
+        "calibration_last_update": "2026-12-27 11:09:02+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9851520243842593,
+          "readout": 0.9548429791729651,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9760367813681652
+        },
+        "final_layout": [
+          50,
+          49,
+          48,
+          47,
+          57
+        ],
+        "layout": [
+          50,
+          49,
+          48,
+          47,
+          57
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9181241210115629,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_fez",
+        "calibration_last_update": "2026-12-27 11:09:02+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9934979786800588,
+          "readout": 0.9290250559404575,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9849732259629751
+        },
+        "final_layout": [
+          24,
+          23,
+          16,
+          3,
+          2
+        ],
+        "layout": [
+          24,
+          23,
+          16,
+          3,
+          2
+        ],
+        "reason": "menor puntuación",
+        "score": 0.9091150354700895,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_kingston",
+        "calibration_last_update": "2026-12-27 11:47:23+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9710507125110615,
+          "readout": 0.9463165711278523,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9606431219955248
+        },
+        "final_layout": [
+          21,
+          36,
+          41,
+          42,
+          43
+        ],
+        "layout": [
+          21,
+          36,
+          41,
+          42,
+          43
+        ],
+        "reason": "menor puntuación",
+        "score": 0.8827555039805935,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_fez",
+        "calibration_last_update": "2026-12-27 11:09:02+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9878130559069864,
+          "readout": 0.8865619544891733,
+          "single_qubit": 1.0,
+          "two_qubit": 0.979581568376332
+        },
+        "final_layout": [
+          132,
+          133,
+          119,
+          113,
+          114
+        ],
+        "layout": [
+          132,
+          133,
+          119,
+          113,
+          114
+        ],
+        "reason": "menor puntuación",
+        "score": 0.8578758794229423,
+        "two_qubit_gates": 8
+      },
+      {
+        "backend": "ibm_kingston",
+        "calibration_last_update": "2026-12-27 11:47:23+00:00",
+        "depth": 9,
+        "factors": {
+          "coherence": 0.9902531980642342,
+          "readout": 0.8807997481561182,
+          "single_qubit": 1.0,
+          "two_qubit": 0.9183806700788846
+        },
+        "final_layout": [
+          134,
+          133,
+          132,
+          131,
+          138
+        ],
+        "layout": [
+          134,
+          133,
+          132,
+          131,
+          138
+        ],
+        "reason": "menor puntuación",
+        "score": 0.8010251825979106,
+        "two_qubit_gates": 8
+      }
+    ],
+    "method": "fidelity_product.v1",
+    "optimization_level": 3,
+    "reference_circuit": "cz_e0_2"
+  },
+  "model": {
+    "components": [
+      "thermal_relaxation",
+      "depolarizing",
+      "readout"
+    ],
+    "method": "density_matrix",
+    "notes": [],
+    "simulator": "qiskit-aer"
+  },
+  "params": {
+    "circuits": [
+      {
+        "family": "single_qubit",
+        "ideal": "00000",
+        "kind": "sx_amplification",
+        "name": "sx_layers_0",
+        "sx_layers": 0
+      },
+      {
+        "family": "single_qubit",
+        "ideal": "00000",
+        "kind": "sx_amplification",
+        "name": "sx_layers_4",
+        "sx_layers": 4
+      },
+      {
+        "family": "single_qubit",
+        "ideal": "00000",
+        "kind": "sx_amplification",
+        "name": "sx_layers_8",
+        "sx_layers": 8
+      },
+      {
+        "family": "single_qubit",
+        "ideal": "00000",
+        "kind": "sx_amplification",
+        "name": "sx_layers_12",
+        "sx_layers": 12
+      },
+      {
+        "cz_count": 2,
+        "edge": 0,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e0_2"
+      },
+      {
+        "cz_count": 4,
+        "edge": 0,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e0_4"
+      },
+      {
+        "cz_count": 8,
+        "edge": 0,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e0_8"
+      },
+      {
+        "cz_count": 2,
+        "edge": 1,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e1_2"
+      },
+      {
+        "cz_count": 4,
+        "edge": 1,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e1_4"
+      },
+      {
+        "cz_count": 8,
+        "edge": 1,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e1_8"
+      },
+      {
+        "cz_count": 2,
+        "edge": 2,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e2_2"
+      },
+      {
+        "cz_count": 4,
+        "edge": 2,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e2_4"
+      },
+      {
+        "cz_count": 8,
+        "edge": 2,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e2_8"
+      },
+      {
+        "cz_count": 2,
+        "edge": 3,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e3_2"
+      },
+      {
+        "cz_count": 4,
+        "edge": 3,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e3_4"
+      },
+      {
+        "cz_count": 8,
+        "edge": 3,
+        "family": "two_qubit",
+        "ideal": "00000",
+        "kind": "cz_amplification",
+        "name": "cz_e3_8"
+      }
+    ],
+    "criterion": "error_sources.v1"
+  },
+  "provider": {
+    "instance_fingerprint": "d8d546ce729d57e5",
+    "name": "ibm_quantum",
+    "plan": "open",
+    "pricing_type": "free",
+    "region": "us-east",
+    "usage_limit_seconds": 600.0,
+    "usage_remaining_seconds": 513.0
+  },
+  "record_type": "noise_prediction",
+  "run_id": "01a2b768-38ca-7e26-bb7c-3c7ce4851248",
+  "schema_version": "1",
+  "software": {
+    "adapter": "ibm.v2",
+    "commit": "b83894889aad47ab931bc33335d222f19a839f68",
+    "python": "3.12.16",
+    "sdk": {
+      "qiskit": "2.6.3",
+      "qiskit-aer": "0.18.4",
+      "qiskit-ibm-runtime": "0.52.1",
+      "qiskit_qasm3_import": "0.6.0"
+    },
+    "umbral": "0.1.0"
+  },
+  "timestamps": {
+    "account_checked": "2026-12-27T12:09:46.406576Z",
+    "calibrated": "2026-12-27T12:09:49.383062Z",
+    "predicted": "2026-12-27T12:09:50.538495Z",
+    "prepared": "2026-12-27T12:09:40.612654Z"
+  }
+}
