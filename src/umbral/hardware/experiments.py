@@ -16,7 +16,8 @@ como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral 
 hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
 (#104) con la del run 48702537154, ``qft_qpe`` (#89) con la del run 48723892632 y
 ``ecdlp_toy`` (#91) con la del run 48778395580 y ``reversible_pieces`` (#135) con la del run
-48915674143. Hoy no hay ninguno.
+48915674143. Hoy hay dos candidatos reales, los lotes de P7 de #140 (``error_sources_idle`` y
+``error_sources_gates``), pendientes de autorización y predicción.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -73,6 +74,15 @@ from umbral.research.ecdlp_toy import (
 )
 from umbral.research.entanglement import EXPERIMENT_ID as GHZ_ID
 from umbral.research.entanglement import ghz_circuit
+from umbral.research.error_sources import (
+    GATES_EXPERIMENT_ID,
+    IDLE_EXPERIMENT_ID,
+    ErrorSourceCircuit,
+    gate_circuits,
+    gate_params,
+    idle_circuits,
+    idle_params,
+)
 from umbral.research.ghz_parity import EXPERIMENT_ID as GHZ_PARITY_ID
 from umbral.research.ghz_parity import parity_circuit, phase_count
 from umbral.research.phase_estimation import EXPERIMENT_ID as QFT_QPE_ID
@@ -592,6 +602,37 @@ def _pieces(key: str, families: Sequence[_PieceFamily], description: str) -> Har
     )
 
 
+def _error_sources(
+    key: str,
+    experiment_id: str,
+    description: str,
+    items: tuple[ErrorSourceCircuit, ...],
+    params: Mapping[str, JSONValue],
+) -> HardwareExperiment:
+    """Candidato de P7 (#140): lote determinista de caracterización por fuente de error."""
+
+    def build(item: ErrorSourceCircuit) -> Circuit:
+        return item.circuit
+
+    batch = tuple(
+        BatchCircuit(
+            build=partial(build, item),
+            validator=partial(validate_signal, successes=(item.ideal,)),
+        )
+        for item in items
+    )
+    return HardwareExperiment(
+        key=key,
+        experiment_id=experiment_id,
+        params=params,
+        description=description,
+        batch=batch,
+        max_qubits=MAX_QUBITS,
+        candidate=True,
+        readout_mitigation=False,
+    )
+
+
 def _registry(
     *, approved: bool, **experiments: HardwareExperiment
 ) -> Mapping[str, HardwareExperiment]:
@@ -692,9 +733,26 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
-"""Experimentos que aún no se pueden enviar: solo admiten ``predict`` (#102, #104) hasta que un
-PR publique su predicción y los apruebe. Hoy ninguno."""
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
+    approved=False,
+    error_sources_idle=_error_sources(
+        "error_sources_idle",
+        IDLE_EXPERIMENT_ID,
+        "P7 de #140: SPAM/crosstalk, reposo (|0⟩, |1⟩, |+⟩, |+i⟩ por duraciones a/b/c) y eco "
+        "de Hahn en 24 circuitos, sin mitigación",
+        idle_circuits(),
+        idle_params(),
+    ),
+    error_sources_gates=_error_sources(
+        "error_sources_gates",
+        GATES_EXPERIMENT_ID,
+        "P7 de #140: amplificación de sx y de cz por arista en 16 circuitos, sin mitigación",
+        gate_circuits(),
+        gate_params(),
+    ),
+)
+"""Experimentos candidatos (solo ``predict`` hasta que un PR publique su predicción y los
+apruebe): los dos lotes de P7 de #140, sin autorización de ejecución todavía."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}

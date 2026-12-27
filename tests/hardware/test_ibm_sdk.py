@@ -82,6 +82,16 @@ def test_initial_layout_is_reported_and_can_be_imposed() -> None:
     assert narrow.layout == wide.initial_layout[:2]  # GHZ en cadena: sin enrutado
 
 
+def test_transpile_supports_explicit_delay_through_qasm3() -> None:
+    backend = importlib.import_module("qiskit_ibm_runtime.fake_provider").FakeMarrakesh()
+    circuit = (
+        CircuitBuilder(1, 1, name="delay").h(0).barrier(0).delay(0, 1.884e-6).measure(0, 0).build()
+    )
+    transpiled = QiskitIBMSdk().transpile(circuit, backend)
+    assert len(transpiled.layout) == 1
+    assert transpiled.ops.get("delay", 0) == 1
+
+
 def test_one_job_with_several_pubs_keeps_their_order() -> None:
     """Varios PUB en un ``run``: un resultado por PUB, en el orden de envío y big-endian."""
     sdk = QiskitIBMSdk()

@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 
 from umbral.core.contracts import EngineOutput
 from umbral.engines.base import UnsupportedCircuitError
-from umbral.engines.ir import Circuit, Measure, Reset
+from umbral.engines.ir import Barrier, Circuit, Delay, Measure, Reset
 
 __all__ = [
     "ZERO_CUTOFF",
@@ -40,6 +40,8 @@ def check_terminal_measurements(engine: str, circuit: Circuit) -> None:
                 raise UnsupportedCircuitError(engine, f"reset no inicial en el qubit {ins.qubit}")
         elif isinstance(ins, Measure):
             measured.add(ins.qubit)
+        elif isinstance(ins, Barrier | Delay):
+            continue
         else:
             if measured.intersection(ins.qubits):
                 raise UnsupportedCircuitError(

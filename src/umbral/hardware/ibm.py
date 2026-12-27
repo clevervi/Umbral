@@ -57,7 +57,7 @@ from umbral.core.hardware import (
     QuotaError,
     QuotaSnapshot,
 )
-from umbral.engines.ir import Circuit
+from umbral.engines.ir import Circuit, Delay
 from umbral.engines.qasm import to_qasm2, to_qasm3
 from umbral.hardware.calibration import noise_calibration
 from umbral.hardware.cost import check_estimate, estimate_job
@@ -174,10 +174,14 @@ class QiskitIBMSdk:
         qasm2: Any = importlib.import_module("qiskit.qasm2")
         qasm3: Any = importlib.import_module("qiskit.qasm3")
         transpiler: Any = importlib.import_module("qiskit.transpiler")
-        # IR -> OpenQASM 2 -> Qiskit conserva índices: q[i] es el qubit i y c[i] el bit i.
-        quantum_circuit = qasm2.loads(
-            to_qasm2(circuit), custom_instructions=qasm2.LEGACY_CUSTOM_INSTRUCTIONS
-        )
+        # IR -> Qiskit conserva índices: q[i] es el qubit i y c[i] el bit i. OpenQASM 2 no
+        # tiene delay; los circuitos con esperas pasan por OpenQASM 3.
+        if any(isinstance(ins, Delay) for ins in circuit.instructions):
+            quantum_circuit = qasm3.loads(to_qasm3(circuit))
+        else:
+            quantum_circuit = qasm2.loads(
+                to_qasm2(circuit), custom_instructions=qasm2.LEGACY_CUSTOM_INSTRUCTIONS
+            )
         manager = transpiler.generate_preset_pass_manager(
             optimization_level=OPTIMIZATION_LEVEL,
             backend=backend,
