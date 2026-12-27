@@ -13,6 +13,7 @@ from umbral.engines.qasm import from_qasm, to_qasm3
 from umbral.engines.stim import to_stim_circuit
 from umbral.hardware.experiments import (
     CANDIDATES,
+    EXPERIMENTS,
     PREDICTABLE,
     get_experiment,
     get_predictable,
@@ -110,36 +111,43 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_candidates_are_prediction_only() -> None:
-    assert list(CANDIDATES) == ["error_sources_idle", "error_sources_gates"]
-    assert PREDICTABLE["error_sources_idle"] is CANDIDATES["error_sources_idle"]
-    assert CANDIDATES["error_sources_idle"].experiment_id == IDLE_EXPERIMENT_ID
-    assert CANDIDATES["error_sources_gates"].experiment_id == GATES_EXPERIMENT_ID
-    for key in ("error_sources_idle", "error_sources_gates"):
-        experiment = CANDIDATES[key]
-        assert not experiment.approved
+def test_error_sources_idle_is_approved_and_gates_is_prediction_only() -> None:
+    assert list(CANDIDATES) == ["error_sources_gates"]
+    idle = EXPERIMENTS["error_sources_idle"]
+    gates = CANDIDATES["error_sources_gates"]
+    assert PREDICTABLE["error_sources_idle"] is idle
+    assert PREDICTABLE["error_sources_gates"] is gates
+    assert idle.experiment_id == IDLE_EXPERIMENT_ID
+    assert gates.experiment_id == GATES_EXPERIMENT_ID
+    assert idle.approved
+    assert not gates.approved
+    for experiment in (idle, gates):
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
-        assert get_predictable(key) is experiment
-        with pytest.raises(ValueError, match="no permitido"):
-            get_experiment(key)
-        with pytest.raises(PlanNotAllowedError, match="es candidato"):
-            submission_limits(experiment, 1024)
+        assert get_predictable(experiment.key) is experiment
+    assert get_experiment("error_sources_idle") is idle
+    with pytest.raises(ValueError, match="no permitido"):
+        get_experiment("error_sources_gates")
+    with pytest.raises(PlanNotAllowedError, match="es candidato"):
+        submission_limits(gates, 1024)
 
 
 def test_error_sources_reject_readout_mitigation_when_approved() -> None:
-    for key in ("error_sources_idle", "error_sources_gates"):
-        approved = replace(CANDIDATES[key], candidate=False)
-        assert approved.approved
+    for experiment in (
+        EXPERIMENTS["error_sources_idle"],
+        replace(CANDIDATES["error_sources_gates"], candidate=False),
+    ):
+        assert experiment.approved
+        assert submission_limits(experiment, 1024).shots == 1024
         with pytest.raises(PlanNotAllowedError, match="no admite mitigación"):
-            submission_limits(approved, 1024, mitigation="m3")
-    experiment = CANDIDATES["error_sources_idle"]
+            submission_limits(experiment, 1024, mitigation="m3")
+    experiment = EXPERIMENTS["error_sources_idle"]
     assert experiment.batch[0].validator({"00000": 10}, {"00000": 1.0}).verdict.status == "pass"
 
 
 def test_gates_candidate_uses_full_chain_layout_reference() -> None:
-    idle = CANDIDATES["error_sources_idle"]
+    idle = EXPERIMENTS["error_sources_idle"]
     gates = CANDIDATES["error_sources_gates"]
     assert idle.layout_reference is None
     assert gates.layout_reference == 4
