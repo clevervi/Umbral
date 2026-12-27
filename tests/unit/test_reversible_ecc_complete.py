@@ -29,10 +29,7 @@ from umbral.research.reversible_ecc import (
 
 
 def _states(curve: EllipticCurve) -> list[tuple[int, int, int]]:
-    return [
-        (1, 0, 0) if point is None else (0, point[0], point[1])
-        for point in curve.points()
-    ]
+    return [(1, 0, 0) if point is None else (0, point[0], point[1]) for point in curve.points()]
 
 
 def _check_curve(
@@ -50,9 +47,7 @@ def _check_curve(
                 result = point if control == 0 else curve.add(point, added)
                 inputs.append((control, inf, x, y))
                 expected.append(
-                    (control, 1, 0, 0)
-                    if result is None
-                    else (control, 0, result[0], result[1])
+                    (control, 1, 0, 0) if result is None else (control, 0, result[0], result[1])
                 )
         for division in divisions:
             got = evaluate_point_addition_complete_batch(
@@ -187,16 +182,12 @@ def test_circuit_counter_layout_and_depth(division: DivisionMethod) -> None:
     for prime in (5, 13, 31):
         curve, generator = synthetic_curve(prime, 0)
         base = count_point_addition(prime, generator, division=division)
-        complete = count_point_addition_complete(
-            prime, curve.a, generator, division=division
-        )
+        complete = count_point_addition_complete(prime, curve.a, generator, division=division)
         n = prime.bit_length()
         flags = complete.qubits - base.qubits - 1
         assert 1 <= flags <= 4
         assert complete.toffoli == base.toffoli + flags * (8 * n + 4)
-        circuit = build_point_addition_complete(
-            prime, curve.a, generator, division=division
-        )
+        circuit = build_point_addition_complete(prime, curve.a, generator, division=division)
         ops = circuit.count_ops()
         assert set(ops) <= {"x", "cx", "ccx"}
         assert (ops.get("ccx", 0), ops.get("cx", 0), ops.get("x", 0)) == (
@@ -205,9 +196,7 @@ def test_circuit_counter_layout_and_depth(division: DivisionMethod) -> None:
             complete.x,
         )
         assert circuit.num_qubits == complete.qubits
-        depth = point_addition_complete_depth(
-            prime, curve.a, generator, division=division
-        )
+        depth = point_addition_complete_depth(prime, curve.a, generator, division=division)
         assert 0 < depth <= complete.toffoli
 
 
