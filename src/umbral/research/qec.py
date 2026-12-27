@@ -4,15 +4,18 @@ Reproduce experimentos de memoria cuántica bajo ruido de circuito depolarizante
 Stim (reutilizando :func:`umbral.engines.stim.sample_detectors`) y decodificación MWPM con
 PyMatching (Sparse Blossom).
 
-Modelo de ruido uniforme de circuito (parámetro físico ``p``):
+Modelo de ruido uniforme de circuito (parámetro físico ``p``) de #42:
 - ``after_clifford_depolarization = p``
 - ``after_reset_flip_probability = p``
 - ``before_measure_flip_probability = p``
 - ``before_round_data_depolarization = p``
 
-No mezcla clases de error de hardware de #140 (P2b, P2c y P7) ni presenta resultados simulados
-como mediciones físicas. ``stim`` y ``pymatching`` se importan de forma perezosa desde el extra
-opcional ``qec``; ``umbral.core`` no introduce ninguna dependencia nueva.
+La sección P2c de #140 simula aparte clases de error calibradas de la ejecución 7 en escenarios
+condicionados (``simulated``), sin usar 0,89 %/0,21 % como ``p`` uniforme ni estimar umbrales;
+sus tablas se regeneran en :mod:`tests.correctness.test_qec`. No presenta resultados simulados
+como mediciones físicas ni modifica registros históricos. ``stim`` y ``pymatching`` se importan
+de forma perezosa desde el extra opcional ``qec``; ``umbral.core`` no introduce dependencias
+nuevas.
 """
 
 from __future__ import annotations
@@ -46,21 +49,36 @@ __all__ = [
     "DEFAULT_SURFACE_DISTANCES",
     "DEFAULT_SURFACE_RATES",
     "NOISE_MODEL_DESCRIPTION",
+    "P2C_BASE_SEED",
+    "P2C_DISTANCES",
+    "P2C_EVIDENCE",
+    "P2C_SHOTS",
     "QEC_SWEEP_SCHEMA",
     "WILSON_Z_95",
     "CircuitNoiseModel",
     "CodeKind",
     "CrossingBracket",
+    "ErrorClassCorner",
+    "ErrorClassDuration",
+    "ErrorClassKind",
+    "ErrorClassPoint",
+    "ErrorClassScenario",
     "QecMetric",
     "QecPointResult",
     "QecSweepReport",
+    "build_error_class_circuit",
     "build_memory_circuit",
+    "error_class_results_markdown",
+    "error_class_scenarios",
+    "error_class_scenarios_markdown",
+    "evaluate_error_class_point",
     "evaluate_qec_point",
     "find_crossing_brackets",
     "per_round_error_rate",
     "render_qec_markdown",
     "render_qec_svg",
     "run_default_sweeps",
+    "run_error_class_simulation",
     "run_qec_sweep",
     "wilson_ci",
 ]
@@ -68,8 +86,29 @@ __all__ = [
 QEC_SWEEP_SCHEMA: Final = "umbral.qec_sweep.v1"
 WILSON_Z_95: Final = 1.959963984540054
 
+P2C_DISTANCES: Final = (3, 5, 7)
+P2C_SHOTS: Final = 50_000
+P2C_BASE_SEED: Final = 1000
+P2C_EVIDENCE: Final = "simulated"
+
 CodeKind = Literal["repetition_memory", "surface_rotated_memory_z"]
 QecMetric = Literal["logical_error_rate", "per_round_error_rate"]
+ErrorClassCorner = Literal["low", "high"]
+ErrorClassDuration = Literal["a", "b", "c"]
+ErrorClassKind = Literal["reposo", "spam_un_qubit", "dos_qubits", "combinado"]
+
+_P2C_CLASSES: Final[tuple[ErrorClassKind, ...]] = (
+    "reposo",
+    "spam_un_qubit",
+    "dos_qubits",
+    "combinado",
+)
+_P2C_CLASS_LABELS: Final[Mapping[ErrorClassKind, str]] = {
+    "reposo": "Reposo (clase 0)",
+    "spam_un_qubit": "SPAM + H (clase 1)",
+    "dos_qubits": "CZ (clase 2)",
+    "combinado": "Combinado (0+1+2)",
+}
 
 NOISE_MODEL_DESCRIPTION: Final = (
     "Uniform circuit-level depolarizing noise: after_clifford_depolarization=p, "
@@ -221,6 +260,71 @@ class QecSweepReport:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class ErrorClassScenario:
+    """Esquina de calibración (baja/alta) y duración (a/b/c) de P2c de #140.
+
+    Las tasas son errores de canal ``estimated`` de la ejecución 7: reposo sesgado con
+    T1/T2, SPAM agregado, H de un qubit (3/2·r_sx) y CZ de dos qubits (5/4·r_cz). La esquina
+    mezcla mínimos o máximos por clase sobre los qubits usados; no es un solo qubit físico.
+    """
+
+    name: str
+    corner: ErrorClassCorner
+    duration: ErrorClassDuration
+    duration_s: float
+    idle_qubit: int
+    idle_xy: float
+    idle_z: float
+    spam: float
+    one_qubit: float
+    two_qubit: float
+
+    def __post_init__(self) -> None:
+        if self.corner not in {"low", "high"}:
+            raise ValueError(f"corner debe ser 'low' o 'high'; recibido {self.corner!r}")
+        if self.duration not in {"a", "b", "c"}:
+            raise ValueError(f"duration debe ser 'a', 'b' o 'c'; recibido {self.duration!r}")
+        values = {
+            "duration_s": self.duration_s,
+            "idle_xy": self.idle_xy,
+            "idle_z": self.idle_z,
+            "spam": self.spam,
+            "one_qubit": self.one_qubit,
+            "two_qubit": self.two_qubit,
+        }
+        if not all(math.isfinite(v) for v in values.values()):
+            raise ValueError("las tasas y la duración deben ser finitas")
+        if self.duration_s <= 0.0:
+            raise ValueError("duration_s debe ser > 0")
+        if min(self.idle_xy, self.idle_z, self.spam, self.one_qubit, self.two_qubit) < 0.0:
+            raise ValueError("las tasas de error deben ser >= 0")
+        if 2.0 * self.idle_xy + self.idle_z > 1.0:
+            raise ValueError("p_X + p_Y + p_Z del reposo debe ser <= 1")
+        if max(self.spam, self.one_qubit, self.two_qubit) > 1.0:
+            raise ValueError("las tasas de error deben ser <= 1")
+
+
+@dataclass(frozen=True, slots=True)
+class ErrorClassPoint:
+    """Punto de simulación P2c (``simulated``) para una clase y una distancia."""
+
+    scenario: str
+    active_class: ErrorClassKind
+    distance: int
+    rounds: int
+    shots: int
+    seed: int
+    logical_errors: int
+    logical_error_rate: float
+    ci95_low: float
+    ci95_high: float
+    per_cycle_error_rate: float | None
+    per_cycle_ci95_low: float | None
+    per_cycle_ci95_high: float | None
+    evidence: str = P2C_EVIDENCE
+
+
 def _import_stim() -> Any:
     try:
         return importlib.import_module("stim")
@@ -327,6 +431,21 @@ def build_memory_circuit(
     )
 
 
+def _decode_events(
+    circuit: Any,
+    det_events: NDArray[np.bool_],
+    obs_flips: NDArray[np.bool_],
+) -> NDArray[np.bool_]:
+    pymatching = _import_pymatching()
+    dem = circuit.detector_error_model(decompose_errors=True)
+    matcher = pymatching.Matching.from_detector_error_model(dem)
+    predicted_raw = matcher.decode_batch(det_events)
+    predicted = np.asarray(predicted_raw, dtype=np.bool_)
+    if predicted.shape != obs_flips.shape:
+        predicted = predicted.reshape(obs_flips.shape)
+    return predicted
+
+
 def _decode_batch(
     circuit: Any,
     det_events: NDArray[np.bool_],
@@ -340,15 +459,7 @@ def _decode_batch(
         return np.zeros_like(obs_flips, dtype=np.bool_)
     if distance == 1:
         return np.zeros_like(obs_flips, dtype=np.bool_)
-
-    pymatching = _import_pymatching()
-    dem = circuit.detector_error_model(decompose_errors=True)
-    matcher = pymatching.Matching.from_detector_error_model(dem)
-    predicted_raw = matcher.decode_batch(det_events)
-    predicted = np.asarray(predicted_raw, dtype=np.bool_)
-    if predicted.shape != obs_flips.shape:
-        predicted = predicted.reshape(obs_flips.shape)
-    return predicted
+    return _decode_events(circuit, det_events, obs_flips)
 
 
 def evaluate_qec_point(  # noqa: PLR0913 - parámetros científicos explícitos por punto
@@ -661,6 +772,371 @@ def render_qec_markdown(report: QecSweepReport) -> str:
     _append_code_section(lines, report, "repetition_memory")
     _append_code_section(lines, report, "surface_rotated_memory_z")
     return "\n".join(lines)
+
+
+def _p2c_used_qubits(run: Mapping[str, Any]) -> list[int]:
+    qubits = {int(q) for circuit in run["circuits"] for q in (circuit.get("layout") or ())}
+    if not qubits:
+        raise ValueError("la ejecución no declara qubits usados en layout")
+    return sorted(qubits)
+
+
+def _p2c_number(container: Mapping[str, Any], key: str, label: str) -> float:
+    value = container.get(key)
+    if value is None:
+        raise ValueError(f"falta {label}")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{label} no es finito")
+    return number
+
+
+def _p2c_gate_value(
+    mapping: Mapping[tuple[str, tuple[int, ...]], float],
+    name: str,
+    qubit: int,
+    label: str,
+) -> float:
+    value = mapping.get((name, (qubit,)))
+    if value is None:
+        raise ValueError(f"falta {label} para el qubit {qubit}")
+    return value
+
+
+def _p2c_idle_rates(t: float, t1: float, t2: float) -> tuple[float, float]:
+    if not all(math.isfinite(v) for v in (t, t1, t2)):
+        raise ValueError("duración, T1 y T2 deben ser finitos")
+    if t <= 0.0 or t1 <= 0.0 or t2 <= 0.0 or t2 > 2.0 * t1:
+        raise ValueError("se necesita t > 0, T1 > 0 y 0 < T2 <= 2·T1")
+    xy = -math.expm1(-t / t1) / 4.0
+    z = -math.expm1(-t / t2) / 2.0 - xy
+    if xy < 0.0 or z < 0.0 or 2.0 * xy + z > 1.0:
+        raise ValueError("probabilidades del reposo fuera de [0, 1]")
+    return xy, z
+
+
+def _p2c_cz_rates(run: Mapping[str, Any], used: Sequence[int]) -> list[float]:
+    used_set = set(used)
+    raw = run["calibration"]["two_qubit_gate_errors"]
+    edges: dict[tuple[int, int], float] = {}
+    for key, value in raw.items():
+        parts = str(key).split("_")
+        if len(parts) != 3 or parts[0] != "cz":
+            continue
+        try:
+            first, second = int(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        if first == second or first not in used_set or second not in used_set:
+            continue
+        rate = float(value)
+        if not math.isfinite(rate) or not 0.0 <= rate <= 1.0:
+            raise ValueError(f"tasa cz inválida para {key!r}: {rate!r}")
+        edge = (min(first, second), max(first, second))
+        if edge in edges and not math.isclose(edges[edge], rate, rel_tol=1e-12):
+            raise ValueError(f"tasas cz inconsistentes para la arista {edge}")
+        edges[edge] = rate
+    if not edges:
+        raise ValueError("faltan errores cz de los qubits usados en la ejecución")
+    rates = [1.25 * rate for rate in edges.values()]
+    if any(not 0.0 <= rate <= 1.0 for rate in rates):
+        raise ValueError("tasa de dos qubits fuera de [0, 1]")
+    return rates
+
+
+def error_class_scenarios(  # noqa: PLR0912, PLR0915 - tasas y seis escenarios explícitos
+    prediction: Mapping[str, Any], run: Mapping[str, Any]
+) -> tuple[ErrorClassScenario, ...]:
+    """Seis escenarios P2c (esquinas baja/alta y duraciones a/b/c) desde la calibración de #140.
+
+    Las tasas son ``estimated``: reposo sesgado con T1/T2 (eco) y duración (a) ``measure_2``
+    (inferior o incompleto), (b) ``measure_reset`` o (c) ``readout_length_s + reset_2``; SPAM
+    agregado (``readout_error``); H como 3/2·r_sx; CZ como 5/4·r_cz (capa, no desnuda). Las
+    esquinas toman mínimos o máximos por clase sobre los qubits y aristas usados.
+    """
+    used = _p2c_used_qubits(run)
+    gate_errors: dict[tuple[str, tuple[int, ...]], float] = {}
+    gate_lengths: dict[tuple[str, tuple[int, ...]], float] = {}
+    for gate in prediction["calibration"]["gates"]:
+        key = (str(gate["gate"]), tuple(int(q) for q in gate["qubits"]))
+        if gate.get("error") is not None:
+            gate_errors[key] = float(gate["error"])
+        if gate.get("length_s") is not None:
+            gate_lengths[key] = float(gate["length_s"])
+
+    run_qubits: Mapping[str, Mapping[str, Any]] = run["calibration"]["qubits"]
+    pred_qubits: Mapping[str, Mapping[str, Any]] = prediction["calibration"]["qubits"]
+    readouts: dict[int, float] = {}
+    singles: dict[int, float] = {}
+    for qubit in used:
+        record = run_qubits.get(str(qubit))
+        if record is None:
+            raise ValueError(f"falta la calibración del qubit {qubit}")
+        readout = _p2c_number(record, "readout_error", f"readout_error q{qubit}")
+        if not 0.0 <= readout <= 1.0:
+            raise ValueError(f"readout_error fuera de [0, 1] en q{qubit}: {readout!r}")
+        readouts[qubit] = readout
+        sx_rate = _p2c_gate_value(gate_errors, "sx", qubit, "error sx")
+        if not 0.0 <= sx_rate <= 1.0:
+            raise ValueError(f"error sx fuera de [0, 1] en q{qubit}: {sx_rate!r}")
+        one_rate = 1.5 * sx_rate
+        if one_rate > 1.0:
+            raise ValueError(f"error de un qubit fuera de [0, 1] en q{qubit}: {one_rate!r}")
+        singles[qubit] = one_rate
+    cz_rates = _p2c_cz_rates(run, used)
+
+    scenarios: list[ErrorClassScenario] = []
+    for duration in ("a", "b", "c"):
+        idles: dict[int, tuple[float, float, float]] = {}
+        for qubit in used:
+            record = run_qubits[str(qubit)]
+            t1 = _p2c_number(record, "t1_s", f"t1_s q{qubit}")
+            t2 = _p2c_number(record, "t2_s", f"t2_s q{qubit}")
+            if duration == "a":
+                t = _p2c_gate_value(gate_lengths, "measure_2", qubit, "duración measure_2")
+            elif duration == "b":
+                t = _p2c_gate_value(gate_lengths, "measure_reset", qubit, "duración measure_reset")
+            else:
+                pred_record = pred_qubits.get(str(qubit))
+                if pred_record is None:
+                    raise ValueError(f"falta la predicción del qubit {qubit}")
+                readout_length = _p2c_number(
+                    pred_record, "readout_length_s", f"readout_length_s q{qubit}"
+                )
+                reset_length = _p2c_gate_value(gate_lengths, "reset_2", qubit, "duración reset_2")
+                t = readout_length + reset_length
+            xy, z = _p2c_idle_rates(t, t1, t2)
+            idles[qubit] = (t, xy, z)
+        low_q = min(used, key=lambda q: 2.0 * idles[q][1] + idles[q][2])
+        high_q = max(used, key=lambda q: 2.0 * idles[q][1] + idles[q][2])
+        corners: tuple[tuple[ErrorClassCorner, int], ...] = (("low", low_q), ("high", high_q))
+        for corner, qubit in corners:
+            t, xy, z = idles[qubit]
+            scenarios.append(
+                ErrorClassScenario(
+                    name=f"{corner}_{duration}",
+                    corner=corner,
+                    duration=duration,
+                    duration_s=t,
+                    idle_qubit=qubit,
+                    idle_xy=xy,
+                    idle_z=z,
+                    spam=min(readouts.values()) if corner == "low" else max(readouts.values()),
+                    one_qubit=(min(singles.values()) if corner == "low" else max(singles.values())),
+                    two_qubit=min(cz_rates) if corner == "low" else max(cz_rates),
+                )
+            )
+    return tuple(scenarios)
+
+
+def _p2c_active_noise(
+    scenario: ErrorClassScenario, active_class: ErrorClassKind
+) -> tuple[float, float, float, float, float]:
+    if active_class == "reposo":
+        return scenario.idle_xy, scenario.idle_z, 0.0, 0.0, 0.0
+    if active_class == "spam_un_qubit":
+        return 0.0, 0.0, scenario.spam, scenario.one_qubit, 0.0
+    if active_class == "dos_qubits":
+        return 0.0, 0.0, 0.0, 0.0, scenario.two_qubit
+    if active_class == "combinado":
+        return (
+            scenario.idle_xy,
+            scenario.idle_z,
+            scenario.spam,
+            scenario.one_qubit,
+            scenario.two_qubit,
+        )
+    raise ValueError(f"clase de error desconocida: {active_class!r}")
+
+
+def build_error_class_circuit(
+    scenario: ErrorClassScenario,
+    active_class: ErrorClassKind,
+    *,
+    distance: int,
+    rounds: int,
+) -> Any:
+    """Circuito Stim de memoria Z rotada con las clases de error de #140 activas.
+
+    Inyecta reposo sesgado (``PAULI_CHANNEL_1`` en datos tras ``MR``), SPAM agregado
+    (``X_ERROR`` antes de ``M``/``MR``), H de un qubit (``DEPOLARIZE1`` tras ``H``) y CZ de dos
+    qubits (``DEPOLARIZE2`` tras cada ``CX``). Es un circuito estándar con CX nativas, no la
+    compilación CZ+H de D4; no modela fugas, diafonía, errores coherentes ni conectividad
+    heavy-hex. Las clases inactivas quedan a cero.
+    """
+    _validate_distance_and_rounds(distance, rounds)
+    idle_xy, idle_z, spam, one_qubit, two_qubit = _p2c_active_noise(scenario, active_class)
+    stim = _import_stim()
+    flat = stim.Circuit.generated(
+        "surface_code:rotated_memory_z", distance=distance, rounds=rounds
+    ).flattened()
+    measurements = [inst for inst in flat if inst.name == "M"]
+    if not measurements:
+        raise RuntimeError("el circuito QEC generado no contiene una medida final M")
+    data_targets = [int(target.value) for target in measurements[-1].targets_copy()]
+    if not data_targets:
+        raise RuntimeError("no se pudieron identificar los qubits de datos del circuito")
+    out = stim.Circuit()
+    for inst in flat:
+        name = inst.name
+        targets = inst.targets_copy()
+        if name in {"M", "MR"}:
+            if spam > 0.0:
+                out.append("X_ERROR", targets, spam)
+            out.append(inst)
+            if name == "MR" and (idle_xy > 0.0 or idle_z > 0.0):
+                out.append("PAULI_CHANNEL_1", data_targets, [idle_xy, idle_xy, idle_z])
+        elif name == "CX":
+            out.append(inst)
+            if two_qubit > 0.0:
+                out.append("DEPOLARIZE2", targets, two_qubit)
+        elif name == "H":
+            out.append(inst)
+            if one_qubit > 0.0:
+                out.append("DEPOLARIZE1", targets, one_qubit)
+        else:
+            out.append(inst)
+    return out
+
+
+def evaluate_error_class_point(  # noqa: PLR0913 - parámetros científicos explícitos
+    scenario: ErrorClassScenario,
+    active_class: ErrorClassKind,
+    *,
+    distance: int,
+    rounds: int,
+    shots: int,
+    seed: int,
+) -> ErrorClassPoint:
+    """Simula un punto P2c (``simulated``) y devuelve errores lógicos e IC Wilson 95 %."""
+    if isinstance(shots, bool) or shots < 1:
+        raise ValueError(f"shots debe ser entero >= 1; recibido {shots!r}")
+    circuit = build_error_class_circuit(scenario, active_class, distance=distance, rounds=rounds)
+    sample = sample_detectors(circuit, shots=shots, seed=seed)
+    predicted = _decode_events(circuit, sample.detection_events, sample.observable_flips)
+    obs = sample.observable_flips
+    if obs.ndim == 1:
+        obs = obs[:, np.newaxis]
+        predicted = predicted[:, np.newaxis]
+    mismatches = np.any(predicted != obs, axis=1)
+    logical_errors = int(np.count_nonzero(mismatches))
+    p_l = logical_errors / float(shots)
+    ci_lo, ci_hi = wilson_ci(logical_errors, shots)
+    eps = per_round_error_rate(p_l, rounds)
+    eps_lo = per_round_error_rate(ci_lo, rounds)
+    eps_hi = per_round_error_rate(ci_hi, rounds)
+    return ErrorClassPoint(
+        scenario=scenario.name,
+        active_class=active_class,
+        distance=distance,
+        rounds=rounds,
+        shots=shots,
+        seed=seed,
+        logical_errors=logical_errors,
+        logical_error_rate=p_l,
+        ci95_low=ci_lo,
+        ci95_high=ci_hi,
+        per_cycle_error_rate=eps,
+        per_cycle_ci95_low=eps_lo,
+        per_cycle_ci95_high=eps_hi,
+    )
+
+
+def run_error_class_simulation(  # noqa: PLR0913 - selección y muestreo explícitos
+    prediction: Mapping[str, Any],
+    run: Mapping[str, Any],
+    *,
+    scenarios: Sequence[ErrorClassScenario] | None = None,
+    classes: Sequence[ErrorClassKind] = _P2C_CLASSES,
+    distances: Sequence[int] = P2C_DISTANCES,
+    shots: int = P2C_SHOTS,
+    base_seed: int = P2C_BASE_SEED,
+) -> tuple[ErrorClassPoint, ...]:
+    """Ejecuta P2c con semilla ``base_seed + d``, ``rounds = d`` y evidencia ``simulated``."""
+    chosen = error_class_scenarios(prediction, run) if scenarios is None else tuple(scenarios)
+    points: list[ErrorClassPoint] = []
+    for scenario in chosen:
+        for active_class in classes:
+            for distance in distances:
+                points.append(
+                    evaluate_error_class_point(
+                        scenario,
+                        active_class,
+                        distance=distance,
+                        rounds=distance,
+                        shots=shots,
+                        seed=base_seed + distance,
+                    )
+                )
+    return tuple(points)
+
+
+def _p2c_fixed(value: float, digits: int) -> str:
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def _p2c_int(value: int) -> str:
+    return f"{value:,}".replace(",", " ")
+
+
+def _p2c_percent(value: float, digits: int = 3) -> str:
+    return _p2c_fixed(100.0 * value, digits) + " %"
+
+
+def _p2c_rate_ci(value: float | None, low: float | None, high: float | None) -> str:
+    if value is None or low is None or high is None:
+        return "n/a (>= 0,5)"
+    return f"{_p2c_fixed(value, 5)} [{_p2c_fixed(low, 5)}, {_p2c_fixed(high, 5)}]"
+
+
+def error_class_scenarios_markdown(scenarios: Sequence[ErrorClassScenario]) -> str:
+    """Tabla Markdown de tasas de canal ``estimated`` por escenario P2c."""
+    lines = [
+        "| Escenario | Esquina | Duración | `t` (µs) | Qubit | "
+        "`p_X=p_Y` | `p_Z` | SPAM | H (1Q) | CZ (2Q) |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for sc in scenarios:
+        cells = (
+            f"`{sc.name}`",
+            "baja" if sc.corner == "low" else "alta",
+            sc.duration,
+            _p2c_fixed(sc.duration_s * 1e6, 3),
+            str(sc.idle_qubit),
+            _p2c_percent(sc.idle_xy),
+            _p2c_percent(sc.idle_z),
+            _p2c_percent(sc.spam),
+            _p2c_percent(sc.one_qubit),
+            _p2c_percent(sc.two_qubit),
+        )
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def error_class_results_markdown(points: Sequence[ErrorClassPoint]) -> str:
+    """Tabla Markdown de resultados P2c (``simulated``) con IC Wilson 95 %."""
+    lines = [
+        "| Escenario | Clase | `d` | Rondas | Errores / shots | "
+        "`p_L` [IC Wilson 95 %] | `ε`/ciclo [IC 95 %] | Semilla |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for point in points:
+        cells = (
+            f"`{point.scenario}`",
+            _P2C_CLASS_LABELS[point.active_class],
+            str(point.distance),
+            str(point.rounds),
+            f"{point.logical_errors} / {_p2c_int(point.shots)}",
+            _p2c_rate_ci(point.logical_error_rate, point.ci95_low, point.ci95_high),
+            _p2c_rate_ci(
+                point.per_cycle_error_rate,
+                point.per_cycle_ci95_low,
+                point.per_cycle_ci95_high,
+            ),
+            str(point.seed),
+        )
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
 
 
 def _detect_cpu_model() -> str:

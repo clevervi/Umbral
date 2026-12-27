@@ -93,7 +93,7 @@ Con [#15](https://github.com/clevervi/Umbral/issues/15), [#47](https://github.co
 Siguientes tareas abiertas (ver estado y criterios de aceptación en cada Issue):
 
 - **M0, M1, M3 y M4:** sin tareas abiertas. [#208](https://github.com/clevervi/Umbral/issues/208) ([dependencia entre jobs](../research/runner-noise.md)), [#204](https://github.com/clevervi/Umbral/issues/204) (memoria y techos en la selección de motor) y [#36](https://github.com/clevervi/Umbral/issues/36) (viabilidad CUDA-Q CPU; [campaña ejecutada](../research/cudaq-cpu.md), decisión de no integrar `qpp-cpu` en [UMBRAL-0017](../decisions/UMBRAL-0017-cuda-q-en-cpu.md)) completadas, junto con [#21](https://github.com/clevervi/Umbral/issues/21) y [#42](https://github.com/clevervi/Umbral/issues/42); con ellas se cierra el epic [#4](https://github.com/clevervi/Umbral/issues/4).
-- **M10 (hardware y ruido, bajo autorización explícita):** [#140](https://github.com/clevervi/Umbral/issues/140) (entregas pendientes P2b, P2c y P7 de auditoría del modelo de ruido y QEC).
+- **M10 (hardware y ruido, bajo autorización explícita):** [#140](https://github.com/clevervi/Umbral/issues/140) (P2b y P2c completadas; P7 pendiente de autorización expresa y estimación de coste).
 
 ## 4. Issues por milestone
 
