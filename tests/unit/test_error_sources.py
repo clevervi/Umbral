@@ -116,11 +116,11 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_approved_and_followup_is_prediction_only() -> None:
-    assert list(CANDIDATES) == ["error_sources_followup"]
+def test_error_sources_are_approved() -> None:
+    assert not CANDIDATES
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
-    followup = CANDIDATES["error_sources_followup"]
+    followup = EXPERIMENTS["error_sources_followup"]
     assert PREDICTABLE["error_sources_idle"] is idle
     assert PREDICTABLE["error_sources_gates"] is gates
     assert PREDICTABLE["error_sources_followup"] is followup
@@ -129,18 +129,13 @@ def test_error_sources_approved_and_followup_is_prediction_only() -> None:
     assert followup.experiment_id == FOLLOWUP_EXPERIMENT_ID
     assert idle.approved
     assert gates.approved
-    assert not followup.approved
+    assert followup.approved
     for experiment in (idle, gates, followup):
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
         assert get_predictable(experiment.key) is experiment
-    assert get_experiment("error_sources_idle") is idle
-    assert get_experiment("error_sources_gates") is gates
-    with pytest.raises(ValueError, match="no permitido"):
-        get_experiment("error_sources_followup")
-    with pytest.raises(PlanNotAllowedError, match="es candidato"):
-        submission_limits(followup, 2048)
+        assert get_experiment(experiment.key) is experiment
 
 
 def test_error_sources_reject_readout_mitigation_when_approved() -> None:
@@ -159,7 +154,7 @@ def test_error_sources_reject_readout_mitigation_when_approved() -> None:
 def test_gates_experiment_uses_full_chain_layout_reference() -> None:
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
-    followup = CANDIDATES["error_sources_followup"]
+    followup = EXPERIMENTS["error_sources_followup"]
     assert idle.layout_reference is None
     assert gates.layout_reference == 4
     reference = gates.circuits()[gates.layout_reference]

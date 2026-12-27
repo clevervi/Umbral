@@ -17,8 +17,8 @@ hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, com
 (#104) con la del run 48702537154, ``qft_qpe`` (#89) con la del run 48723892632 y
 ``ecdlp_toy`` (#91) con la del run 48778395580, ``reversible_pieces`` (#135) con la del run
 48915674143, ``error_sources_idle`` (#140/#214) con la del run 52104459901 y
-``error_sources_gates`` (#140/#214) con la del run 52106281853. Hoy el candidato es
-``error_sources_followup`` (P7c de #140/#214: coherencia y fase de ``cz``).
+``error_sources_gates`` (#140/#214) con la del run 52106281853 y ``error_sources_followup``
+(P7c de #140/#214) con la del run 52153058669. Hoy no hay candidatos.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -761,25 +761,24 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             layout_reference=4,
             candidate=False,
         ),
+        "error_sources_followup": _error_sources(
+            "error_sources_followup",
+            FOLLOWUP_EXPERIMENT_ID,
+            "P7c de #140: coherencia (Ramsey X/Y y eco X a 0/10/20/40 µs) y fase de cz "
+            "(4 aristas x 3 longitudes) en 25 circuitos, sin mitigación",
+            followup_circuits(),
+            followup_params(),
+            layout_reference=12,
+            candidate=False,
+        ),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
-    approved=False,
-    error_sources_followup=_error_sources(
-        "error_sources_followup",
-        FOLLOWUP_EXPERIMENT_ID,
-        "P7c de #140: coherencia (Ramsey X/Y y eco X a 0/10/20/40 µs) y fase de cz "
-        "(4 aristas x 3 longitudes) en 25 circuitos, sin mitigación",
-        followup_circuits(),
-        followup_params(),
-        layout_reference=12,
-    ),
-)
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
 """Experimentos candidatos (solo ``predict`` hasta que un PR publique su predicción y los
-apruebe): ``error_sources_followup`` (P7c de #140/#214); ``error_sources_idle`` y
-``error_sources_gates`` ya están aprobados."""
+apruebe): ninguno; ``error_sources_followup`` (P7c) se aprobó con la predicción del run
+52153058669."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
