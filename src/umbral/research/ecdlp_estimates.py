@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from umbral.research.resources import PUBLISHED_ECDLP_256
-from umbral.research.reversible_arithmetic import toffoli_formula
+from umbral.research.reversible_arithmetic import KaliskiMethod, toffoli_formula
 from umbral.research.reversible_ecc import (
     DivisionMethod,
     MultiplicationMethod,
@@ -50,6 +50,7 @@ __all__ = [
     "ecdlp_exact_estimate",
     "ecdlp_exact_markdown",
     "ecdlp_exact_rows",
+    "ecdlp_kaliski_markdown",
     "ecdlp_markdown",
     "ecdlp_rows",
     "ecdlp_variants_markdown",
@@ -96,15 +97,21 @@ class EcdlpEstimate:
     multiplication: MultiplicationMethod = "standard"
     exact: bool = False
     flags: int = 0
+    kaliski: KaliskiMethod = "restoring"
 
     @property
     def t_gates(self) -> int:
         return T_PER_TOFFOLI * self.toffoli
 
 
-def ecdlp_estimate(n: int, division: DivisionMethod = "bennett") -> EcdlpEstimate:
+def ecdlp_estimate(
+    n: int,
+    division: DivisionMethod = "bennett",
+    *,
+    kaliski: KaliskiMethod = "restoring",
+) -> EcdlpEstimate:
     """Estimación con la división de la línea base (``"bennett"``, #47) o con la división
-    fusionada (``"fused"``, #142)."""
+    fusionada (``"fused"``, #142). ``kaliski="shared"`` activa el comparador de #239."""
     if n < 2:
         raise ValueError(f"n debe ser ≥ 2; recibido {n}")
     additions = point_additions(n)
@@ -112,15 +119,19 @@ def ecdlp_estimate(n: int, division: DivisionMethod = "bennett") -> EcdlpEstimat
         n,
         additions,
         point_addition_qubits(n, division),
-        additions * toffoli_point_addition(n, division),
+        additions * toffoli_point_addition(n, division, kaliski=kaliski),
         division=division,
+        kaliski=kaliski,
     )
 
 
 def ecdlp_rows(
-    bits: Sequence[int] = ESTIMATE_BITS, division: DivisionMethod = "bennett"
+    bits: Sequence[int] = ESTIMATE_BITS,
+    division: DivisionMethod = "bennett",
+    *,
+    kaliski: KaliskiMethod = "restoring",
 ) -> list[EcdlpEstimate]:
-    return [ecdlp_estimate(n, division) for n in bits]
+    return [ecdlp_estimate(n, division, kaliski=kaliski) for n in bits]
 
 
 def ecdlp_exact_estimate(
@@ -129,6 +140,7 @@ def ecdlp_exact_estimate(
     division: DivisionMethod = "fused",
     multiplication: MultiplicationMethod = "direct",
     flags: int = 4,
+    kaliski: KaliskiMethod = "restoring",
 ) -> EcdlpEstimate:
     """Estimación con la suma exacta de #223 (``+1`` qubit de infinito y ``flags`` banderas,
     ``1 <= flags <= 4``; por defecto la cota superior 4) y el producto elegido de #233.
@@ -142,7 +154,7 @@ def ecdlp_exact_estimate(
         raise ValueError(f"flags debe estar entre 1 y 4; recibido {flags}")
     additions = point_additions(n)
     toffoli = additions * (
-        toffoli_point_addition(n, division, multiplication) + flags * (8 * n + 4)
+        toffoli_point_addition(n, division, multiplication, kaliski) + flags * (8 * n + 4)
     )
     qubits = point_addition_qubits(n, division) + 1 + flags
     return EcdlpEstimate(
@@ -154,6 +166,7 @@ def ecdlp_exact_estimate(
         multiplication=multiplication,
         exact=True,
         flags=flags,
+        kaliski=kaliski,
     )
 
 
@@ -163,9 +176,16 @@ def ecdlp_exact_rows(
     division: DivisionMethod = "fused",
     multiplication: MultiplicationMethod = "direct",
     flags: int = 4,
+    kaliski: KaliskiMethod = "restoring",
 ) -> list[EcdlpEstimate]:
     return [
-        ecdlp_exact_estimate(n, division=division, multiplication=multiplication, flags=flags)
+        ecdlp_exact_estimate(
+            n,
+            division=division,
+            multiplication=multiplication,
+            flags=flags,
+            kaliski=kaliski,
+        )
         for n in bits
     ]
 
@@ -305,6 +325,34 @@ def ecdlp_variants_markdown(n: int = 256) -> str:
             f"| {label} | `{estimate.division}` | `{estimate.multiplication}` | {flags} | "
             f"{estimate.logical_qubits} | {_sci(estimate.toffoli)} | {_sci(estimate.t_gates)} | "
             f"{ratio_text} |"
+        )
+    return "\n".join(lines)
+
+
+def ecdlp_kaliski_markdown(n: int = 256) -> str:
+    """Comparación a n bits entre la estimación exacta de #237 y el Kaliski compartido #239."""
+    rows: list[tuple[str, EcdlpEstimate]] = [
+        (
+            "Exacta + producto directo #237",
+            ecdlp_exact_estimate(n, division="fused", multiplication="direct"),
+        ),
+        (
+            "Exacta + producto directo + Kaliski compartido #239",
+            ecdlp_exact_estimate(n, division="fused", multiplication="direct", kaliski="shared"),
+        ),
+    ]
+    base = rows[0][1].toffoli
+    lines = [
+        "| Variante | Kaliski | Qubits lógicos | Toffoli | T (7 por Toffoli) | "
+        "Toffoli / base #237 |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for label, estimate in rows:
+        ratio = estimate.toffoli / base
+        ratio_text = "1" if estimate.kaliski == "restoring" else f"{ratio:.3f}".replace(".", ",")
+        lines.append(
+            f"| {label} | `{estimate.kaliski}` | {estimate.logical_qubits} | "
+            f"{_sci(estimate.toffoli)} | {_sci(estimate.t_gates)} | {ratio_text} |"
         )
     return "\n".join(lines)
 

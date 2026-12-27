@@ -38,12 +38,14 @@ from typing import Final, Literal
 from umbral.engines.ir import Circuit
 from umbral.research.ecdlp_toy import EllipticCurve, Point, synthetic_curve
 from umbral.research.reversible_arithmetic import (
+    KALISKI_METHODS,
     BatchSimulator,
     BitSimulator,
     BuilderSink,
     DepthCounter,
     GateCounter,
     GateSink,
+    KaliskiMethod,
     Machine,
     QubitPool,
     Step,
@@ -61,12 +63,14 @@ __all__ = [
     "DIVISIONS",
     "DIVISION_DEPTH_BITS",
     "EXCEPTIONAL_SAMPLES",
+    "KALISKI_METHODS",
     "MULTIPLICATIONS",
     "POINT_ADDITION_BITS",
     "POINT_ADDITION_REGISTERS",
     "DivisionMethod",
     "ExactExceptionalRow",
     "ExceptionalRow",
+    "KaliskiMethod",
     "MultiplicationMethod",
     "PointAdditionResources",
     "addition_weights",
@@ -125,27 +129,35 @@ def _run(steps: Sequence[Step], inverse: bool) -> None:
         step(inverse)
 
 
-def _divide(  # noqa: PLR0913, PLR0917 - registros, módulo y método
+def _check_kaliski(kaliski: object) -> KaliskiMethod:
+    if kaliski not in KALISKI_METHODS:
+        raise ValueError(f"Kaliski desconocido: {kaliski!r}; opciones: {KALISKI_METHODS}")
+    return kaliski
+
+
+def _divide(  # noqa: PLR0913, PLR0917 - registros, módulo y opciones
     m: Machine,
     y: Sequence[int],
     x: Sequence[int],
     lam: list[int],
     p: int,
     division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> Step:
     """Paso que hace λ ← y/x con λ a 0 (0 si x = 0). Su inverso borra λ si vale y/x."""
     n = len(x) - 1
+    request = _check_kaliski(kaliski)
 
     def step(inv: bool) -> None:
         if division == "fused":
-            mod_div(m, x[:n], y[:n], lam, p, inverse=inv)
+            mod_div(m, x[:n], y[:n], lam, p, inverse=inv, kaliski=request)
             return
         t = m.borrow(n + 1)
         _run(
             [
-                lambda i: mod_inv(m, x[:n], t, p, inverse=i),
+                lambda i: mod_inv(m, x[:n], t, p, inverse=i, kaliski=request),
                 lambda i: mod_mul(m, y[:n], t[:n], lam, p, inverse=i),
-                lambda i: mod_inv(m, x[:n], t, p, inverse=not i),
+                lambda i: mod_inv(m, x[:n], t, p, inverse=not i, kaliski=request),
             ],
             inv,
         )
@@ -260,7 +272,7 @@ def _controlled_negate(m: Machine, control: int, x: Sequence[int], p: int) -> St
     return step
 
 
-def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
+def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y opciones
     m: Machine,
     control: int,
     x: Sequence[int],
@@ -270,13 +282,14 @@ def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     lam: list[int],
     division: DivisionMethod,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> list[Step]:
     """Pasos de la suma afín de Roetteler et al., con λ en el registro ``lam``."""
     x2, y2 = point[0] % p, point[1] % p
     return [
         lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
         lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
-        _divide(m, y, x, lam, p, division),
+        _divide(m, y, x, lam, p, division, kaliski),
         _controlled_product(m, control, lam, x, y, p, subtract=True, multiplication=multiplication),
         lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
         _controlled_product(
@@ -285,14 +298,14 @@ def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
         _controlled_product(
             m, control, lam, x, y, p, subtract=False, multiplication=multiplication
         ),
-        lambda i: _divide(m, y, x, lam, p, division)(not i),
+        lambda i: _divide(m, y, x, lam, p, division, kaliski)(not i),
         lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
         _controlled_negate(m, control, x, p),
         lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i),
     ]
 
 
-def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
+def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y opciones
     m: Machine,
     control: int,
     x: Sequence[int],
@@ -303,6 +316,7 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     inverse: bool = False,
     division: DivisionMethod = "bennett",
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> None:
     """(x, y) ← (x, y) + c·P en el sitio, con x e y de n + 1 qubits en [0, p).
 
@@ -317,11 +331,15 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
         )
+    request = _check_kaliski(kaliski)
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
         raise ValueError(f"point_add_constant necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
     lam = m.borrow(n + 1)
-    _run(_point_add_steps(m, control, x, y, point, p, lam, division, multiplication), inverse)
+    _run(
+        _point_add_steps(m, control, x, y, point, p, lam, division, multiplication, request),
+        inverse,
+    )
     m.give_back(lam)
 
 
@@ -486,6 +504,7 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
     inverse: bool = False,
     division: DivisionMethod = "bennett",
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> None:
     """Suma controlada exacta |c⟩|O o R⟩ → |c⟩|R + c·P⟩ con todas las ancillas limpias.
 
@@ -503,6 +522,7 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
         )
+    request = _check_kaliski(kaliski)
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
         raise ValueError(f"point_add_complete necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
@@ -530,7 +550,7 @@ def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
         )
     lam = m.borrow(n + 1)
     _run(
-        _point_add_steps(m, control, x, y, point, p, lam, division, multiplication),
+        _point_add_steps(m, control, x, y, point, p, lam, division, multiplication, request),
         False,
     )
     for flag, item in zip(flags, corrections, strict=True):
@@ -566,49 +586,68 @@ class PointAdditionResources:
 
 
 def _apply(
-    p: int, point: tuple[int, int], sink: GateSink, division: DivisionMethod = "bennett"
+    p: int,
+    point: tuple[int, int],
+    sink: GateSink,
+    division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> tuple[dict[str, list[int]], int]:
     n = p.bit_length()
     m = Machine(sink, QubitPool())
     regs = {"control": m.pool.register(1), "x": m.pool.register(n + 1), "y": m.pool.register(n + 1)}
-    point_add_constant(m, regs["control"][0], regs["x"], regs["y"], point, p, division=division)
+    point_add_constant(
+        m, regs["control"][0], regs["x"], regs["y"], point, p, division=division, kaliski=kaliski
+    )
     return regs, m.pool.num_qubits
 
 
 def build_point_addition(
-    p: int, point: tuple[int, int], *, division: DivisionMethod = "bennett"
+    p: int,
+    point: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> Circuit:
     """Circuito de la IR de la suma controlada de ``point`` módulo p."""
     sink = BuilderSink()
-    _, total = _apply(p, point, sink, division)
+    _, total = _apply(p, point, sink, division, kaliski)
     return sink.circuit(total, name=f"point_add_p{p}")
 
 
 def count_point_addition(
-    p: int, point: tuple[int, int], *, division: DivisionMethod = "bennett"
+    p: int,
+    point: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> PointAdditionResources:
     """Recuento exacto del mismo generador que construye el circuito, sin guardar puertas."""
     counter = GateCounter()
-    _, total = _apply(p, point, counter, division)
+    _, total = _apply(p, point, counter, division, kaliski)
     return PointAdditionResources(
         p.bit_length(), total, counter.ccx_count, counter.cx_count, counter.x_count
     )
 
 
 def point_addition_depth(
-    p: int, point: tuple[int, int], *, division: DivisionMethod = "bennett"
+    p: int,
+    point: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> int:
     """Profundidad Toffoli de la suma controlada con
     :class:`~umbral.research.reversible_arithmetic.DepthCounter` (#142)."""
     counter = DepthCounter()
-    _apply(p, point, counter, division)
+    _apply(p, point, counter, division, kaliski)
     return counter.depth
 
 
-def toffoli_point_addition(
+def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y Kaliski
     n: int,
     division: DivisionMethod = "bennett",
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> int:
     """Toffoli de la suma de puntos en función de n = bits de p, en forma cerrada.
 
@@ -618,12 +657,23 @@ def toffoli_point_addition(
     (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Con
     ``multiplication="direct"`` se sustituyen los tres productos controlados (dos productos y
     un cuadrado) por la versión directa: 580n² + 293n - 4 con Bennett y 316n² + 189n - 4 con
-    la división fusionada. Los tests las comparan con :func:`count_point_addition` y
-    :func:`count_point_addition_complete`."""
+    la división fusionada. Con ``kaliski="shared"`` (#239) cada pasada ahorra 8n² Toffoli:
+    584n² + 331n + 8 con Bennett, 336n² + 227n + 8 con fusión, 548n² + 293n - 4 con producto
+    directo y Bennett, y 300n² + 189n - 4 con producto directo y fusión. Los tests las comparan
+    con :func:`count_point_addition` y :func:`count_point_addition_complete`."""
     if multiplication not in MULTIPLICATIONS:
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
         )
+    request = _check_kaliski(kaliski)
+    if request == "shared":
+        if multiplication == "direct":
+            if division == "fused":
+                return 300 * n * n + 189 * n - 4
+            return 548 * n * n + 293 * n - 4
+        if division == "fused":
+            return 336 * n * n + 227 * n + 8
+        return 584 * n * n + 331 * n + 8
     if multiplication == "direct":
         if division == "fused":
             return 316 * n * n + 189 * n - 4
@@ -645,6 +695,7 @@ def evaluate_point_addition_batch(
     inputs: Sequence[tuple[int, int, int]],
     *,
     division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> list[tuple[int, int, int, bool]]:
     """Aplica la suma controlada a muchos estados de la base a la vez con
     :class:`~umbral.research.reversible_arithmetic.BatchSimulator` (#142).
@@ -658,7 +709,7 @@ def evaluate_point_addition_batch(
     sim = BatchSimulator(len(inputs))
     for key, column in zip(("control", "x", "y"), zip(*inputs, strict=True), strict=True):
         sim.write(initial[key], [v % p if key != "control" else v for v in column])
-    regs, total = _apply(p, point, sim, division)
+    regs, total = _apply(p, point, sim, division, kaliski)
     data = {q for reg in regs.values() for q in reg}
     dirty = sim.dirty | sim.nonzero([q for q in range(total) if q not in data])
     controls, xs, ys = (sim.read(regs[key]) for key in ("control", "x", "y"))
@@ -668,13 +719,14 @@ def evaluate_point_addition_batch(
     ]
 
 
-def evaluate_point_addition(
+def evaluate_point_addition(  # noqa: PLR0913 - registros y opciones explícitas
     p: int,
     point: tuple[int, int],
     control: int,
     start: tuple[int, int],
     *,
     division: DivisionMethod = "bennett",
+    kaliski: KaliskiMethod = "restoring",
 ) -> tuple[int, int]:
     """Aplica la suma controlada a un estado de la base con :class:`BitSimulator` y devuelve
     (x, y). Falla con ``AssertionError`` si alguna ancilla queda sucia (casos excepcionales)."""
@@ -685,7 +737,7 @@ def evaluate_point_addition(
     sim.write(initial["control"], control)
     sim.write(initial["x"], start[0] % p)
     sim.write(initial["y"], start[1] % p)
-    regs, total = _apply(p, point, sim, division)
+    regs, total = _apply(p, point, sim, division, kaliski)
     data = {q for reg in regs.values() for q in reg}
     leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
     if leftover:
@@ -703,6 +755,7 @@ def _apply_complete(  # noqa: PLR0913, PLR0917 - módulo, curva, punto y opcione
     division: DivisionMethod = "bennett",
     inverse: bool = False,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> tuple[dict[str, list[int]], int]:
     n = p.bit_length()
     m = Machine(sink, QubitPool())
@@ -724,6 +777,7 @@ def _apply_complete(  # noqa: PLR0913, PLR0917 - módulo, curva, punto y opcione
         inverse=inverse,
         division=division,
         multiplication=multiplication,
+        kaliski=kaliski,
     )
     return regs, m.pool.num_qubits
 
@@ -736,6 +790,7 @@ def build_point_addition_complete(  # noqa: PLR0913
     division: DivisionMethod = "bennett",
     inverse: bool = False,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> Circuit:
     """Circuito de la IR de la suma exacta de ``point`` sobre y² = x³ + a·x + b sobre F_p.
 
@@ -744,7 +799,7 @@ def build_point_addition_complete(  # noqa: PLR0913
     válidos (el infinito es ``infinity = 1, x = y = 0``). ``multiplication`` elige el producto
     controlado estándar o el directo."""
     sink = BuilderSink()
-    _, total = _apply_complete(p, a, point, sink, division, inverse, multiplication)
+    _, total = _apply_complete(p, a, point, sink, division, inverse, multiplication, kaliski)
     return sink.circuit(total, name=f"point_add_complete_p{p}")
 
 
@@ -756,10 +811,11 @@ def count_point_addition_complete(  # noqa: PLR0913
     division: DivisionMethod = "bennett",
     inverse: bool = False,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> PointAdditionResources:
     """Recuento exacto del generador de :func:`build_point_addition_complete`."""
     counter = GateCounter()
-    _, total = _apply_complete(p, a, point, counter, division, inverse, multiplication)
+    _, total = _apply_complete(p, a, point, counter, division, inverse, multiplication, kaliski)
     return PointAdditionResources(
         p.bit_length(), total, counter.ccx_count, counter.cx_count, counter.x_count
     )
@@ -776,6 +832,7 @@ def evaluate_point_addition_complete(  # noqa: PLR0913, PLR0917 - registros
     division: DivisionMethod = "bennett",
     inverse: bool = False,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> tuple[int, int, int]:
     """Aplica la suma exacta a un estado base y devuelve ``(infinity, x, y)``. Comprueba que
     todas las ancillas quedan limpias y que el control y el bit de infinito son válidos."""
@@ -792,7 +849,7 @@ def evaluate_point_addition_complete(  # noqa: PLR0913, PLR0917 - registros
     sim.write(initial["infinity"], infinity)
     sim.write(initial["x"], start[0] % p)
     sim.write(initial["y"], start[1] % p)
-    regs, total = _apply_complete(p, a, point, sim, division, inverse, multiplication)
+    regs, total = _apply_complete(p, a, point, sim, division, inverse, multiplication, kaliski)
     data = {q for reg in regs.values() for q in reg}
     leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
     if leftover:
@@ -810,10 +867,11 @@ def point_addition_complete_depth(  # noqa: PLR0913
     division: DivisionMethod = "bennett",
     inverse: bool = False,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> int:
     """Profundidad Toffoli por orden ASAP de la suma exacta (:class:`DepthCounter`)."""
     counter = DepthCounter()
-    _apply_complete(p, a, point, counter, division, inverse, multiplication)
+    _apply_complete(p, a, point, counter, division, inverse, multiplication, kaliski)
     return counter.depth
 
 
@@ -826,6 +884,7 @@ def evaluate_point_addition_complete_batch(  # noqa: PLR0913
     division: DivisionMethod = "bennett",
     inverse: bool = False,
     multiplication: MultiplicationMethod = "standard",
+    kaliski: KaliskiMethod = "restoring",
 ) -> list[tuple[int, int, int, int, bool]]:
     """Versión por lotes de :func:`evaluate_point_addition_complete` con
     :class:`BatchSimulator`. ``inputs`` son ``(control, infinity, x, y)``; devuelve
@@ -844,7 +903,7 @@ def evaluate_point_addition_complete_batch(  # noqa: PLR0913
     ):
         values = [v % p if key in ("x", "y") else v for v in column]
         sim.write(initial[key], values)
-    regs, total = _apply_complete(p, a, point, sim, division, inverse, multiplication)
+    regs, total = _apply_complete(p, a, point, sim, division, inverse, multiplication, kaliski)
     data = {q for reg in regs.values() for q in reg}
     dirty = sim.dirty | sim.nonzero([q for q in range(total) if q not in data])
     controls, infinities, xs, ys = (
