@@ -49,7 +49,9 @@ Construcciones (todas reversibles; la inversa recorre los pasos al revés):
   r y s reducidos módulo p, y Bennett (calcular, copiar, descomputar). 122n² + 48n Toffoli.
   Es la línea base; #142 añade :func:`mod_inv_folded` (corrección plegada en el valor inicial
   de s, 112n² + 54n + 4) y :func:`mod_div` (división fusionada z ← y·x⁻¹ con dos pasadas de
-  Kaliski en vez de cuatro, 128n² + 48n - 4).
+  Kaliski en vez de cuatro, 128n² + 48n - 4). La opción ``kaliski="shared"`` de #239 usa un
+  comparador de media cadena (2n Toffoli menos por iteración) y baja a 114n² + 48n,
+  104n² + 54n + 4 y 120n² + 48n - 4, respectivamente.
 
 No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
 de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
@@ -73,6 +75,7 @@ __all__ = [
     "CONSTRUCTION",
     "INVERSION_DEPTH_BITS",
     "INVERSION_VARIANTS",
+    "KALISKI_METHODS",
     "OPERATIONS",
     "SCALING_BITS",
     "SCALING_OPERATIONS",
@@ -83,6 +86,8 @@ __all__ = [
     "GateCounter",
     "GateSink",
     "InversionRow",
+    "KaliskiComparisonRow",
+    "KaliskiMethod",
     "Machine",
     "OperationName",
     "OperationResult",
@@ -97,6 +102,8 @@ __all__ = [
     "expected_output",
     "inversion_markdown",
     "inversion_rows",
+    "kaliski_comparison_markdown",
+    "kaliski_comparison_rows",
     "largest_prime_below",
     "mod_add",
     "mod_add_constant",
@@ -117,6 +124,13 @@ __all__ = [
 CONSTRUCTION: Final[Literal["arithmetic"]] = "arithmetic"
 """Frente a ``"table"`` de :mod:`umbral.research.ecdlp_toy`: circuitos de aritmética reversible
 que valen para cualquier entrada y crecen de forma polinómica con los bits de p."""
+
+KaliskiMethod = Literal["restoring", "shared"]
+"""Comparador de la pasada de Kaliski: ``"restoring"`` (línea base: resta y restaura v con dos
+sumadores) o ``"shared"`` (#239: fase MAJ de un solo sumador con complemento a uno de v, que
+obtiene el préstamo sin modificar los registros y ahorra 2n Toffoli por iteración)."""
+
+KALISKI_METHODS: Final[tuple[KaliskiMethod, ...]] = ("restoring", "shared")
 
 OperationName = Literal[
     "add",
@@ -437,6 +451,12 @@ def _prime(p: object) -> int:
     return p
 
 
+def _kaliski_check(kaliski: object) -> KaliskiMethod:
+    if kaliski not in KALISKI_METHODS:
+        raise ValueError(f"Kaliski desconocido: {kaliski!r}; opciones: {KALISKI_METHODS}")
+    return kaliski
+
+
 # --- Enteros -------------------------------------------------------------------------------
 
 
@@ -690,7 +710,7 @@ def _cswap_gates(control: int, a: Sequence[int], b: Sequence[int]) -> list[tuple
     return gates
 
 
-def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia y p
+def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia, p y variante
     m: Machine,
     u: list[int],
     v: list[int],
@@ -698,6 +718,8 @@ def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia y
     s: list[int],
     history: tuple[int, int],
     p: int,
+    *,
+    kaliski: KaliskiMethod = "restoring",
 ) -> list[Step]:
     """Una iteración del Euclides binario de Kaliski, con aritmética módulo p en r y s.
 
@@ -724,14 +746,45 @@ def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia y
         def odd_even(inv2: bool) -> None:
             m.gates([(v[0],), (u[0], v[0], sw), (v[0],)], inv2)
 
+        if kaliski == "shared":
+
+            def compare(inv2: bool) -> None:
+                # borrow = [v < u] por complemento a uno de v: el acarreo de u + ¬v es
+                # [u > v] y queda en u[-1] tras la fase MAJ, sin restaurar v con un segundo
+                # sumador. Se invierte la fase MAJ y se descomplementa v; 2n Toffoli en vez
+                # de 4n. La cadena de acarreos usa una sola ancilla c0.
+                (c0,) = m.borrow(1)
+                flip = [(q,) for q in v]
+                maj: list[tuple[int, ...]] = []
+                chain = [c0, *u]
+                for i in range(n):
+                    c, bi, ai = chain[i], v[i], u[i]
+                    maj += [(ai, bi), (ai, c), (c, bi, ai)]
+                gates: list[tuple[int, ...]] = [
+                    *flip,
+                    *maj,
+                    (h,),
+                    (u[-1],),
+                    (h, u[-1], sw),
+                    (u[-1],),
+                    (h,),
+                    *reversed(maj),
+                    *flip,
+                ]
+                m.gates(gates, inv2)
+                m.give_back([c0])
+
+            _run([odd_even, compare], inv)
+            return
+
         (borrow,) = m.borrow(1)
-        steps: list[Step] = [
+        restoring_steps: list[Step] = [
             odd_even,
             lambda inv2: add(m, u, v, borrow, inverse=not inv2),  # borrow = [v < u]
             lambda inv2: m.gates([(h,), (borrow,), (h, borrow, sw), (borrow,), (h,)], inv2),
             lambda inv2: add(m, u, v, borrow, inverse=inv2),
         ]
-        _run(steps, inv)
+        _run(restoring_steps, inv)
         m.give_back([borrow])
 
     def swap(inv: bool) -> None:
@@ -766,7 +819,12 @@ def _kaliski_iteration(  # noqa: PLR0913, PLR0917 - cuatro registros, historia y
 
 
 def _kaliski(
-    m: Machine, x: Sequence[int], p: int, start: int
+    m: Machine,
+    x: Sequence[int],
+    p: int,
+    start: int,
+    *,
+    kaliski: KaliskiMethod = "restoring",
 ) -> tuple[list[list[int]], list[Step], list[int]]:
     """Reserva u, v, r, s y la historia, y devuelve los registros, los pasos de una pasada de
     Kaliski (carga incluida) y el registro r, que al final de la pasada vale
@@ -776,6 +834,7 @@ def _kaliski(
     (r, s) es lineal módulo p (r ← r + s, s ← 2s y el intercambio), así que r es lineal en
     ``start`` (#142).
     """
+    kaliski = _kaliski_check(kaliski)
     n = len(x)
     u, v = m.borrow(n), m.borrow(n)
     r, s = m.borrow(n + 1), m.borrow(n + 1)
@@ -787,7 +846,9 @@ def _kaliski(
     ]
     steps: list[Step] = [lambda inv: m.gates(load, inv)]
     for i in range(2 * n):
-        steps += _kaliski_iteration(m, u, v, r, s, (history[2 * i], history[2 * i + 1]), p)
+        steps += _kaliski_iteration(
+            m, u, v, r, s, (history[2 * i], history[2 * i + 1]), p, kaliski=kaliski
+        )
     return [history, s, r, v, u], steps, r
 
 
@@ -805,8 +866,14 @@ def _check_inv_registers(name: str, x: Sequence[int], z: Sequence[int], p: int) 
     return n
 
 
-def mod_inv(
-    m: Machine, x: Sequence[int], z: Sequence[int], p: int, *, inverse: bool = False
+def mod_inv(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    x: Sequence[int],
+    z: Sequence[int],
+    p: int,
+    *,
+    inverse: bool = False,
+    kaliski: KaliskiMethod = "restoring",
 ) -> None:
     """z ← z + x⁻¹ mod p fuera de sitio (0 si x = 0), con x de n qubits y z de n + 1, en [0, p).
 
@@ -818,36 +885,46 @@ def mod_inv(
     registros auxiliares vuelven a |0⟩. Con ``inverse`` resta x⁻¹ de z.
 
     Es la línea base de #133; :func:`mod_inv_folded` hace lo mismo sin la multiplicación de
-    corrección.
+    corrección. :data:`KaliskiMethod` elige el comparador de cada iteración (122n² + 48n con
+    ``"restoring"``; 114n² + 48n con ``"shared"``, #239).
     """
     n = _check_inv_registers("mod_inv", x, z, p)
-    registers, kaliski, r = _kaliski(m, x, p, 1)
+    request = _kaliski_check(kaliski)
+    registers, kaliski_steps, r = _kaliski(m, x, p, 1, kaliski=request)
     correction = (-pow(2, -2 * n, p)) % p
     steps: list[Step] = [
-        lambda inv: _run(kaliski, inv),
+        lambda inv: _run(kaliski_steps, inv),
         lambda inv: mod_mul_constant(m, correction, r[:n], z, p, inverse=inv),
-        lambda inv: _run(kaliski, not inv),
+        lambda inv: _run(kaliski_steps, not inv),
     ]
     _run(steps, inverse)
     _give_back_all(m, registers)
 
 
-def mod_inv_folded(
-    m: Machine, x: Sequence[int], z: Sequence[int], p: int, *, inverse: bool = False
+def mod_inv_folded(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    x: Sequence[int],
+    z: Sequence[int],
+    p: int,
+    *,
+    inverse: bool = False,
+    kaliski: KaliskiMethod = "restoring",
 ) -> None:
     """z ← z + x⁻¹ mod p como :func:`mod_inv`, con la corrección plegada en el valor inicial
     de s (#142).
 
     Como r es lineal en el valor inicial de s, empezar con s = -2⁻²ⁿ mod p en vez de 1 deja
     r = x⁻¹ al final de la pasada, y la multiplicación por la constante se sustituye por una
-    suma modular z ← z + r. 112n² + 54n + 4 Toffoli, 12n + 6 qubits.
+    suma modular z ← z + r. 112n² + 54n + 4 Toffoli, 12n + 6 qubits; con
+    ``kaliski="shared"`` (#239), 104n² + 54n + 4 y los mismos qubits.
     """
     n = _check_inv_registers("mod_inv_folded", x, z, p)
-    registers, kaliski, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p)
+    request = _kaliski_check(kaliski)
+    registers, kaliski_steps, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p, kaliski=request)
     steps: list[Step] = [
-        lambda inv: _run(kaliski, inv),
+        lambda inv: _run(kaliski_steps, inv),
         lambda inv: mod_add(m, r[:n], z, p, inverse=inv),
-        lambda inv: _run(kaliski, not inv),
+        lambda inv: _run(kaliski_steps, not inv),
     ]
     _run(steps, inverse)
     _give_back_all(m, registers)
@@ -861,6 +938,7 @@ def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     p: int,
     *,
     inverse: bool = False,
+    kaliski: KaliskiMethod = "restoring",
 ) -> None:
     """z ← y·x⁻¹ mod p fuera de sitio (0 si x = 0), con x e y de n qubits en [0, p) y z de
     n + 1 a 0: división fusionada (#142).
@@ -868,18 +946,20 @@ def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     Una pasada de Kaliski con la corrección plegada deja r = x⁻¹, :func:`mod_mul` escribe y·r
     en z y la pasada inversa borra r y la historia. Ahorra la copia de Bennett y la segunda
     inversión de «invertir, multiplicar, desinvertir»: dos pasadas en vez de cuatro.
-    Con ``inverse`` borra z si vale y/x. 128n² + 48n - 4 Toffoli.
+    Con ``inverse`` borra z si vale y/x. 128n² + 48n - 4 Toffoli; con ``kaliski="shared"``
+    (#239), 120n² + 48n - 4 y los mismos qubits.
     """
     n = len(x)
     if len(y) != n:
         raise ValueError(f"mod_div necesita x e y de n qubits (n = {n})")
     _check_inv_registers("mod_div", x, z, p)
     _check_distinct(y, z)
-    registers, kaliski, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p)
+    request = _kaliski_check(kaliski)
+    registers, kaliski_steps, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p, kaliski=request)
     steps: list[Step] = [
-        lambda inv: _run(kaliski, inv),
+        lambda inv: _run(kaliski_steps, inv),
         lambda inv: mod_mul(m, y, r[:n], z, p, inverse=inv),
-        lambda inv: _run(kaliski, not inv),
+        lambda inv: _run(kaliski_steps, not inv),
     ]
     _run(steps, inverse)
     _give_back_all(m, registers)
@@ -935,8 +1015,15 @@ def operation_registers(name: OperationName, n: int) -> dict[str, int]:  # noqa:
     raise ValueError(f"operación desconocida: {name!r}")
 
 
-def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> OperationResult:  # noqa: PLR0912
+def _apply(  # noqa: PLR0912
+    name: OperationName,
+    p: int,
+    constant: int,
+    sink: GateSink,
+    kaliski: KaliskiMethod = "restoring",
+) -> OperationResult:
     _prime(p)
+    _kaliski_check(kaliski)
     if name not in OPERATIONS:
         raise ValueError(f"operación desconocida: {name!r}; opciones: {OPERATIONS}")
     n = p.bit_length()
@@ -962,28 +1049,38 @@ def _apply(name: OperationName, p: int, constant: int, sink: GateSink) -> Operat
         case "mod_mul_constant":
             mod_mul_constant(m, constant, regs["x"], regs["z"], p)
         case "mod_inv":
-            mod_inv(m, regs["x"], regs["z"], p)
+            mod_inv(m, regs["x"], regs["z"], p, kaliski=kaliski)
         case "mod_inv_folded":
-            mod_inv_folded(m, regs["x"], regs["z"], p)
+            mod_inv_folded(m, regs["x"], regs["z"], p, kaliski=kaliski)
         case "mod_div":
-            mod_div(m, regs["x"], regs["y"], regs["z"], p)
+            mod_div(m, regs["x"], regs["y"], regs["z"], p, kaliski=kaliski)
     return OperationResult({k: tuple(v) for k, v in regs.items()}, m.pool.num_qubits)
 
 
 def build_operation(
-    name: OperationName, p: int, constant: int = 0
+    name: OperationName,
+    p: int,
+    constant: int = 0,
+    *,
+    kaliski: KaliskiMethod = "restoring",
 ) -> tuple[Circuit, OperationResult]:
     """Circuito de la IR de la operación módulo p y sus registros (sin medidas)."""
     sink = BuilderSink()
-    result = _apply(name, p, constant, sink)
+    result = _apply(name, p, constant, sink, kaliski)
     return sink.circuit(result.num_qubits, name=f"{name}_p{p}"), result
 
 
-def count_operation(name: OperationName, p: int, constant: int = 0) -> ResourceCount:
+def count_operation(
+    name: OperationName,
+    p: int,
+    constant: int = 0,
+    *,
+    kaliski: KaliskiMethod = "restoring",
+) -> ResourceCount:
     """Recuento exacto de la operación módulo p, del mismo generador que construye el circuito
     pero sin guardar las puertas: vale para p de 256 bits."""
     counter = GateCounter()
-    result = _apply(name, p, constant, counter)
+    result = _apply(name, p, constant, counter, kaliski)
     return ResourceCount(
         name,
         p.bit_length(),
@@ -994,16 +1091,23 @@ def count_operation(name: OperationName, p: int, constant: int = 0) -> ResourceC
     )
 
 
-def toffoli_depth(name: OperationName, p: int, constant: int = 0) -> int:
+def toffoli_depth(
+    name: OperationName,
+    p: int,
+    constant: int = 0,
+    *,
+    kaliski: KaliskiMethod = "restoring",
+) -> int:
     """Profundidad Toffoli de la operación módulo p con :class:`DepthCounter` (#142)."""
     counter = DepthCounter()
-    _apply(name, p, constant, counter)
+    _apply(name, p, constant, counter, kaliski)
     return counter.depth
 
 
-def toffoli_formula(name: OperationName, n: int) -> int:
+def toffoli_formula(name: OperationName, n: int, kaliski: KaliskiMethod = "restoring") -> int:
     """Toffoli de la operación en función de n = bits de p, en forma cerrada. Los tests la
     comparan con :func:`count_operation`."""
+    _kaliski_check(kaliski)
     formulas: dict[str, int] = {
         "add": 2 * n,
         "mod_add": 10 * n + 4,
@@ -1018,6 +1122,14 @@ def toffoli_formula(name: OperationName, n: int) -> int:
         "mod_inv_folded": 112 * n * n + 54 * n + 4,
         "mod_div": 128 * n * n + 48 * n - 4,
     }
+    if kaliski == "shared":
+        formulas.update(
+            {
+                "mod_inv": 114 * n * n + 48 * n,
+                "mod_inv_folded": 104 * n * n + 54 * n + 4,
+                "mod_div": 120 * n * n + 48 * n - 4,
+            }
+        )
     if name not in formulas:
         raise ValueError(f"operación desconocida: {name!r}")
     return formulas[name]
@@ -1058,7 +1170,12 @@ def expected_output(
 
 
 def evaluate_operation(
-    name: OperationName, p: int, inputs: Mapping[str, int], constant: int = 0
+    name: OperationName,
+    p: int,
+    inputs: Mapping[str, int],
+    constant: int = 0,
+    *,
+    kaliski: KaliskiMethod = "restoring",
 ) -> dict[str, int]:
     """Aplica la operación a un estado de la base con :class:`BitSimulator` y devuelve los
     valores finales de los registros de datos.
@@ -1076,7 +1193,7 @@ def evaluate_operation(
     sim = BitSimulator()
     for key, value in inputs.items():
         sim.write(initial[key], value)
-    result = _apply(name, p, constant, sim)
+    result = _apply(name, p, constant, sim, kaliski)
     total = result.num_qubits
     data = {q for reg in result.registers.values() for q in reg}
     leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
@@ -1190,5 +1307,65 @@ def inversion_markdown(rows: Sequence[InversionRow]) -> str:
         toffoli, depth = (f"{v:,}".replace(",", " ") for v in (r.toffoli, r.toffoli_depth))
         lines.append(
             f"| {r.field_bits} | `{r.operation}` | {r.qubits} | {toffoli} | {depth} | {ratio} |"
+        )
+    return "\n".join(lines)
+
+
+# --- Comparador de Kaliski compartido (#239) -------------------------------------------------
+
+KALISKI_COMPARISON_BITS: Final = (8, 16, 32)
+"""Tamaños de la comparación entre el comparador de línea base y el compartido."""
+
+
+@dataclass(frozen=True, slots=True)
+class KaliskiComparisonRow:
+    """Recuentos exactos de una variante de inversión con uno de los dos comparadores de Kaliski."""
+
+    operation: str
+    field_bits: int
+    kaliski: KaliskiMethod
+    qubits: int
+    toffoli: int
+    cx: int
+    x: int
+    toffoli_depth: int
+
+
+def kaliski_comparison_rows(
+    bits: Sequence[int] = KALISKI_COMPARISON_BITS,
+) -> list[KaliskiComparisonRow]:
+    """Filas comparativas de #239: mismas variantes y primos que la tabla de variantes."""
+    rows: list[KaliskiComparisonRow] = []
+    for n in bits:
+        p = largest_prime_below(n)
+        for op in INVERSION_VARIANTS:
+            for method in KALISKI_METHODS:
+                count = count_operation(op, p, kaliski=method)
+                rows.append(
+                    KaliskiComparisonRow(
+                        op,
+                        n,
+                        method,
+                        count.qubits,
+                        count.toffoli,
+                        count.cx,
+                        count.x,
+                        toffoli_depth(op, p, kaliski=method),
+                    )
+                )
+    return rows
+
+
+def kaliski_comparison_markdown(rows: Sequence[KaliskiComparisonRow]) -> str:
+    lines = [
+        "| n | Variante | Kaliski | Qubits | Toffoli | CX | X | Profundidad Toffoli |",
+        "|---:|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for r in rows:
+        counts = (f"{v:,}".replace(",", " ") for v in (r.toffoli, r.cx, r.x, r.toffoli_depth))
+        toffoli, cx, x, depth = counts
+        lines.append(
+            f"| {r.field_bits} | `{r.operation}` | `{r.kaliski}` | {r.qubits} | "
+            f"{toffoli} | {cx} | {x} | {depth} |"
         )
     return "\n".join(lines)

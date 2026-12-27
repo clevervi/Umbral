@@ -95,7 +95,54 @@ A 256 bits, por las formas cerradas, que los tests comparan con el contador hast
 - *Contado:* formas cerradas de Toffoli y qubits frente al contador hasta 64 bits (y un primo de 256 bits en las operaciones). Profundidad medida hasta 32 bits.
 - *Sin demostrar:* la corrección de los componentes para todo n, como en el resto del módulo.
 
-Lo que queda fuera de este cambio, con su estado, está en [#142](https://github.com/clevervi/Umbral/issues/142): el Kaliski entero de Roetteler et al. con un bit de historia por iteración (estimado), compartir comparador y resta (estimado) y la reducción de profundidad (estimado).
+Lo que queda fuera de este cambio, con su estado, está en [#142](https://github.com/clevervi/Umbral/issues/142): el Kaliski entero de Roetteler et al. con un bit de historia por iteración (estimado), compartir comparador y resta (estimado) y la reducción de profundidad (estimado). El primer paso del comparador compartido se entrega como variante optativa en [#239](#comparador-de-kaliski-compartido-239); las tablas históricas de esta sección no cambian.
+
+## Comparador de Kaliski compartido (#239)
+
+[#239](https://github.com/clevervi/Umbral/issues/239) añade la variante optativa `kaliski="shared"` a `mod_inv`, `mod_inv_folded`, `mod_div`, a las operaciones de `reversible_arithmetic` (`count_operation`, `build_operation`, `evaluate_operation`, `toffoli_depth`, `toffoli_formula`) y a la suma de puntos de `reversible_ecc` (`division`/`multiplication` se combinan con `kaliski`). El valor por defecto sigue siendo `kaliski="restoring"` (línea base): sus circuitos, formas cerradas y tablas publicadas **no cambian**. La variante nueva es una forma distinta de calcular el mismo bit `sw` de cada iteración de Kaliski, sin tocar la aritmética modular de `r` y `s`.
+
+**Idea reversible.** En una iteración, `sw` necesita el préstamo `[v < u]` cuando `u` y `v` son impares. La línea base lo obtiene con dos sumadores completos de n bits: resta `u` de `v` (2n Toffoli), copia el préstamo a `sw` y vuelve a sumar `u` a `v` para restaurarlo (otros 2n), 4n + 2 en total con el bit de paridad. La variante `"shared"` usa el truco del complemento a uno: el acarreo de `u + ¬v` es exactamente `[u > v]`, así que basta la fase MAJ de un sumador de Cuccaro (n Toffoli) para tener el préstamo en el bit alto de `u`; se copia a `sw` y se deshace la fase MAJ (otros n) para restaurar `u` y `v`. Son **2n + 2 Toffoli** en vez de 4n + 2, con una sola ancilla `c0` para la cadena de acarreos y los mismos qubits lógicos. La iteración baja de 28n + 11 a **26n + 11 Toffoli**; la pasada de 2n iteraciones ahorra 4n² y las variantes que hacen dos pasadas ahorran **8n²** (`mod_inv`, `mod_inv_folded`, `mod_div`). En la suma de puntos, cada `mod_div` ahorra 8n² y cada `mod_inv` también, así que `toffoli_point_addition` pasa de 316n² + 189n − 4 a **300n² + 189n − 4** con producto directo y división fusionada, de 580n² + 293n − 4 a 548n² + 293n − 4 con producto directo y Bennett, de 352n² + 227n + 8 a 336n² + 227n + 8 con producto estándar y fusión, y de 616n² + 331n + 8 a 584n² + 331n + 8 con Bennett y producto estándar.
+
+**Coste declarado.** Los qubits no cambian. Bajan los Toffoli, los `cx` y la profundidad medida. Suben las puertas `x` de Clifford (se complementan y descomplementan los n bits de `v` en cada comparación): a 256 bits, `mod_div` pasa de 55 034 a 579 322 `x` y `mod_inv_folded` de 46 874 a 571 162 `x`; los `cx` bajan de 15 732 480 a 14 681 856 en `mod_div`. Son puertas Clifford y no se presentan como un ahorro de T; la tabla las cuenta de forma explícita. La variante nueva es el mismo circuito para todo n y no cambia el número de qubits ni el esquema de Bennett.
+
+Recuento exacto de qubits, Toffoli, `cx`, `x` y profundidad medida módulo el mayor primo de n bits (`kaliski_comparison_markdown(kaliski_comparison_rows())`, regenerada por un test):
+
+| n | Variante | Kaliski | Qubits | Toffoli | CX | X | Profundidad Toffoli |
+|---:|---|---|---:|---:|---:|---:|---:|
+| 8 | `mod_inv` | `restoring` | 102 | 8 192 | 15 534 | 1 008 | 6 188 |
+| 8 | `mod_inv` | `shared` | 102 | 7 680 | 14 446 | 1 520 | 5 708 |
+| 8 | `mod_inv_folded` | `restoring` | 102 | 7 604 | 14 187 | 954 | 5 594 |
+| 8 | `mod_inv_folded` | `shared` | 102 | 7 092 | 13 099 | 1 466 | 5 114 |
+| 8 | `mod_div` | `restoring` | 110 | 8 572 | 16 112 | 1 066 | 6 450 |
+| 8 | `mod_div` | `shared` | 110 | 8 060 | 15 024 | 1 578 | 5 970 |
+| 16 | `mod_inv` | `restoring` | 198 | 32 000 | 60 106 | 2 588 | 23 889 |
+| 16 | `mod_inv` | `shared` | 198 | 29 952 | 55 882 | 4 636 | 21 905 |
+| 16 | `mod_inv_folded` | `restoring` | 198 | 29 540 | 54 471 | 2 424 | 21 418 |
+| 16 | `mod_inv_folded` | `shared` | 198 | 27 492 | 50 247 | 4 472 | 19 434 |
+| 16 | `mod_div` | `restoring` | 214 | 33 532 | 62 316 | 2 784 | 24 930 |
+| 16 | `mod_div` | `shared` | 214 | 31 484 | 58 092 | 4 832 | 22 946 |
+| 32 | `mod_inv` | `restoring` | 390 | 126 464 | 239 562 | 4 032 | 93 860 |
+| 32 | `mod_inv` | `shared` | 390 | 118 272 | 222 922 | 12 224 | 85 796 |
+| 32 | `mod_inv_folded` | `restoring` | 390 | 116 420 | 216 459 | 3 810 | 83 786 |
+| 32 | `mod_inv_folded` | `shared` | 390 | 108 228 | 199 819 | 12 002 | 75 722 |
+| 32 | `mod_div` | `restoring` | 422 | 132 604 | 248 792 | 4 306 | 97 986 |
+| 32 | `mod_div` | `shared` | 422 | 124 412 | 232 152 | 12 498 | 89 922 |
+
+Efecto en la estimación lógica exacta de 256 bits de [#237](https://github.com/clevervi/Umbral/issues/237) (`ecdlp_exact_estimate(256, kaliski="shared")` frente a la línea base, con 4 banderas, suma exacta, producto directo y división fusionada):
+
+| Variante | Kaliski | Qubits lógicos | Toffoli | T (7 por Toffoli) | Toffoli / base #237 |
+|---|---|---:|---:|---:|---:|
+| Exacta + producto directo #237 | `restoring` | 3342 | 1,07·10¹⁰ | 7,47·10¹⁰ | 1 |
+| Exacta + producto directo + Kaliski compartido #239 | `shared` | 3342 | 1,01·10¹⁰ | 7,09·10¹⁰ | 0,950 |
+
+El ahorro exacto es 538 968 064 Toffoli (514 sumas × 16n²), el 5,05 % del total de #237, con los mismos 3342 qubits lógicos. Queda pendiente para otra entrega reutilizar la diferencia `u−v`/`v−u` también en la resta controlada y explorar el Kaliski con un bit de historia y corrección por `k` (C3 de [#239](https://github.com/clevervi/Umbral/issues/239)).
+
+**Evidencia, por clase:**
+
+- *Exhaustivo* ([`tests/unit/test_kaliski_shared.py`](../../tests/unit/test_kaliski_shared.py), con `BatchSimulator`): todos los `x` de todos los primos menores que 2⁸ para `mod_inv_folded` y `mod_div` con `kaliski="shared"`; todos los pares `(x, z)` y `(x, y)` para los primos menores que 2⁶; la suma de puntos exacta completa sobre curvas sintéticas de 5, 7 y 13 con producto directo y división fusionada frente a `restoring`, incluidas las ancillas limpias y los casos excepcionales.
+- *Muestreado:* `mod_div` con un caso módulo el primo de secp256k1 con `kaliski="shared"`, frente al oráculo clásico; solo como módulo, sin claves ni curvas reales.
+- *Contado:* formas cerradas de Toffoli y qubits frente al contador en primos pequeños y a 256 bits en la suma exacta completa y en la estimación lógica; profundidad medida hasta 32 bits y tablas regeneradas por tests.
+- *Sin demostrar:* como en la línea base, la corrección de los componentes para todo n y la cota de 2n iteraciones de Kaliski no tienen prueba formal; la equivalencia del comparador se apoya en la identidad del complemento a uno y en la validación exhaustiva y muestreada.
 
 ## Suma de puntos controlada
 
