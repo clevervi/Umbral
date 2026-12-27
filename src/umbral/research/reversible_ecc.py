@@ -657,10 +657,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Con
     ``multiplication="direct"`` se sustituyen los tres productos controlados (dos productos y
     un cuadrado) por la versión directa: 580n² + 293n - 4 con Bennett y 316n² + 189n - 4 con
-    la división fusionada. Con ``kaliski="shared"`` (#239) cada pasada ahorra 8n² Toffoli:
-    584n² + 331n + 8 con Bennett, 336n² + 227n + 8 con fusión, 548n² + 293n - 4 con producto
-    directo y Bennett, y 300n² + 189n - 4 con producto directo y fusión. Los tests las comparan
-    con :func:`count_point_addition` y :func:`count_point_addition_complete`."""
+    la división fusionada. Con ``kaliski="shared"`` (#239/#248) cada pasada y la suma modular
+    compacta ahorran 16n² Toffoli en total: 552n² + 331n + 8 con Bennett, 320n² + 227n + 8 con
+    fusión, 516n² + 293n - 4 con producto directo y Bennett, y 284n² + 189n - 4 con producto
+    directo y fusión. Los tests las comparan con :func:`count_point_addition` y
+    :func:`count_point_addition_complete`."""
     if multiplication not in MULTIPLICATIONS:
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
@@ -669,11 +670,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     if request == "shared":
         if multiplication == "direct":
             if division == "fused":
-                return 300 * n * n + 189 * n - 4
-            return 548 * n * n + 293 * n - 4
+                return 284 * n * n + 189 * n - 4
+            return 516 * n * n + 293 * n - 4
         if division == "fused":
-            return 336 * n * n + 227 * n + 8
-        return 584 * n * n + 331 * n + 8
+            return 320 * n * n + 227 * n + 8
+        return 552 * n * n + 331 * n + 8
     if multiplication == "direct":
         if division == "fused":
             return 316 * n * n + 189 * n - 4

@@ -13,15 +13,19 @@ from umbral.research.ecdlp_toy import synthetic_curve
 from umbral.research.reversible_arithmetic import (
     BatchSimulator,
     BitSimulator,
+    DepthCounter,
     GateCounter,
     Machine,
     OperationName,
     QubitPool,
+    controlled_mod_add,
     count_operation,
     evaluate_operation,
     kaliski_comparison_markdown,
     kaliski_comparison_rows,
     largest_prime_below,
+    mod_add,
+    mod_add_constant,
     mod_div,
     mod_inv_folded,
     toffoli_depth,
@@ -178,8 +182,8 @@ def test_shared_complete_point_addition_saving_at_256_bits() -> None:
         p, 0, (3, 5), division="fused", multiplication="direct", kaliski="shared"
     )
     assert shared.qubits == base.qubits == 3342
-    assert base.toffoli - shared.toffoli == 16 * n * n
-    assert shared.toffoli == base.toffoli - 1_048_576
+    assert base.toffoli - shared.toffoli == 32 * n * n
+    assert shared.toffoli == base.toffoli - 2_097_152
     assert shared.cx < base.cx
     assert shared.x > base.x
 
@@ -189,8 +193,8 @@ def test_shared_estimation_and_unknown_method() -> None:
     shared = ecdlp_exact_estimate(256, kaliski="shared")
     assert shared.logical_qubits == base.logical_qubits == 3342
     assert base.toffoli == 10_673_705_496
-    assert shared.toffoli == 10_134_737_432
-    assert base.toffoli - shared.toffoli == 538_968_064
+    assert shared.toffoli == 9_595_769_368
+    assert base.toffoli - shared.toffoli == 1_077_936_128
     assert shared.toffoli < base.toffoli
     counter = GateCounter()
     m = Machine(counter, QubitPool())
@@ -201,6 +205,98 @@ def test_shared_estimation_and_unknown_method() -> None:
         mod_div(m, x, y, z, 3, kaliski="magic")  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValueError, match="Kaliski desconocido"):
         toffoli_formula("mod_div", 3, "magic")  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize("p", PRIMES_6)
+def test_compact_mod_add_every_pair_and_inverse(p: int) -> None:
+    n = p.bit_length()
+    xs = [a for a in range(p) for _ in range(p)]
+    ys = [b for _ in range(p) for b in range(p)]
+    sim = BatchSimulator(len(xs))
+    m = Machine(sim, QubitPool())
+    a, b = m.pool.register(n), m.pool.register(n + 1)
+    sim.write(a, xs)
+    sim.write(b, ys)
+    mod_add(m, a, b, p, compact=True)
+    assert sim.read(b) == [(x + y) % p for x, y in zip(xs, ys, strict=True)]
+    assert sim.read(a) == xs
+    assert sim.dirty == 0
+    mod_add(m, a, b, p, inverse=True, compact=True)
+    assert sim.read(b) == ys
+    assert sim.read(a) == xs
+    assert sim.dirty == 0
+
+
+@pytest.mark.parametrize("p", PRIMES_6)
+def test_compact_controlled_mod_add_every_input(p: int) -> None:
+    n = p.bit_length()
+    controls = [c for c in (0, 1) for _ in range(p * p)]
+    xs = [a for _ in (0, 1) for a in range(p) for _ in range(p)]
+    ys = [b for _ in (0, 1) for _ in range(p) for b in range(p)]
+    sim = BatchSimulator(len(controls))
+    m = Machine(sim, QubitPool())
+    c, a, b = m.pool.register(1), m.pool.register(n), m.pool.register(n + 1)
+    sim.write(c, controls)
+    sim.write(a, xs)
+    sim.write(b, ys)
+    controlled_mod_add(m, c[0], a, b, p, compact=True)
+    assert sim.read(b) == [
+        (b + control * a) % p for control, a, b in zip(controls, xs, ys, strict=True)
+    ]
+    assert sim.read(c) == controls
+    assert sim.read(a) == xs
+    assert sim.dirty == 0
+
+
+def test_compact_mod_add_constant() -> None:
+    for p in (5, 13, 251):
+        n = p.bit_length()
+        values = list(range(p))
+        for control in (None, 0, 1):
+            sim = BatchSimulator(len(values))
+            m = Machine(sim, QubitPool())
+            b = m.pool.register(n + 1)
+            sim.write(b, values)
+            if control is None:
+                mod_add_constant(m, p - 2, b, p, compact=True)
+                expected = [(v + p - 2) % p for v in values]
+            else:
+                c = m.pool.register(1)
+                sim.write(c, [control] * len(values))
+                mod_add_constant(m, p - 2, b, p, control=c[0], compact=True)
+                expected = [(v + control * (p - 2)) % p for v in values]
+            assert sim.read(b) == expected
+            assert sim.dirty == 0
+
+
+def test_compact_mod_add_counts_and_depth() -> None:
+    p = largest_prime_below(8)
+    n = p.bit_length()
+    counts: dict[bool, tuple[int, int, int, int, int]] = {}
+    for compact in (False, True):
+        counter = GateCounter()
+        m = Machine(counter, QubitPool())
+        a, b = m.pool.register(n), m.pool.register(n + 1)
+        mod_add(m, a, b, p, compact=compact)
+        depth = DepthCounter()
+        md = Machine(depth, QubitPool())
+        ad, bd = md.pool.register(n), md.pool.register(n + 1)
+        mod_add(md, ad, bd, p, compact=compact)
+        counts[compact] = (
+            m.pool.num_qubits,
+            counter.ccx_count,
+            counter.cx_count,
+            counter.x_count,
+            depth.depth,
+        )
+    base = counts[False]
+    compact = counts[True]
+    assert compact[0] == base[0]
+    assert base[1] == 10 * n + 4
+    assert compact[1] == 8 * n + 4
+    assert compact[2] < base[2]
+    assert compact[3] > base[3]
+    assert 0 < compact[4] < base[4]
 
 
 def test_kaliski_tables_are_current() -> None:
