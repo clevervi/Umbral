@@ -154,3 +154,11 @@ def test_published_tables_are_current() -> None:
 def test_invalid_registers() -> None:
     with pytest.raises(ValueError, match="n \\+ 1"):
         point_add_constant(Machine(GateCounter(), QubitPool()), 0, [1, 2, 3], [4, 5], (1, 1), 3)
+
+
+@pytest.mark.parametrize("p", [9, 15, 21])
+def test_composite_modulus_is_rejected(p: int) -> None:
+    with pytest.raises(ValueError, match="primo impar"):
+        count_point_addition(p, (1, 1))
+    with pytest.raises(ValueError, match="primo impar"):
+        build_point_addition(p, (1, 1), division="fused")

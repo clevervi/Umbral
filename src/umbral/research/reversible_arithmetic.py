@@ -64,10 +64,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Final, Literal, Protocol
 
 from umbral.engines.ir import Circuit, CircuitBuilder
-from umbral.research.arithmetic import is_prime, mod_inverse
+from umbral.research.arithmetic import (
+    MILLER_RABIN_BASES,
+    MILLER_RABIN_LIMIT,
+    is_prime,
+    mod_inverse,
+)
 
 __all__ = [
     "CONSTRUCTION",
@@ -429,10 +435,39 @@ def _check_distinct(*registers: Sequence[int]) -> None:
         raise ValueError("los registros comparten qubits")
 
 
+@lru_cache(maxsize=256)
+def _is_probable_prime(p: int) -> bool:
+    """Primalidad del módulo: exacta con :func:`is_prime` por debajo de
+    :data:`MILLER_RABIN_LIMIT` (todo lo que usan los tests de juguete) y fuerte probable primo
+    con las 13 bases de :data:`MILLER_RABIN_BASES` por encima. Los primos de 256 bits de los
+    tests son primos conocidos."""
+    if p < MILLER_RABIN_LIMIT:
+        return is_prime(p)
+    for base in MILLER_RABIN_BASES:
+        if p % base == 0:
+            return p == base
+    d, s = p - 1, 0
+    while d % 2 == 0:
+        d //= 2
+        s += 1
+    for base in MILLER_RABIN_BASES:
+        x = pow(base, d, p)
+        if x in (1, p - 1):
+            continue
+        for _ in range(s - 1):
+            x = x * x % p
+            if x == p - 1:
+                break
+        else:
+            return False
+    return True
+
+
 def _prime(p: object) -> int:
+    """Valida que ``p`` sea un primo impar ≥ 3 (exacto hasta ``MILLER_RABIN_LIMIT``)."""
     if isinstance(p, bool) or not isinstance(p, int):
         raise TypeError(f"p debe ser int; recibido {type(p).__name__}")
-    if p < 3 or p % 2 == 0:
+    if p < 3 or p % 2 == 0 or not _is_probable_prime(p):
         raise ValueError(f"p debe ser un primo impar ≥ 3; recibido {p}")
     return p
 
@@ -635,9 +670,10 @@ def mod_mul(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     se omite (z vale 0). Con ``inverse`` borra el producto (z ← 0). Si x e y son el mismo
     registro, es el cuadrado (:func:`mod_square`). 16n² + 4n - 4 Toffoli.
     """
+    _prime(p)
     n = len(x)
-    if len(y) != n or len(z) != n + 1:
-        raise ValueError(f"mod_mul necesita x, y de n qubits y z de n + 1 (n = {n})")
+    if n < 1 or len(y) != n or len(z) != n + 1 or p >> n:
+        raise ValueError(f"mod_mul necesita p < 2ⁿ, x, y de n qubits y z de n + 1 (n = {n})")
     _check_distinct(x, z)
     _check_distinct(y, z)
     steps: list[Step] = []
