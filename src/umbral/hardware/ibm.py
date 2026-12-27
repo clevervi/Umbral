@@ -29,6 +29,7 @@ import importlib
 import importlib.util
 import math
 import os
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -198,7 +199,29 @@ class QiskitIBMSdk:
         else:
             layout = initial = tuple(range(n))
         ops = {str(name): int(count) for name, count in isa.count_ops().items()}
-        return Transpiled(isa, str(qasm3.dumps(isa)), layout, int(isa.depth()), ops, initial)
+        qasm3_text = _delays_in_seconds(str(qasm3.dumps(isa)), backend)
+        return Transpiled(isa, qasm3_text, layout, int(isa.depth()), ops, initial)
+
+
+def _delays_in_seconds(qasm3_text: str, backend: Any) -> str:
+    """Convierte ``delay[Ndt]`` a segundos con el ``dt`` del backend.
+
+    Qiskit serializa las esperas en unidades de muestreo ``dt``; la predicción con ruido lee
+    el QASM 3 y necesita la duración física en segundos. El ``payload`` que se envía conserva
+    la instrucción ISA original.
+    """
+    dt = getattr(backend, "dt", None)
+    if isinstance(dt, bool) or not isinstance(dt, int | float) or not math.isfinite(dt):
+        return qasm3_text
+    if dt <= 0.0 or "dt]" not in qasm3_text:
+        return qasm3_text
+    factor = float(dt)
+
+    def replace(match: re.Match[str]) -> str:
+        seconds = float(match.group(1)) * factor
+        return f"delay[{seconds!r}s]"
+
+    return re.sub(r"delay\[(\d+(?:\.\d+)?)dt\]", replace, qasm3_text)
 
 
 def _utc_now() -> str:

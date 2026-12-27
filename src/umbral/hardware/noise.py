@@ -131,6 +131,8 @@ def _parse(qiskit: Any, transpiled_qasm3: str) -> _Parsed:
             duration = getattr(instruction.operation, "duration", None)
             if isinstance(duration, bool) or not isinstance(duration, int | float):
                 raise NoisePredictionError("delay sin duración legible")
+            if getattr(instruction.operation, "unit", "s") != "s":
+                raise NoisePredictionError("delay debe estar en segundos, no en dt")
             if len(qubits) != 1 or not math.isfinite(float(duration)) or float(duration) <= 0.0:
                 raise NoisePredictionError("delay con qubits o duración no admitidos")
         ops.append((name, qubits, instruction.operation))

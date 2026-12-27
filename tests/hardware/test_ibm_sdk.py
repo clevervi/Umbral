@@ -90,6 +90,8 @@ def test_transpile_supports_explicit_delay_through_qasm3() -> None:
     transpiled = QiskitIBMSdk().transpile(circuit, backend)
     assert len(transpiled.layout) == 1
     assert transpiled.ops.get("delay", 0) == 1
+    assert "delay[1.884e-06s]" in transpiled.qasm3
+    assert "dt]" not in transpiled.qasm3
 
 
 def test_one_job_with_several_pubs_keeps_their_order() -> None:
