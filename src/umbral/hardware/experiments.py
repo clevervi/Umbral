@@ -15,10 +15,9 @@ experimentos que aún no se pueden enviar, porque su etapa no está aprobada o p
 como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral qpu predict``)
 hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
 (#104) con la del run 48702537154, ``qft_qpe`` (#89) con la del run 48723892632 y
-``ecdlp_toy`` (#91) con la del run 48778395580 y ``reversible_pieces`` (#135) con la del run
-48915674143. ``error_sources_idle`` (#140/#214) se aprobó con la predicción del run
-52104459901; queda un candidato real, ``error_sources_gates``, pendiente de autorización y
-predicción para enviar.
+``ecdlp_toy`` (#91) con la del run 48778395580, ``reversible_pieces`` (#135) con la del run
+48915674143, ``error_sources_idle`` (#140/#214) con la del run 52104459901 y
+``error_sources_gates`` (#140/#214) con la del run 52106281853. Hoy no hay candidatos.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -749,24 +748,23 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             idle_params(),
             candidate=False,
         ),
+        "error_sources_gates": _error_sources(
+            "error_sources_gates",
+            GATES_EXPERIMENT_ID,
+            "P7 de #140: amplificación de sx y de cz por arista en 16 circuitos, sin mitigación",
+            gate_circuits(),
+            gate_params(),
+            layout_reference=4,
+            candidate=False,
+        ),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
-CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
-    approved=False,
-    error_sources_gates=_error_sources(
-        "error_sources_gates",
-        GATES_EXPERIMENT_ID,
-        "P7 de #140: amplificación de sx y de cz por arista en 16 circuitos, sin mitigación",
-        gate_circuits(),
-        gate_params(),
-        layout_reference=4,
-    ),
-)
+CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(approved=False)
 """Experimentos candidatos (solo ``predict`` hasta que un PR publique su predicción y los
-apruebe): queda ``error_sources_gates`` de P7 de #140; ``error_sources_idle`` se aprobó con su
-predicción del run 52104459901."""
+apruebe): ninguno; ``error_sources_idle`` se aprobó con el run 52104459901 y
+``error_sources_gates`` con el run 52106281853."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
