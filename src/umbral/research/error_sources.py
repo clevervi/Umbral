@@ -16,14 +16,19 @@ from umbral.core.contracts import JSONValue
 from umbral.engines.ir import Circuit, CircuitBuilder
 
 __all__ = [
+    "COHERENCE_DELAYS_S",
     "CZ_COUNTS",
+    "CZ_PHASE_COUNTS",
     "DURATIONS_S",
     "EDGES",
+    "FOLLOWUP_EXPERIMENT_ID",
     "GATES_EXPERIMENT_ID",
     "IDLE_EXPERIMENT_ID",
     "QUBITS",
     "SX_LAYERS",
     "ErrorSourceCircuit",
+    "followup_circuits",
+    "followup_params",
     "gate_circuits",
     "gate_params",
     "idle_circuits",
@@ -51,6 +56,13 @@ CZ_COUNTS: Final[tuple[int, ...]] = (2, 4, 8)
 
 IDLE_EXPERIMENT_ID: Final = "error_sources_idle.v1"
 GATES_EXPERIMENT_ID: Final = "error_sources_gates.v1"
+FOLLOWUP_EXPERIMENT_ID: Final = "error_sources_followup.v1"
+
+COHERENCE_DELAYS_S: Final[tuple[float, ...]] = (0.0, 10e-6, 20e-6, 40e-6)
+"""Duración total de la espera en los circuitos de coherencia (Ramsey y eco)."""
+
+CZ_PHASE_COUNTS: Final[tuple[int, ...]] = (4, 12, 24)
+"""Aplicaciones pares de ``cz`` en los circuitos sensibles a la fase."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,6 +236,113 @@ def gate_circuits() -> tuple[ErrorSourceCircuit, ...]:
     return tuple(circuits)
 
 
+def _ramsey_circuit(basis: str, delay_s: float) -> ErrorSourceCircuit:
+    label = f"{delay_s * 1e6:g}us"
+    name = f"ramsey_{basis}_{label}"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    for q in range(QUBITS):
+        b.h(q)
+        if basis == "y":
+            b.gate("s", q)
+    b.barrier(*range(QUBITS))
+    if delay_s > 0.0:
+        for q in range(QUBITS):
+            b.delay(q, delay_s)
+        b.barrier(*range(QUBITS))
+    for q in range(QUBITS):
+        if basis == "y":
+            b.gate("sdg", q)
+        b.h(q)
+    _measure_all(b)
+    return ErrorSourceCircuit(
+        name,
+        "coherence",
+        "00000",
+        {"kind": f"ramsey_{basis}", "delay_s": delay_s},
+        b.build(),
+    )
+
+
+def _echo_followup_circuit(delay_s: float) -> ErrorSourceCircuit:
+    label = f"{delay_s * 1e6:g}us"
+    name = f"echo_x_{label}"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    for q in range(QUBITS):
+        b.h(q)
+    b.barrier(*range(QUBITS))
+    if delay_s > 0.0:
+        for q in range(QUBITS):
+            b.delay(q, delay_s / 2.0)
+        b.barrier(*range(QUBITS))
+    for q in range(QUBITS):
+        b.x(q)
+    b.barrier(*range(QUBITS))
+    if delay_s > 0.0:
+        for q in range(QUBITS):
+            b.delay(q, delay_s / 2.0)
+        b.barrier(*range(QUBITS))
+    for q in range(QUBITS):
+        b.h(q)
+    _measure_all(b)
+    return ErrorSourceCircuit(
+        name,
+        "coherence",
+        "00000",
+        {"kind": "hahn_echo_x", "delay_s": delay_s},
+        b.build(),
+    )
+
+
+def _layout_chain_circuit() -> ErrorSourceCircuit:
+    name = "layout_chain"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    for first, second in EDGES:
+        b.gate("cz", first, second)
+        b.barrier(*range(QUBITS))
+    _measure_all(b)
+    return ErrorSourceCircuit(name, "layout", "00000", {"kind": "layout_chain"}, b.build())
+
+
+def _phase_circuit(edge_index: int, cz_count: int) -> ErrorSourceCircuit:
+    control, target = EDGES[edge_index]
+    name = f"phase_e{edge_index}_{cz_count}"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    b.h(control)
+    b.x(target)
+    b.barrier(*range(QUBITS))
+    for _ in range(cz_count):
+        b.gate("cz", control, target)
+        b.barrier(*range(QUBITS))
+    b.h(control)
+    _measure_all(b)
+    ideal = "".join("1" if q == target else "0" for q in range(QUBITS))
+    return ErrorSourceCircuit(
+        name,
+        "cz_phase",
+        ideal,
+        {
+            "kind": "cz_phase",
+            "edge": edge_index,
+            "cz_count": cz_count,
+            "control": control,
+            "target": target,
+        },
+        b.build(),
+    )
+
+
+def followup_circuits() -> tuple[ErrorSourceCircuit, ...]:
+    """P7c: Ramsey X/Y y eco X a 0/10/20/40 µs, y fase de ``cz`` en 4 aristas x 3 longitudes."""
+    circuits: list[ErrorSourceCircuit] = []
+    for basis in ("x", "y"):
+        circuits.extend(_ramsey_circuit(basis, delay) for delay in COHERENCE_DELAYS_S)
+    circuits.extend(_echo_followup_circuit(delay) for delay in COHERENCE_DELAYS_S)
+    circuits.append(_layout_chain_circuit())
+    for edge_index in range(len(EDGES)):
+        circuits.extend(_phase_circuit(edge_index, count) for count in CZ_PHASE_COUNTS)
+    return tuple(circuits)
+
+
 def _params(circuits: tuple[ErrorSourceCircuit, ...]) -> dict[str, JSONValue]:
     return {
         "criterion": "error_sources.v1",
@@ -247,3 +366,8 @@ def idle_params() -> dict[str, JSONValue]:
 def gate_params() -> dict[str, JSONValue]:
     """Parámetros públicos del lote de puertas."""
     return _params(gate_circuits())
+
+
+def followup_params() -> dict[str, JSONValue]:
+    """Parámetros públicos del lote de coherencia y fase."""
+    return _params(followup_circuits())
