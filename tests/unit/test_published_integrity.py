@@ -16,7 +16,7 @@ def test_published_hardware_runs_and_predictions_verify_cleanly() -> None:
     hw_count, pr_count, errors = vpe.verify_repository(ROOT)
     assert errors == []
     assert hw_count == 12
-    assert pr_count == 9
+    assert pr_count == 10
     assert vpe.main(["--repo-root", str(ROOT)]) == 0
 
 
