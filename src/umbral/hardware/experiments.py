@@ -171,6 +171,7 @@ class HardwareExperiment:
     candidate: bool = False
     readout_mitigation: bool = True
     job_options: JobOptions = field(default_factory=JobOptions)
+    layout_reference: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
@@ -180,6 +181,11 @@ class HardwareExperiment:
         if not 1 <= self.max_qubits <= PREDICT_MAX_QUBITS:
             raise ValueError(
                 f"{self.key}: max_qubits={self.max_qubits} fuera de [1, {PREDICT_MAX_QUBITS}]"
+            )
+        if self.layout_reference is not None and not 0 <= self.layout_reference < len(self.batch):
+            raise ValueError(
+                f"{self.key}: layout_reference={self.layout_reference} fuera del lote de "
+                f"{len(self.batch)} circuitos"
             )
 
     @property
@@ -602,12 +608,14 @@ def _pieces(key: str, families: Sequence[_PieceFamily], description: str) -> Har
     )
 
 
-def _error_sources(
+def _error_sources(  # noqa: PLR0913 - lote, parámetros y referencia de layout explícitos
     key: str,
     experiment_id: str,
     description: str,
     items: tuple[ErrorSourceCircuit, ...],
     params: Mapping[str, JSONValue],
+    *,
+    layout_reference: int | None = None,
 ) -> HardwareExperiment:
     """Candidato de P7 (#140): lote determinista de caracterización por fuente de error."""
 
@@ -630,6 +638,7 @@ def _error_sources(
         max_qubits=MAX_QUBITS,
         candidate=True,
         readout_mitigation=False,
+        layout_reference=layout_reference,
     )
 
 
@@ -749,6 +758,7 @@ CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
         "P7 de #140: amplificación de sx y de cz por arista en 16 circuitos, sin mitigación",
         gate_circuits(),
         gate_params(),
+        layout_reference=4,
     ),
 )
 """Experimentos candidatos (solo ``predict`` hasta que un PR publique su predicción y los

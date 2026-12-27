@@ -679,14 +679,20 @@ def select_backend_and_layout(  # noqa: PLR0913 - parámetros explícitos y keyw
     backend_name: str | None = None,
     optimization_level: int = 3,
     max_candidates: int = MAX_CANDIDATES_PER_BACKEND,
+    reference_index: int | None = None,
 ) -> SelectionOutcome:
     """Elige backend y layout inicial compartido maximizando el producto de fidelidades.
 
     Evalúa hasta ``max_candidates`` layouts candidatos guiados por calibración más el layout por
     defecto del transpilador en cada backend operativo (o solo en ``backend_name`` si se pide),
-    sin enviar jobs ni gastar cuota.
+    sin enviar jobs ni gastar cuota. Si ``reference_index`` no es ``None``, ese circuito del lote
+    fija el layout; si no, se elige el más ancho y con más operaciones.
     """
-    ref_index = _reference_index(circuits)
+    if reference_index is not None and not 0 <= reference_index < len(circuits):
+        raise ValueError(
+            f"reference_index={reference_index} fuera del lote de {len(circuits)} circuitos"
+        )
+    ref_index = _reference_index(circuits) if reference_index is None else reference_index
     ref_circuit = circuits[ref_index]
     targets = _target_backends(provider, backends, backend_name, ref_circuit.num_qubits)
     scored: list[_Evaluated] = []
