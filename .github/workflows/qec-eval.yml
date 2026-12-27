@@ -38,26 +38,6 @@ jobs:
       - name: Instalar extra qec desde lock
         run: uv sync --locked --extra qec
 
-      - name: P2c reference tables (temporary)
-        run: |
-          uv run --locked python - <<'PY'
-          import json
-          from pathlib import Path
-          from umbral.research import qec
-
-          root = Path("docs/research")
-          pred = json.loads((root / "noise-predictions/noise-prediction-01a263a9-6970-722b-a322-74f4b44626d9.json").read_text(encoding="utf-8"))
-          run = json.loads((root / "hardware-runs/hardware-run-01a263c6-5dd3-7470-b48e-7f4a01393b9a.json").read_text(encoding="utf-8"))
-          scenarios = qec.error_class_scenarios(pred, run)
-          by_name = {s.name: s for s in scenarios}
-          iso = qec.run_error_class_simulation(pred, run, scenarios=(by_name["low_b"], by_name["high_b"]), classes=("reposo", "spam_un_qubit", "dos_qubits"))
-          comb = qec.run_error_class_simulation(pred, run, classes=("combinado",))
-          print("===ISOLATED===")
-          print(qec.error_class_results_markdown(iso))
-          print("===COMBINED===")
-          print(qec.error_class_results_markdown(comb))
-          PY
-
       - name: Pruebas de corrección QEC (Stim + PyMatching)
         run: uv run --locked pytest tests/correctness/test_qec.py -ra
 

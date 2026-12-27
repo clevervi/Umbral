@@ -6,6 +6,8 @@ Se salta automáticamente si falta el extra opcional ``qec`` (``stim`` + ``pymat
 from __future__ import annotations
 
 import json
+import math
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -231,7 +233,39 @@ def test_p2c_injects_only_active_classes_at_expected_locations() -> None:
                 assert instructions[idx - 1].name == "CX"
 
 
-def test_p2c_reference_values_and_docs_tables_are_reproducible(
+P2C_DOC_CLASSES: dict[str, ErrorClassKind] = {
+    "Reposo (clase 0)": "reposo",
+    "SPAM + H (clase 1)": "spam_un_qubit",
+    "CZ (clase 2)": "dos_qubits",
+    "Combinado (0+1+2)": "combinado",
+}
+
+
+def _doc_result_rows(
+    doc: str,
+) -> dict[tuple[str, ErrorClassKind, int], tuple[int, int, int, int]]:
+    rows: dict[tuple[str, ErrorClassKind, int], tuple[int, int, int, int]] = {}
+    for line in doc.splitlines():
+        if not (line.startswith("| `low_") or line.startswith("| `high_")):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if len(cells) != 8 or cells[1] not in P2C_DOC_CLASSES:
+            continue
+        scenario = cells[0].strip("`")
+        kind = P2C_DOC_CLASSES[cells[1]]
+        distance = int(cells[2])
+        rounds = int(cells[3])
+        errors_text, shots_text = cells[4].split("/")
+        errors = int(errors_text.strip())
+        shots = int(shots_text.strip().replace(" ", ""))
+        seed = int(cells[7])
+        key = (scenario, kind, distance)
+        assert key not in rows
+        rows[key] = (rounds, errors, shots, seed)
+    return rows
+
+
+def test_p2c_rerun_is_statistically_consistent_with_docs(
     p2c_reference: dict[str, Any],
 ) -> None:
     isolated = p2c_reference["isolated"]
@@ -242,43 +276,34 @@ def test_p2c_reference_values_and_docs_tables_are_reproducible(
     assert all(point.rounds == point.distance for point in index.values())
     assert all(point.seed == P2C_BASE_SEED + point.distance for point in index.values())
 
-    isolated_expected = {
-        "low_b": {
-            "reposo": (40, 3, 0),
-            "spam_un_qubit": (19, 1, 0),
-            "dos_qubits": (21, 3, 0),
-        },
-        "high_b": {
-            "reposo": (2847, 2378, 1736),
-            "spam_un_qubit": (607, 284, 101),
-            "dos_qubits": (287, 207, 123),
-        },
-    }
-    for scenario, by_class in isolated_expected.items():
-        for active_class, counts in by_class.items():
-            kind = cast(ErrorClassKind, active_class)
-            actual = tuple(
-                index[(scenario, kind, distance)].logical_errors for distance in (3, 5, 7)
-            )
-            assert actual == counts
+    rows = _doc_result_rows(QEC_DOC.read_text(encoding="utf-8"))
+    assert set(rows) == set(index)
+    for key, point in index.items():
+        doc_rounds, doc_errors, doc_shots, doc_seed = rows[key]
+        assert doc_rounds == point.rounds
+        assert doc_shots == point.shots
+        assert doc_seed == point.seed
+        # Stim no garantiza las mismas muestras entre plataformas o compiladores; se
+        # admite dispersión estadística de 4 sigma y la coincidencia literal se exige
+        # en Linux, donde corre qec-eval y se generaron las tablas de referencia.
+        sigma = math.sqrt(max(1.0, float(doc_errors + point.logical_errors)))
+        assert abs(doc_errors - point.logical_errors) <= 4.0 * sigma
+        assert math.isclose(point.logical_error_rate, point.logical_errors / point.shots)
 
-    combined_expected = {
-        "low_a": (226, 78, 27),
-        "high_a": (5985, 8194, 10006),
-        "low_b": (281, 93, 47),
-        "high_b": (8057, 11781, 14605),
-        "low_c": (488, 267, 99),
-        "high_c": (11973, 18059, 21809),
-    }
-    for scenario, counts in combined_expected.items():
-        actual = tuple(
-            index[(scenario, "combinado", distance)].logical_errors for distance in (3, 5, 7)
-        )
-        assert actual == counts
 
+@pytest.mark.skipif(
+    sys.platform != "linux",
+    reason=(
+        "Stim no garantiza muestras idénticas entre plataformas; "
+        "la referencia literal se generó en Linux (qec-eval)"
+    ),
+)
+def test_p2c_linux_reference_tables_match_docs_literally(
+    p2c_reference: dict[str, Any],
+) -> None:
     doc = QEC_DOC.read_text(encoding="utf-8")
-    assert error_class_results_markdown(isolated) in doc
-    assert error_class_results_markdown(combined) in doc
+    assert error_class_results_markdown(p2c_reference["isolated"]) in doc
+    assert error_class_results_markdown(p2c_reference["combined"]) in doc
 
 
 def test_p2c_interpretation_suppression_and_combination(
