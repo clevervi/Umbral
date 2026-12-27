@@ -121,12 +121,12 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_are_approved_and_rb_is_prediction_only() -> None:
-    assert list(CANDIDATES) == ["error_sources_rb"]
+def test_error_sources_are_approved() -> None:
+    assert not CANDIDATES
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
     followup = EXPERIMENTS["error_sources_followup"]
-    rb = CANDIDATES["error_sources_rb"]
+    rb = EXPERIMENTS["error_sources_rb"]
     assert PREDICTABLE["error_sources_idle"] is idle
     assert PREDICTABLE["error_sources_gates"] is gates
     assert PREDICTABLE["error_sources_followup"] is followup
@@ -135,21 +135,16 @@ def test_error_sources_are_approved_and_rb_is_prediction_only() -> None:
     assert gates.experiment_id == GATES_EXPERIMENT_ID
     assert followup.experiment_id == FOLLOWUP_EXPERIMENT_ID
     assert rb.experiment_id == RB_EXPERIMENT_ID
-    assert idle.approved
-    assert gates.approved
-    assert followup.approved
-    assert not rb.approved
     for experiment in (idle, gates, followup, rb):
+        assert experiment.approved
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
         assert get_predictable(experiment.key) is experiment
-    for experiment in (idle, gates, followup):
         assert get_experiment(experiment.key) is experiment
-    with pytest.raises(ValueError, match="no permitido"):
-        get_experiment("error_sources_rb")
-    with pytest.raises(PlanNotAllowedError, match="es candidato"):
-        submission_limits(rb, 2048)
+    assert submission_limits(rb, 2048).shots == 2048
+    with pytest.raises(PlanNotAllowedError, match="no admite mitigación"):
+        submission_limits(rb, 2048, mitigation="m3")
 
 
 def test_error_sources_reject_readout_mitigation_when_approved() -> None:
