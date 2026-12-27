@@ -53,12 +53,11 @@ def test_sparse_simulator_matches_reference_engine() -> None:
     assert output.probabilities is not None
     ideal = ideal_distribution(instance)  # type: ignore[arg-type]
     keys = set(probabilities) | set(output.probabilities) | set(ideal)
-    assert max(
-        abs(probabilities.get(key, 0.0) - output.probabilities.get(key, 0.0)) for key in keys
-    ) <= 1e-12
-    assert max(
-        abs(probabilities.get(key, 0.0) - ideal.get(key, 0.0)) for key in keys
-    ) <= 1e-12
+    assert (
+        max(abs(probabilities.get(key, 0.0) - output.probabilities.get(key, 0.0)) for key in keys)
+        <= 1e-12
+    )
+    assert max(abs(probabilities.get(key, 0.0) - ideal.get(key, 0.0)) for key in keys) <= 1e-12
 
 
 @pytest.mark.parametrize(
@@ -88,9 +87,7 @@ def test_circuit_recovers_synthetic_scalar(
     assert abs(sum(probabilities.values()) - 1.0) <= TOL
     ideal = ideal_distribution(instance)
     keys = set(probabilities) | set(ideal)
-    assert max(
-        abs(probabilities.get(key, 0.0) - ideal.get(key, 0.0)) for key in keys
-    ) <= TOL
+    assert max(abs(probabilities.get(key, 0.0) - ideal.get(key, 0.0)) for key in keys) <= TOL
     recovered = sum(
         probability
         for outcome, probability in probabilities.items()
@@ -125,9 +122,7 @@ def test_counter_matches_built_circuit(division: DivisionMethod) -> None:
     assert ops.get("measure", 0) == resources.measurements
     assert resources.point_additions <= 2 * instance.exponent_qubits
     assert resources.t_gates == 7 * resources.toffoli
-    assert resources.data_qubits == 2 * instance.exponent_qubits + 1 + 2 * (
-        instance.field_bits + 1
-    )
+    assert resources.data_qubits == 2 * instance.exponent_qubits + 1 + 2 * (instance.field_bits + 1)
 
 
 def test_instance_validation() -> None:
@@ -138,9 +133,7 @@ def test_instance_validation() -> None:
         ReversibleEcdlpInstance(curve, generator, instance.target, 1)
     assert MAX_FIELD_PRIME == 61
     with pytest.raises(ValueError, match="p ≤"):
-        ReversibleEcdlpInstance(
-            EllipticCurve(67, 1, 1), generator, instance.target, 2
-        )
+        ReversibleEcdlpInstance(EllipticCurve(67, 1, 1), generator, instance.target, 2)
     # target fuera del subgrupo: usa una curva con cofactor (p = 11, orden de G = 7).
     curve2 = EllipticCurve(11, 1, 1)
     generator2 = (0, 1)

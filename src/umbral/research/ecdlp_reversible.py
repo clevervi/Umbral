@@ -135,9 +135,7 @@ class ReversibleEcdlpInstance:
             )
         order = self.curve.point_order(generator)
         if 1 << t < order:
-            raise ValueError(
-                f"2^t = {1 << t} debe ser ≥ ord(G) = {order} para estimar la fase"
-            )
+            raise ValueError(f"2^t = {1 << t} debe ser ≥ ord(G) = {order} para estimar la fase")
         if ecdlp_brute_force(self.curve, generator, target).logarithm is None:
             raise ValueError(f"target = {target} no pertenece a ⟨generator⟩")
 
@@ -162,10 +160,7 @@ class ReversibleEcdlpInstance:
     @property
     def name(self) -> str:
         c, (gx, gy), (qx, qy) = self.curve, self.generator, self.target
-        return (
-            f"ecdlp_rev_p{c.prime}_a{c.a}_b{c.b}_P{gx}_{gy}_Q{qx}_{qy}"
-            f"_t{self.exponent_qubits}"
-        )
+        return f"ecdlp_rev_p{c.prime}_a{c.a}_b{c.b}_P{gx}_{gy}_Q{qx}_{qy}_t{self.exponent_qubits}"
 
     def to_params(self) -> dict[str, int]:
         c = self.curve
@@ -400,9 +395,7 @@ def _apply_sparse_gate(
         controls, target = qubits[:-1], qubits[-1]
         mask = 1 << target
         return {
-            state ^ mask
-            if all((state >> c) & 1 for c in controls)
-            else state: amp
+            state ^ mask if all((state >> c) & 1 for c in controls) else state: amp
             for state, amp in support.items()
         }
     if gate.gate in ("p", "cp"):
@@ -455,19 +448,13 @@ def sparse_measurement_probabilities(
             raise ValueError("el simulador disperso no admite reset")
     if require_zero:
         dirty = next(
-            (
-                state
-                for state in support
-                if any((state >> q) & 1 for q in require_zero)
-            ),
+            (state for state in support if any((state >> q) & 1 for q in require_zero)),
             None,
         )
         if dirty is not None:
             raise AssertionError(f"ancillas sucias en el soporte final: estado {dirty:#x}")
     measurements = [
-        (ins.qubit, ins.clbit)
-        for ins in circuit.instructions
-        if isinstance(ins, Measure)
+        (ins.qubit, ins.clbit) for ins in circuit.instructions if isinstance(ins, Measure)
     ]
     probabilities: dict[str, float] = {}
     for state, amp in support.items():
@@ -485,9 +472,7 @@ def ideal_distribution(instance: ReversibleEcdlpInstance) -> dict[str, float]:
     return logarithm_distribution(instance.order, instance.logarithm, instance.exponent_qubits)
 
 
-def recover_logarithm(
-    instance: ReversibleEcdlpInstance, c: int, d: int
-) -> int | None:
+def recover_logarithm(instance: ReversibleEcdlpInstance, c: int, d: int) -> int | None:
     """Postprocesado de una medida (c, d), aceptado solo si k'·G = Q."""
     candidate = candidate_logarithm(c, d, instance.order, instance.exponent_qubits)
     if candidate is None:
@@ -507,9 +492,7 @@ def success_probability(instance: ReversibleEcdlpInstance) -> float:
     )
 
 
-def sample_counts(
-    probabilities: Mapping[str, float], shots: int, seed: int = 0
-) -> dict[str, int]:
+def sample_counts(probabilities: Mapping[str, float], shots: int, seed: int = 0) -> dict[str, int]:
     """Muestrea ``shots`` medidas de una distribución, con semilla reproducible."""
     if shots < 1:
         raise ValueError("shots debe ser ≥ 1")
