@@ -92,7 +92,7 @@ def test_parameters_schema_matches_limits() -> None:
 def test_closed_list() -> None:
     assert tuple(EXPERIMENTS) == (
         "bell", "ghz3", "ghz5", "ghz_sizes", "ghz8", "ghz_parity", "qft_qpe", "ecdlp_toy",
-        "reversible_pieces", "error_sources_idle",
+        "reversible_pieces", "error_sources_idle", "error_sources_gates",
     )  # fmt: skip
     ids = {
         "ghz_parity": "ghz_parity.v1",
@@ -100,6 +100,7 @@ def test_closed_list() -> None:
         "ecdlp_toy": "ecdlp_toy.v1",
         "reversible_pieces": "reversible_pieces.v1",
         "error_sources_idle": "error_sources_idle.v1",
+        "error_sources_gates": "error_sources_gates.v1",
     }
     for key, experiment in EXPERIMENTS.items():
         assert experiment.key == key

@@ -111,32 +111,28 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_idle_is_approved_and_gates_is_prediction_only() -> None:
-    assert list(CANDIDATES) == ["error_sources_gates"]
+def test_error_sources_are_approved() -> None:
+    assert not CANDIDATES
     idle = EXPERIMENTS["error_sources_idle"]
-    gates = CANDIDATES["error_sources_gates"]
+    gates = EXPERIMENTS["error_sources_gates"]
     assert PREDICTABLE["error_sources_idle"] is idle
     assert PREDICTABLE["error_sources_gates"] is gates
     assert idle.experiment_id == IDLE_EXPERIMENT_ID
     assert gates.experiment_id == GATES_EXPERIMENT_ID
     assert idle.approved
-    assert not gates.approved
+    assert gates.approved
     for experiment in (idle, gates):
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
         assert get_predictable(experiment.key) is experiment
-    assert get_experiment("error_sources_idle") is idle
-    with pytest.raises(ValueError, match="no permitido"):
-        get_experiment("error_sources_gates")
-    with pytest.raises(PlanNotAllowedError, match="es candidato"):
-        submission_limits(gates, 1024)
+        assert get_experiment(experiment.key) is experiment
 
 
 def test_error_sources_reject_readout_mitigation_when_approved() -> None:
     for experiment in (
         EXPERIMENTS["error_sources_idle"],
-        replace(CANDIDATES["error_sources_gates"], candidate=False),
+        EXPERIMENTS["error_sources_gates"],
     ):
         assert experiment.approved
         assert submission_limits(experiment, 1024).shots == 1024
@@ -146,9 +142,9 @@ def test_error_sources_reject_readout_mitigation_when_approved() -> None:
     assert experiment.batch[0].validator({"00000": 10}, {"00000": 1.0}).verdict.status == "pass"
 
 
-def test_gates_candidate_uses_full_chain_layout_reference() -> None:
+def test_gates_experiment_uses_full_chain_layout_reference() -> None:
     idle = EXPERIMENTS["error_sources_idle"]
-    gates = CANDIDATES["error_sources_gates"]
+    gates = EXPERIMENTS["error_sources_gates"]
     assert idle.layout_reference is None
     assert gates.layout_reference == 4
     reference = gates.circuits()[gates.layout_reference]
