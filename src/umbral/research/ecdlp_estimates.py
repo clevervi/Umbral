@@ -337,7 +337,7 @@ def ecdlp_kaliski_markdown(n: int = 256) -> str:
             ecdlp_exact_estimate(n, division="fused", multiplication="direct"),
         ),
         (
-            "Exacta + producto directo + Kaliski compartido #239/#248/#250",
+            "Exacta + producto directo + Kaliski compartido #239/#248/#250/#254",
             ecdlp_exact_estimate(n, division="fused", multiplication="direct", kaliski="shared"),
         ),
     ]
