@@ -123,6 +123,7 @@ def predict(
         circuits,
         backend_name=backend_name,
         optimization_level=level,
+        reference_index=experiment.layout_reference,
     )
     backend = selection.backend
     compiled, initial_layout = compile_batch(

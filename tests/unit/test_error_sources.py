@@ -138,6 +138,18 @@ def test_error_sources_reject_readout_mitigation_when_approved() -> None:
     assert experiment.batch[0].validator({"00000": 10}, {"00000": 1.0}).verdict.status == "pass"
 
 
+def test_gates_candidate_uses_full_chain_layout_reference() -> None:
+    idle = CANDIDATES["error_sources_idle"]
+    gates = CANDIDATES["error_sources_gates"]
+    assert idle.layout_reference is None
+    assert gates.layout_reference == 4
+    reference = gates.circuits()[gates.layout_reference]
+    edges = {tuple(sorted(op.qubits)) for op in reference.operations if op.gate == "cz"}
+    assert edges == set(EDGES)
+    with pytest.raises(ValueError, match="layout_reference"):
+        replace(idle, layout_reference=24)
+
+
 def test_reference_and_stim_ignore_delay_and_barrier() -> None:
     pytest.importorskip("stim")
     circuit = (
