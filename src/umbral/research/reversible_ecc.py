@@ -147,6 +147,7 @@ def _divide(  # noqa: PLR0913, PLR0917 - registros, módulo y opciones
     """Paso que hace λ ← y/x con λ a 0 (0 si x = 0). Su inverso borra λ si vale y/x."""
     n = len(x) - 1
     request = _check_kaliski(kaliski)
+    compact = request == "shared"
 
     def step(inv: bool) -> None:
         if division == "fused":
@@ -156,7 +157,7 @@ def _divide(  # noqa: PLR0913, PLR0917 - registros, módulo y opciones
         _run(
             [
                 lambda i: mod_inv(m, x[:n], t, p, inverse=i, kaliski=request),
-                lambda i: mod_mul(m, y[:n], t[:n], lam, p, inverse=i),
+                lambda i: mod_mul(m, y[:n], t[:n], lam, p, inverse=i, compact=compact),
                 lambda i: mod_inv(m, x[:n], t, p, inverse=not i, kaliski=request),
             ],
             inv,
@@ -174,6 +175,7 @@ def _controlled_product_direct(  # noqa: PLR0913, PLR0917 - control, factores, d
     target: Sequence[int],
     p: int,
     subtract: bool,
+    compact: bool = False,
 ) -> Step:
     """Producto controlado directo: acumula ``target ± c·a·b`` sin calcular y descomputar
     el producto entero en un registro aparte. ``a`` y ``b`` son de n + 1 qubits (``b=None``
@@ -195,7 +197,9 @@ def _controlled_product_direct(  # noqa: PLR0913, PLR0917 - control, factores, d
         bits = a[:n] if b is None else b[:n]
         effective_subtract = subtract != inv
         for i, bit in enumerate(bits):
-            controlled_mod_add(m, bit, temp[:n], target, p, inverse=effective_subtract)
+            controlled_mod_add(
+                m, bit, temp[:n], target, p, inverse=effective_subtract, compact=compact
+            )
             if i != n - 1:
                 mod_double(m, temp, p)
         for _ in range(n - 1):
@@ -215,6 +219,7 @@ def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino,
     p: int,
     subtract: bool,
     multiplication: MultiplicationMethod = "standard",
+    compact: bool = False,
 ) -> Step:
     """Paso que hace target ← target ± c·a·b mod p (a² si ``b`` es ``None``), con a y b de
     n + 1 qubits. Los registros se cortan al ejecutar el paso, no al crearlo, porque
@@ -224,7 +229,7 @@ def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino,
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
         )
     if multiplication == "direct":
-        return _controlled_product_direct(m, control, a, b, target, p, subtract)
+        return _controlled_product_direct(m, control, a, b, target, p, subtract, compact)
     n = len(a) - 1
 
     def step(inv: bool) -> None:
@@ -232,14 +237,16 @@ def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino,
 
         def product(i: bool) -> None:
             if b is None:
-                mod_square(m, a[:n], t, p, inverse=i)
+                mod_square(m, a[:n], t, p, inverse=i, compact=compact)
             else:
-                mod_mul(m, a[:n], b[:n], t, p, inverse=i)
+                mod_mul(m, a[:n], b[:n], t, p, inverse=i, compact=compact)
 
         _run(
             [
                 product,
-                lambda i: controlled_mod_add(m, control, t[:n], target, p, inverse=i != subtract),
+                lambda i: controlled_mod_add(
+                    m, control, t[:n], target, p, inverse=i != subtract, compact=compact
+                ),
                 lambda i: product(not i),
             ],
             inv,
@@ -249,7 +256,9 @@ def _controlled_product(  # noqa: PLR0913, PLR0917 - control, factores, destino,
     return step
 
 
-def _controlled_negate(m: Machine, control: int, x: Sequence[int], p: int) -> Step:
+def _controlled_negate(
+    m: Machine, control: int, x: Sequence[int], p: int, compact: bool = False
+) -> Step:
     """Paso que hace x ← -c·x + (1 - c)·x mod p con un registro auxiliar y un intercambio
     controlado."""
     n = len(x) - 1
@@ -261,8 +270,12 @@ def _controlled_negate(m: Machine, control: int, x: Sequence[int], p: int) -> St
             swap += [(qb, qa), (control, qa, qb), (qb, qa)]
         _run(
             [
-                lambda i: controlled_mod_add(m, control, x[:n], t, p, inverse=not i),  # t = -cx
-                lambda i: controlled_mod_add(m, control, t[:n], x, p, inverse=i),  # x = (1-c)x
+                lambda i: controlled_mod_add(
+                    m, control, x[:n], t, p, inverse=not i, compact=compact
+                ),  # t = -cx
+                lambda i: controlled_mod_add(
+                    m, control, t[:n], x, p, inverse=i, compact=compact
+                ),  # x = (1-c)x
                 lambda i: m.gates(swap, i),
             ],
             inv,
@@ -286,22 +299,49 @@ def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y opciones
 ) -> list[Step]:
     """Pasos de la suma afín de Roetteler et al., con λ en el registro ``lam``."""
     x2, y2 = point[0] % p, point[1] % p
+    compact = kaliski == "shared"
     return [
-        lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
-        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
+        lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i, compact=compact),
+        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i, compact=compact),
         _divide(m, y, x, lam, p, division, kaliski),
-        _controlled_product(m, control, lam, x, y, p, subtract=True, multiplication=multiplication),
-        lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
         _controlled_product(
-            m, control, lam, None, x, p, subtract=True, multiplication=multiplication
+            m,
+            control,
+            lam,
+            x,
+            y,
+            p,
+            subtract=True,
+            multiplication=multiplication,
+            compact=compact,
+        ),
+        lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i, compact=compact),
+        _controlled_product(
+            m,
+            control,
+            lam,
+            None,
+            x,
+            p,
+            subtract=True,
+            multiplication=multiplication,
+            compact=compact,
         ),
         _controlled_product(
-            m, control, lam, x, y, p, subtract=False, multiplication=multiplication
+            m,
+            control,
+            lam,
+            x,
+            y,
+            p,
+            subtract=False,
+            multiplication=multiplication,
+            compact=compact,
         ),
         lambda i: _divide(m, y, x, lam, p, division, kaliski)(not i),
-        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
-        _controlled_negate(m, control, x, p),
-        lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i),
+        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i, compact=compact),
+        _controlled_negate(m, control, x, p, compact),
+        lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i, compact=compact),
     ]
 
 
@@ -657,11 +697,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     (:func:`~umbral.research.reversible_arithmetic.mod_div`), 352n² + 227n + 8. Con
     ``multiplication="direct"`` se sustituyen los tres productos controlados (dos productos y
     un cuadrado) por la versión directa: 580n² + 293n - 4 con Bennett y 316n² + 189n - 4 con
-    la división fusionada. Con ``kaliski="shared"`` (#239/#248) cada pasada y la suma modular
-    compacta ahorran 16n² Toffoli en total: 552n² + 331n + 8 con Bennett, 320n² + 227n + 8 con
-    fusión, 516n² + 293n - 4 con producto directo y Bennett, y 284n² + 189n - 4 con producto
-    directo y fusión. Los tests las comparan con :func:`count_point_addition` y
-    :func:`count_point_addition_complete`."""
+    la división fusionada. Con ``kaliski="shared"`` (#239/#248/#250) la variante compacta
+    propaga la suma modular compacta a todas las operaciones de la suma: 528n² + 311n + 8 con
+    Bennett, 304n² + 207n + 8 con fusión, 498n² + 279n - 4 con producto directo y Bennett, y
+    274n² + 175n - 4 con producto directo y fusión. Los tests las comparan con
+    :func:`count_point_addition` y :func:`count_point_addition_complete`."""
     if multiplication not in MULTIPLICATIONS:
         raise ValueError(
             f"multiplicación desconocida: {multiplication!r}; opciones: {MULTIPLICATIONS}"
@@ -670,11 +710,11 @@ def toffoli_point_addition(  # noqa: PLR0911 - opciones de división, producto y
     if request == "shared":
         if multiplication == "direct":
             if division == "fused":
-                return 284 * n * n + 189 * n - 4
-            return 516 * n * n + 293 * n - 4
+                return 274 * n * n + 175 * n - 4
+            return 498 * n * n + 279 * n - 4
         if division == "fused":
-            return 320 * n * n + 227 * n + 8
-        return 552 * n * n + 331 * n + 8
+            return 304 * n * n + 207 * n + 8
+        return 528 * n * n + 311 * n + 8
     if multiplication == "direct":
         if division == "fused":
             return 316 * n * n + 189 * n - 4

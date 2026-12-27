@@ -49,9 +49,10 @@ Construcciones (todas reversibles; la inversa recorre los pasos al revés):
   r y s reducidos módulo p, y Bennett (calcular, copiar, descomputar). 122n² + 48n Toffoli.
   Es la línea base; #142 añade :func:`mod_inv_folded` (corrección plegada en el valor inicial
   de s, 112n² + 54n + 4) y :func:`mod_div` (división fusionada z ← y·x⁻¹ con dos pasadas de
-  Kaliski en vez de cuatro, 128n² + 48n - 4). La opción ``kaliski="shared"`` de #239/#248 usa
-  comparadores de media cadena y una suma modular compacta dentro de la acumulación y baja a
-  106n² + 48n, 96n² + 54n + 4 y 112n² + 48n - 4, respectivamente.
+  Kaliski en vez de cuatro, 128n² + 48n - 4). La opción ``kaliski="shared"`` de
+  #239/#248/#250 usa comparadores de media cadena y la aritmética modular compacta en toda la
+  pasada y en la multiplicación, y baja a 104n² + 48n, 96n² + 52n + 4 y 110n² + 48n - 4,
+  respectivamente.
 
 No son las construcciones más baratas publicadas (Roetteler et al. usan sumadores sin ancillas
 de Takahashi et al.; Häner et al. 2020 y Litinski 2023 reducen más): son las más simples de
@@ -126,9 +127,9 @@ CONSTRUCTION: Final[Literal["arithmetic"]] = "arithmetic"
 que valen para cualquier entrada y crecen de forma polinómica con los bits de p."""
 
 KaliskiMethod = Literal["restoring", "shared"]
-"""Comparador de la pasada de Kaliski: ``"restoring"`` (línea base: resta y restaura v con dos
-sumadores) o ``"shared"`` (#239/#248: comparadores de media cadena con complemento a uno y suma
-modular compacta en la acumulación, 4n Toffoli menos por iteración sin cambiar qubits)."""
+"""Variante de Kaliski: ``"restoring"`` (línea base: comparador de dos sumadores y aritmética
+modular estándar) o ``"shared"`` (#239/#248/#250: comparadores de media cadena con complemento a
+uno y aritmética modular compacta en la acumulación, la multiplicación y la suma de puntos)."""
 
 KALISKI_METHODS: Final[tuple[KaliskiMethod, ...]] = ("restoring", "shared")
 
@@ -706,12 +707,14 @@ def mod_mul(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     p: int,
     *,
     inverse: bool = False,
+    compact: bool = False,
 ) -> None:
     """z ← x·y mod p fuera de sitio, con x e y de n qubits en [0, p) y z de n + 1 a 0.
 
     Horner de bit alto a bit bajo: z ← 2z mod p y z ← z + y_i·x mod p. La primera duplicación
     se omite (z vale 0). Con ``inverse`` borra el producto (z ← 0). Si x e y son el mismo
-    registro, es el cuadrado (:func:`mod_square`). 16n² + 4n - 4 Toffoli.
+    registro, es el cuadrado (:func:`mod_square`). 16n² + 4n - 4 Toffoli; con ``compact``
+    (#250), 14n² + 4n - 4 y los mismos qubits.
     """
     n = len(x)
     if len(y) != n or len(z) != n + 1:
@@ -722,15 +725,23 @@ def mod_mul(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     for i in reversed(range(n)):
         if i != n - 1:
             steps.append(lambda inv: mod_double(m, z, p, inverse=inv))
-        steps.append(lambda inv, c=y[i]: controlled_mod_add(m, c, x, z, p, inverse=inv))
+        steps.append(
+            lambda inv, c=y[i]: controlled_mod_add(m, c, x, z, p, inverse=inv, compact=compact)
+        )
     _run(steps, inverse)
 
 
-def mod_square(
-    m: Machine, x: Sequence[int], z: list[int], p: int, *, inverse: bool = False
+def mod_square(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
+    m: Machine,
+    x: Sequence[int],
+    z: list[int],
+    p: int,
+    *,
+    inverse: bool = False,
+    compact: bool = False,
 ) -> None:
     """z ← x² mod p fuera de sitio: :func:`mod_mul` con y = x."""
-    mod_mul(m, x, x, z, p, inverse=inverse)
+    mod_mul(m, x, x, z, p, inverse=inverse, compact=compact)
 
 
 def mod_mul_constant(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
@@ -741,18 +752,21 @@ def mod_mul_constant(  # noqa: PLR0913 - registros, módulo y opciones keyword-o
     p: int,
     *,
     inverse: bool = False,
+    compact: bool = False,
 ) -> None:
     """z ← (z + constant·x) mod p, con x de n qubits y z de n + 1, ambos en [0, p).
 
     Una suma modular de la constante k·2^i mod p controlada por cada bit x_i: z puede valer
-    cualquier cosa en [0, p). Con ``inverse`` resta. 10n² + 4n Toffoli.
+    cualquier cosa en [0, p). Con ``inverse`` resta. 10n² + 4n Toffoli; con ``compact``
+    (#250), 8n² + 4n.
     """
     _prime(p)
     _check_distinct(x, z)
     k = constant % p
     terms = [(q, k * pow(2, i, p) % p) for i, q in enumerate(x)]
     steps: list[Step] = [
-        lambda inv, c=q, v=v: mod_add_constant(m, v, z, p, control=c, inverse=inv) for q, v in terms
+        lambda inv, c=q, v=v: mod_add_constant(m, v, z, p, control=c, inverse=inv, compact=compact)
+        for q, v in terms
     ]
     _run(steps, inverse)
 
@@ -928,15 +942,16 @@ def mod_inv(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
 
     Es la línea base de #133; :func:`mod_inv_folded` hace lo mismo sin la multiplicación de
     corrección. :data:`KaliskiMethod` elige el comparador de cada iteración (122n² + 48n con
-    ``"restoring"``; 106n² + 48n con ``"shared"``, #239/#248).
+    ``"restoring"``; 104n² + 48n con ``"shared"``, #239/#248/#250).
     """
     n = _check_inv_registers("mod_inv", x, z, p)
     request = _kaliski_check(kaliski)
+    compact = request == "shared"
     registers, kaliski_steps, r = _kaliski(m, x, p, 1, kaliski=request)
     correction = (-pow(2, -2 * n, p)) % p
     steps: list[Step] = [
         lambda inv: _run(kaliski_steps, inv),
-        lambda inv: mod_mul_constant(m, correction, r[:n], z, p, inverse=inv),
+        lambda inv: mod_mul_constant(m, correction, r[:n], z, p, inverse=inv, compact=compact),
         lambda inv: _run(kaliski_steps, not inv),
     ]
     _run(steps, inverse)
@@ -958,14 +973,15 @@ def mod_inv_folded(  # noqa: PLR0913 - registros, módulo y opciones keyword-onl
     Como r es lineal en el valor inicial de s, empezar con s = -2⁻²ⁿ mod p en vez de 1 deja
     r = x⁻¹ al final de la pasada, y la multiplicación por la constante se sustituye por una
     suma modular z ← z + r. 112n² + 54n + 4 Toffoli, 12n + 6 qubits; con
-    ``kaliski="shared"`` (#239/#248), 96n² + 54n + 4 y los mismos qubits.
+    ``kaliski="shared"`` (#239/#248/#250), 96n² + 52n + 4 y los mismos qubits.
     """
     n = _check_inv_registers("mod_inv_folded", x, z, p)
     request = _kaliski_check(kaliski)
+    compact = request == "shared"
     registers, kaliski_steps, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p, kaliski=request)
     steps: list[Step] = [
         lambda inv: _run(kaliski_steps, inv),
-        lambda inv: mod_add(m, r[:n], z, p, inverse=inv),
+        lambda inv: mod_add(m, r[:n], z, p, inverse=inv, compact=compact),
         lambda inv: _run(kaliski_steps, not inv),
     ]
     _run(steps, inverse)
@@ -989,7 +1005,7 @@ def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     en z y la pasada inversa borra r y la historia. Ahorra la copia de Bennett y la segunda
     inversión de «invertir, multiplicar, desinvertir»: dos pasadas en vez de cuatro.
     Con ``inverse`` borra z si vale y/x. 128n² + 48n - 4 Toffoli; con ``kaliski="shared"``
-    (#239/#248), 112n² + 48n - 4 y los mismos qubits.
+    (#239/#248/#250), 110n² + 48n - 4 y los mismos qubits.
     """
     n = len(x)
     if len(y) != n:
@@ -997,10 +1013,11 @@ def mod_div(  # noqa: PLR0913 - registros, módulo y opciones keyword-only
     _check_inv_registers("mod_div", x, z, p)
     _check_distinct(y, z)
     request = _kaliski_check(kaliski)
+    compact = request == "shared"
     registers, kaliski_steps, r = _kaliski(m, x, p, (-pow(2, -2 * n, p)) % p, kaliski=request)
     steps: list[Step] = [
         lambda inv: _run(kaliski_steps, inv),
-        lambda inv: mod_mul(m, y, r[:n], z, p, inverse=inv),
+        lambda inv: mod_mul(m, y, r[:n], z, p, inverse=inv, compact=compact),
         lambda inv: _run(kaliski_steps, not inv),
     ]
     _run(steps, inverse)
@@ -1057,17 +1074,21 @@ def operation_registers(name: OperationName, n: int) -> dict[str, int]:  # noqa:
     raise ValueError(f"operación desconocida: {name!r}")
 
 
-def _apply(  # noqa: PLR0912
+def _apply(  # noqa: PLR0912, PLR0913, PLR0917 - operación, opciones explícitas
     name: OperationName,
     p: int,
     constant: int,
     sink: GateSink,
     kaliski: KaliskiMethod = "restoring",
+    compact: bool = False,
 ) -> OperationResult:
     _prime(p)
     _kaliski_check(kaliski)
     if name not in OPERATIONS:
         raise ValueError(f"operación desconocida: {name!r}; opciones: {OPERATIONS}")
+    inversions = ("mod_inv", "mod_inv_folded", "mod_div")
+    if compact and name in inversions:
+        raise ValueError("compact no se combina con variantes de inversión; usa kaliski='shared'")
     n = p.bit_length()
     m = Machine(sink, QubitPool())
     regs = {key: m.pool.register(size) for key, size in operation_registers(name, n).items()}
@@ -1075,21 +1096,21 @@ def _apply(  # noqa: PLR0912
         case "add":
             add(m, regs["a"], regs["b"])
         case "mod_add":
-            mod_add(m, regs["a"], regs["b"], p)
+            mod_add(m, regs["a"], regs["b"], p, compact=compact)
         case "mod_sub":
-            mod_add(m, regs["a"], regs["b"], p, inverse=True)
+            mod_add(m, regs["a"], regs["b"], p, inverse=True, compact=compact)
         case "controlled_mod_add":
-            controlled_mod_add(m, regs["control"][0], regs["a"], regs["b"], p)
+            controlled_mod_add(m, regs["control"][0], regs["a"], regs["b"], p, compact=compact)
         case "mod_add_constant":
-            mod_add_constant(m, constant, regs["b"], p)
+            mod_add_constant(m, constant, regs["b"], p, compact=compact)
         case "mod_double":
             mod_double(m, regs["x"], p)
         case "mod_mul":
-            mod_mul(m, regs["x"], regs["y"], regs["z"], p)
+            mod_mul(m, regs["x"], regs["y"], regs["z"], p, compact=compact)
         case "mod_square":
-            mod_square(m, regs["x"], regs["z"], p)
+            mod_square(m, regs["x"], regs["z"], p, compact=compact)
         case "mod_mul_constant":
-            mod_mul_constant(m, constant, regs["x"], regs["z"], p)
+            mod_mul_constant(m, constant, regs["x"], regs["z"], p, compact=compact)
         case "mod_inv":
             mod_inv(m, regs["x"], regs["z"], p, kaliski=kaliski)
         case "mod_inv_folded":
@@ -1105,10 +1126,11 @@ def build_operation(
     constant: int = 0,
     *,
     kaliski: KaliskiMethod = "restoring",
+    compact: bool = False,
 ) -> tuple[Circuit, OperationResult]:
     """Circuito de la IR de la operación módulo p y sus registros (sin medidas)."""
     sink = BuilderSink()
-    result = _apply(name, p, constant, sink, kaliski)
+    result = _apply(name, p, constant, sink, kaliski, compact)
     return sink.circuit(result.num_qubits, name=f"{name}_p{p}"), result
 
 
@@ -1118,11 +1140,12 @@ def count_operation(
     constant: int = 0,
     *,
     kaliski: KaliskiMethod = "restoring",
+    compact: bool = False,
 ) -> ResourceCount:
     """Recuento exacto de la operación módulo p, del mismo generador que construye el circuito
     pero sin guardar las puertas: vale para p de 256 bits."""
     counter = GateCounter()
-    result = _apply(name, p, constant, counter, kaliski)
+    result = _apply(name, p, constant, counter, kaliski, compact)
     return ResourceCount(
         name,
         p.bit_length(),
@@ -1139,17 +1162,25 @@ def toffoli_depth(
     constant: int = 0,
     *,
     kaliski: KaliskiMethod = "restoring",
+    compact: bool = False,
 ) -> int:
     """Profundidad Toffoli de la operación módulo p con :class:`DepthCounter` (#142)."""
     counter = DepthCounter()
-    _apply(name, p, constant, counter, kaliski)
+    _apply(name, p, constant, counter, kaliski, compact)
     return counter.depth
 
 
-def toffoli_formula(name: OperationName, n: int, kaliski: KaliskiMethod = "restoring") -> int:
+def toffoli_formula(
+    name: OperationName,
+    n: int,
+    kaliski: KaliskiMethod = "restoring",
+    compact: bool = False,
+) -> int:
     """Toffoli de la operación en función de n = bits de p, en forma cerrada. Los tests la
     comparan con :func:`count_operation`."""
     _kaliski_check(kaliski)
+    if compact and name in ("mod_inv", "mod_inv_folded", "mod_div"):
+        raise ValueError("compact no se combina con variantes de inversión; usa kaliski='shared'")
     formulas: dict[str, int] = {
         "add": 2 * n,
         "mod_add": 10 * n + 4,
@@ -1164,12 +1195,24 @@ def toffoli_formula(name: OperationName, n: int, kaliski: KaliskiMethod = "resto
         "mod_inv_folded": 112 * n * n + 54 * n + 4,
         "mod_div": 128 * n * n + 48 * n - 4,
     }
+    if compact:
+        formulas.update(
+            {
+                "mod_add": 8 * n + 4,
+                "mod_sub": 8 * n + 4,
+                "mod_add_constant": 8 * n + 4,
+                "controlled_mod_add": 10 * n + 4,
+                "mod_mul": 14 * n * n + 4 * n - 4,
+                "mod_square": 14 * n * n + 2 * n - 4,
+                "mod_mul_constant": 8 * n * n + 4 * n,
+            }
+        )
     if kaliski == "shared":
         formulas.update(
             {
-                "mod_inv": 106 * n * n + 48 * n,
-                "mod_inv_folded": 96 * n * n + 54 * n + 4,
-                "mod_div": 112 * n * n + 48 * n - 4,
+                "mod_inv": 104 * n * n + 48 * n,
+                "mod_inv_folded": 96 * n * n + 52 * n + 4,
+                "mod_div": 110 * n * n + 48 * n - 4,
             }
         )
     if name not in formulas:
@@ -1211,13 +1254,14 @@ def expected_output(
     return out
 
 
-def evaluate_operation(
+def evaluate_operation(  # noqa: PLR0913 - operación, opciones explícitas
     name: OperationName,
     p: int,
     inputs: Mapping[str, int],
     constant: int = 0,
     *,
     kaliski: KaliskiMethod = "restoring",
+    compact: bool = False,
 ) -> dict[str, int]:
     """Aplica la operación a un estado de la base con :class:`BitSimulator` y devuelve los
     valores finales de los registros de datos.
@@ -1235,7 +1279,7 @@ def evaluate_operation(
     sim = BitSimulator()
     for key, value in inputs.items():
         sim.write(initial[key], value)
-    result = _apply(name, p, constant, sim, kaliski)
+    result = _apply(name, p, constant, sim, kaliski, compact)
     total = result.num_qubits
     data = {q for reg in result.registers.values() for q in reg}
     leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]

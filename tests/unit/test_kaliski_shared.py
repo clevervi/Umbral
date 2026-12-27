@@ -32,6 +32,8 @@ from umbral.research.reversible_arithmetic import (
     toffoli_formula,
 )
 from umbral.research.reversible_ecc import (
+    DivisionMethod,
+    MultiplicationMethod,
     count_point_addition,
     count_point_addition_complete,
     evaluate_point_addition_complete_batch,
@@ -140,27 +142,56 @@ def test_complete_point_addition_shared_matches_restoring(p: int) -> None:
     curve, _ = synthetic_curve(p, 0)
     states = [(1, 0, 0) if point is None else (0, point[0], point[1]) for point in curve.points()]
     inputs = [(control, inf, x, y) for control in (0, 1) for inf, x, y in states]
+    options: list[tuple[DivisionMethod, MultiplicationMethod]] = (
+        [(d, m) for d in ("bennett", "fused") for m in ("standard", "direct")]
+        if p == 5
+        else [("fused", "direct")]
+    )
     for added in curve.points():
         if added is None:
             continue
-        base = evaluate_point_addition_complete_batch(
-            p, curve.a, added, inputs, division="fused", multiplication="direct"
+        for division, multiplication in options:
+            base = evaluate_point_addition_complete_batch(
+                p, curve.a, added, inputs, division=division, multiplication=multiplication
+            )
+            shared = evaluate_point_addition_complete_batch(
+                p,
+                curve.a,
+                added,
+                inputs,
+                division=division,
+                multiplication=multiplication,
+                kaliski="shared",
+            )
+            assert shared == base
+
+
+@pytest.mark.parametrize("p", [3, 5, 7])
+def test_compact_multiplication_operations_match_oracle(p: int) -> None:
+    constant = p - 2
+    for x in range(p):
+        for y in range(p):
+            product = evaluate_operation("mod_mul", p, {"x": x, "y": y}, compact=True)
+            assert product["z"] == x * y % p
+            square = evaluate_operation("mod_square", p, {"x": x}, compact=True)
+            assert square["z"] == x * x % p
+        scaled = evaluate_operation(
+            "mod_mul_constant", p, {"x": x}, constant=constant, compact=True
         )
-        shared = evaluate_point_addition_complete_batch(
-            p,
-            curve.a,
-            added,
-            inputs,
-            division="fused",
-            multiplication="direct",
-            kaliski="shared",
-        )
-        assert shared == base
+        assert scaled["z"] == constant * x % p
 
 
 def test_shared_closed_forms_match_counter() -> None:
     for p in (3, 5, 7, 11, 251):
         n = p.bit_length()
+        for op in ("mod_add", "mod_sub", "mod_add_constant", "controlled_mod_add"):
+            count = count_operation(op, p, constant=p - 2, compact=True)
+            assert count.toffoli == toffoli_formula(op, n, compact=True)
+            assert count.qubits == count_operation(op, p, constant=p - 2).qubits
+        for op in ("mod_mul", "mod_square", "mod_mul_constant"):
+            count = count_operation(op, p, constant=p - 2, compact=True)
+            assert count.toffoli == toffoli_formula(op, n, compact=True)
+            assert count.qubits == count_operation(op, p, constant=p - 2).qubits
         for op in ("mod_inv", "mod_inv_folded", "mod_div"):
             count = count_operation(op, p, kaliski="shared")
             assert count.toffoli == toffoli_formula(op, n, "shared")
@@ -174,6 +205,22 @@ def test_shared_closed_forms_match_counter() -> None:
             assert shared.toffoli < base.toffoli
 
 
+def test_compact_closed_forms_at_256_bits() -> None:
+    n = 256
+    assert count_operation("mod_mul", SECP256K1_P, compact=True).toffoli == 14 * n * n + 4 * n - 4
+    assert (
+        count_operation("mod_square", SECP256K1_P, compact=True).toffoli == 14 * n * n + 2 * n - 4
+    )
+    assert (
+        count_operation("mod_mul_constant", SECP256K1_P, constant=7, compact=True).toffoli
+        == 8 * n * n + 4 * n
+    )
+    with pytest.raises(ValueError, match="compact no se combina"):
+        count_operation("mod_div", SECP256K1_P, compact=True)
+    with pytest.raises(ValueError, match="compact no se combina"):
+        toffoli_formula("mod_inv", n, compact=True)
+
+
 def test_shared_complete_point_addition_saving_at_256_bits() -> None:
     n = 256
     p = largest_prime_below(n)
@@ -182,8 +229,8 @@ def test_shared_complete_point_addition_saving_at_256_bits() -> None:
         p, 0, (3, 5), division="fused", multiplication="direct", kaliski="shared"
     )
     assert shared.qubits == base.qubits == 3342
-    assert base.toffoli - shared.toffoli == 32 * n * n
-    assert shared.toffoli == base.toffoli - 2_097_152
+    assert base.toffoli - shared.toffoli == 42 * n * n + 14 * n
+    assert shared.toffoli == base.toffoli - 2_756_096
     assert shared.cx < base.cx
     assert shared.x > base.x
 
@@ -193,8 +240,8 @@ def test_shared_estimation_and_unknown_method() -> None:
     shared = ecdlp_exact_estimate(256, kaliski="shared")
     assert shared.logical_qubits == base.logical_qubits == 3342
     assert base.toffoli == 10_673_705_496
-    assert shared.toffoli == 9_595_769_368
-    assert base.toffoli - shared.toffoli == 1_077_936_128
+    assert shared.toffoli == 9_257_072_152
+    assert base.toffoli - shared.toffoli == 1_416_633_344
     assert shared.toffoli < base.toffoli
     counter = GateCounter()
     m = Machine(counter, QubitPool())
