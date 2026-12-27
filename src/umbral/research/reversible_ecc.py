@@ -70,12 +70,16 @@ __all__ = [
     "average_exceptional_bound",
     "average_exceptional_bound_bits",
     "build_point_addition",
+    "build_point_addition_complete",
     "count_point_addition",
+    "count_point_addition_complete",
     "division_comparison_markdown",
     "division_comparison_rows",
     "division_depth_markdown",
     "evaluate_point_addition",
     "evaluate_point_addition_batch",
+    "evaluate_point_addition_complete",
+    "evaluate_point_addition_complete_batch",
     "exact_exceptional_markdown",
     "exact_exceptional_rows",
     "exceptional_bound",
@@ -86,7 +90,9 @@ __all__ = [
     "exceptional_rows",
     "hasse_order_lower_bound",
     "is_exceptional",
+    "point_add_complete",
     "point_add_constant",
+    "point_addition_complete_depth",
     "point_addition_depth",
     "point_addition_markdown",
     "point_addition_qubits",
@@ -198,6 +204,33 @@ def _controlled_negate(m: Machine, control: int, x: Sequence[int], p: int) -> St
     return step
 
 
+def _point_add_steps(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
+    m: Machine,
+    control: int,
+    x: Sequence[int],
+    y: Sequence[int],
+    point: tuple[int, int],
+    p: int,
+    lam: list[int],
+    division: DivisionMethod,
+) -> list[Step]:
+    """Pasos de la suma afín de Roetteler et al., con λ en el registro ``lam``."""
+    x2, y2 = point[0] % p, point[1] % p
+    return [
+        lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
+        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
+        _divide(m, y, x, lam, p, division),
+        _controlled_product(m, control, lam, x, y, p, subtract=True),
+        lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
+        _controlled_product(m, control, lam, None, x, p, subtract=True),
+        _controlled_product(m, control, lam, x, y, p, subtract=False),
+        lambda i: _divide(m, y, x, lam, p, division)(not i),
+        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
+        _controlled_negate(m, control, x, p),
+        lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i),
+    ]
+
+
 def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     m: Machine,
     control: int,
@@ -221,22 +254,218 @@ def point_add_constant(  # noqa: PLR0913, PLR0917 - registros, punto y módulo
     n = len(x) - 1
     if len(y) != n + 1 or p >> n:
         raise ValueError(f"point_add_constant necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
-    x2, y2 = point[0] % p, point[1] % p
     lam = m.borrow(n + 1)
-    steps: list[Step] = [
-        lambda i: mod_add_constant(m, -x2, x, p, control=control, inverse=i),
-        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
-        _divide(m, y, x, lam, p, division),
-        _controlled_product(m, control, lam, x, y, p, subtract=True),
-        lambda i: mod_add_constant(m, 3 * x2, x, p, control=control, inverse=i),
-        _controlled_product(m, control, lam, None, x, p, subtract=True),
-        _controlled_product(m, control, lam, x, y, p, subtract=False),
-        lambda i: _divide(m, y, x, lam, p, division)(not i),
-        lambda i: mod_add_constant(m, -y2, y, p, control=control, inverse=i),
-        _controlled_negate(m, control, x, p),
-        lambda i: mod_add_constant(m, x2, x, p, control=control, inverse=i),
-    ]
-    _run(steps, inverse)
+    _run(_point_add_steps(m, control, x, y, point, p, lam, division), inverse)
+    m.give_back(lam)
+
+
+def _inv_or_zero(value: int, p: int) -> int:
+    value %= p
+    return pow(value, -1, p) if value else 0
+
+
+def _generic_affine_add_output(
+    p: int, point: tuple[int, int], start: tuple[int, int]
+) -> tuple[int, int, int]:
+    """Salida (x, y) y valor final de λ de :func:`point_add_constant` con c = 1, en aritmética
+    clásica módulo p. Sirve para conocer exactamente la corrección de cada caso especial."""
+    x2, y2 = point[0] % p, point[1] % p
+    x1, y1 = start[0] % p, start[1] % p
+    dx, dy = (x1 - x2) % p, (y1 - y2) % p
+    lam = dy * _inv_or_zero(dx, p) % p
+    y3 = (dy - lam * dx) % p
+    x4 = (dx + 3 * x2 - lam * lam) % p
+    y5 = (y3 + lam * x4) % p
+    # La inversa de mod_mul (y de mod_div) corre las coordenadas: mod_mul hace
+    # z ← 2^(n-1)·z + x·y, así que su inversa es z ← 2^-(n-1)·(z - x·y).
+    n = p.bit_length()
+    lam_final = (pow(2, -(n - 1), p) * (lam - y5 * _inv_or_zero(x4, p))) % p
+    return (x2 - x4) % p, (y5 - y2) % p, lam_final
+
+
+def _double_point(p: int, a: int, point: tuple[int, int]) -> tuple[int, int] | None:
+    x, y = point[0] % p, point[1] % p
+    denom = 2 * y % p
+    if denom == 0:
+        return None
+    lam = (3 * x * x + a) * pow(denom, -1, p) % p
+    x3 = (lam * lam - 2 * x) % p
+    return x3, (lam * (x - x3) - y) % p
+
+
+def _curve_add(
+    p: int, a: int, first: tuple[int, int] | None, second: tuple[int, int] | None
+) -> tuple[int, int] | None:
+    if first is None:
+        return second
+    if second is None:
+        return first
+    x1, y1 = first[0] % p, first[1] % p
+    x2, y2 = second[0] % p, second[1] % p
+    if x1 == x2:
+        if (y1 + y2) % p == 0:
+            return None
+        return _double_point(p, a, (x1, y1))
+    lam = (y2 - y1) * pow((x2 - x1) % p, -1, p) % p
+    x3 = (lam * lam - x1 - x2) % p
+    return x3, (lam * (x1 - x3) - y1) % p
+
+
+@dataclass(frozen=True, slots=True)
+class _CompleteCorrection:
+    """Entrada especial de la suma exacta: estado de entrada, salida deseada y salida genérica
+    de Roetteler et al. (con el λ que deja). ``desired`` es ``None`` para el infinito."""
+
+    input_inf: int
+    input_x: int
+    input_y: int
+    desired: tuple[int, int] | None
+    generic_x: int
+    generic_y: int
+    generic_lam: int
+
+
+def _complete_corrections(p: int, a: int, point: tuple[int, int]) -> list[_CompleteCorrection]:
+    x2, y2 = point[0] % p, point[1] % p
+    generator = (x2, y2)
+    double = _double_point(p, a, generator)
+    candidates: list[tuple[int, int]] = []
+    for candidate in (
+        generator,
+        (x2, (-y2) % p),
+        None if double is None else (double[0], (-double[1]) % p),
+    ):
+        if candidate is not None and candidate not in candidates:
+            candidates.append(candidate)
+    corrections: list[_CompleteCorrection] = []
+    for candidate in candidates:
+        desired = _curve_add(p, a, candidate, generator)
+        gx, gy, glam = _generic_affine_add_output(p, generator, candidate)
+        if desired is None or (gx, gy) != desired or glam:
+            corrections.append(
+                _CompleteCorrection(0, candidate[0], candidate[1], desired, gx, gy, glam)
+            )
+    # La representación canónica del infinito usa coordenadas (0, 0) con el bit infinity = 1.
+    infinity_start = (0, 0)
+    desired_from_infinity = generator
+    gx, gy, glam = _generic_affine_add_output(p, generator, infinity_start)
+    corrections.append(_CompleteCorrection(1, 0, 0, desired_from_infinity, gx, gy, glam))
+    return corrections
+
+
+def _xor_equal_flag(  # noqa: PLR0913, PLR0917 - registros y constante objetivo
+    m: Machine,
+    flag: int,
+    control: int,
+    infinity: int,
+    x: Sequence[int],
+    y: Sequence[int],
+    n: int,
+    target_inf: int,
+    target_x: int,
+    target_y: int,
+) -> None:
+    """Hace ``flag ^= c · [infinity = target_inf] · [x = target_x] · [y = target_y]`` con
+    comparación bit a bit reversible y ancillas de trabajo limpias. Compara los n bits bajos de
+    x e y: los estados válidos tienen el bit alto a 0."""
+    literals: list[tuple[int, bool]] = [(control, True), (infinity, bool(target_inf))]
+    literals += [(x[i], bool((target_x >> i) & 1)) for i in range(n)]
+    literals += [(y[i], bool((target_y >> i) & 1)) for i in range(n)]
+    flip = [qubit for qubit, expected in literals if not expected]
+    bits = [qubit for qubit, _ in literals]
+    workspace = m.borrow(len(bits) - 1)
+    m.gates([(qubit,) for qubit in flip], False)
+    chain = [(bits[0], bits[1], workspace[0])]
+    chain += [(workspace[i - 2], bits[i], workspace[i - 1]) for i in range(2, len(bits))]
+    m.gates(chain, False)
+    m.gates([(workspace[-1], flag)], False)
+    m.gates(chain, True)
+    m.gates([(qubit,) for qubit in flip], True)
+    m.give_back(workspace)
+
+
+def _apply_complete_correction(  # noqa: PLR0913, PLR0917 - registros y corrección
+    m: Machine,
+    flag: int,
+    infinity: int,
+    x: Sequence[int],
+    y: Sequence[int],
+    lam: Sequence[int],
+    n: int,
+    item: _CompleteCorrection,
+) -> None:
+    """Aplica a los registros la corrección de un caso especial, controlada por ``flag``."""
+    desired_x, desired_y = (0, 0) if item.desired is None else item.desired
+    for bit in range(n + 1):
+        if (item.generic_lam >> bit) & 1:
+            m.gates([(flag, lam[bit])], False)
+        if ((item.generic_x ^ desired_x) >> bit) & 1:
+            m.gates([(flag, x[bit])], False)
+        if ((item.generic_y ^ desired_y) >> bit) & 1:
+            m.gates([(flag, y[bit])], False)
+    if int(item.desired is None) != item.input_inf:
+        m.gates([(flag, infinity)], False)
+
+
+def point_add_complete(  # noqa: PLR0913, PLR0917 - registros, curva y opciones
+    m: Machine,
+    control: int,
+    infinity: int,
+    x: Sequence[int],
+    y: Sequence[int],
+    point: tuple[int, int],
+    p: int,
+    a: int,
+    *,
+    inverse: bool = False,
+    division: DivisionMethod = "bennett",
+) -> None:
+    """Suma controlada exacta |c⟩|O o R⟩ → |c⟩|R + c·P⟩ con todas las ancillas limpias.
+
+    La representación de un punto es (``infinity``, ``x``, ``y``): el infinito es
+    ``infinity = 1, x = y = 0`` y un punto afín es ``infinity = 0`` con ``(x, y)`` en
+    y² = x³ + a·x + b sobre F_p. Implementa la suma afín de :func:`point_add_constant` y corrige
+    de forma reversible sus casos especiales (infinito, R = P, R = -P, R = -2P), limpiando el
+    λ que la suma genérica deja sucio. Es exacta para todos los puntos válidos de la curva y
+    ambos valores del control; con ``inverse`` resta c·P. No modifica los registros de datos
+    fuera de los tres indicados.
+    """
+    if division not in DIVISIONS:
+        raise ValueError(f"división desconocida: {division!r}; opciones: {DIVISIONS}")
+    n = len(x) - 1
+    if len(y) != n + 1 or p >> n:
+        raise ValueError(f"point_add_complete necesita x, y de n + 1 qubits y p < 2ⁿ (n = {n})")
+    qubits = [control, infinity, *x, *y]
+    if len(set(qubits)) != len(qubits):
+        raise ValueError("los registros de point_add_complete comparten qubits")
+    x2, y2 = point[0] % p, point[1] % p
+    if inverse:
+        y2 = (-y2) % p
+    point = (x2, y2)
+    corrections = _complete_corrections(p, a % p, point)
+    flags = m.borrow(len(corrections))
+    for flag, item in zip(flags, corrections, strict=True):
+        _xor_equal_flag(
+            m,
+            flag,
+            control,
+            infinity,
+            x,
+            y,
+            n,
+            item.input_inf,
+            item.input_x,
+            item.input_y,
+        )
+    lam = m.borrow(n + 1)
+    _run(_point_add_steps(m, control, x, y, point, p, lam, division), False)
+    for flag, item in zip(flags, corrections, strict=True):
+        _apply_complete_correction(m, flag, infinity, x, y, lam, n, item)
+    for flag, item in zip(flags, corrections, strict=True):
+        desired_inf = int(item.desired is None)
+        desired_x, desired_y = (0, 0) if item.desired is None else item.desired
+        _xor_equal_flag(m, flag, control, infinity, x, y, n, desired_inf, desired_x, desired_y)
+    m.give_back(flags)
     m.give_back(lam)
 
 
@@ -375,6 +604,159 @@ def evaluate_point_addition(
     if sim.read(regs["control"]) != control:
         raise AssertionError("el control cambió")
     return sim.read(regs["x"]), sim.read(regs["y"])
+
+
+def _apply_complete(  # noqa: PLR0913, PLR0917 - módulo, curva, punto y opciones
+    p: int,
+    a: int,
+    point: tuple[int, int],
+    sink: GateSink,
+    division: DivisionMethod = "bennett",
+    inverse: bool = False,
+) -> tuple[dict[str, list[int]], int]:
+    n = p.bit_length()
+    m = Machine(sink, QubitPool())
+    regs = {
+        "control": m.pool.register(1),
+        "infinity": m.pool.register(1),
+        "x": m.pool.register(n + 1),
+        "y": m.pool.register(n + 1),
+    }
+    point_add_complete(
+        m,
+        regs["control"][0],
+        regs["infinity"][0],
+        regs["x"],
+        regs["y"],
+        point,
+        p,
+        a,
+        inverse=inverse,
+        division=division,
+    )
+    return regs, m.pool.num_qubits
+
+
+def build_point_addition_complete(
+    p: int,
+    a: int,
+    point: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    inverse: bool = False,
+) -> Circuit:
+    """Circuito de la IR de la suma exacta de ``point`` sobre y² = x³ + a·x + b sobre F_p.
+
+    El registro es ``control`` (qubit 0), ``infinity`` (qubit 1), ``x`` (qubits 2..n+2) e
+    ``y`` (qubits n+3..2n+3), con n = bits de p. Todas las ancillas quedan a |0⟩ en los estados
+    válidos (el infinito es ``infinity = 1, x = y = 0``)."""
+    sink = BuilderSink()
+    _, total = _apply_complete(p, a, point, sink, division, inverse)
+    return sink.circuit(total, name=f"point_add_complete_p{p}")
+
+
+def count_point_addition_complete(
+    p: int,
+    a: int,
+    point: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    inverse: bool = False,
+) -> PointAdditionResources:
+    """Recuento exacto del generador de :func:`build_point_addition_complete`."""
+    counter = GateCounter()
+    _, total = _apply_complete(p, a, point, counter, division, inverse)
+    return PointAdditionResources(
+        p.bit_length(), total, counter.ccx_count, counter.cx_count, counter.x_count
+    )
+
+
+def evaluate_point_addition_complete(  # noqa: PLR0913, PLR0917 - registros
+    p: int,
+    a: int,
+    point: tuple[int, int],
+    control: int,
+    infinity: int,
+    start: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    inverse: bool = False,
+) -> tuple[int, int, int]:
+    """Aplica la suma exacta a un estado base y devuelve ``(infinity, x, y)``. Comprueba que
+    todas las ancillas quedan limpias y que el control y el bit de infinito son válidos."""
+    n = p.bit_length()
+    pool = QubitPool()
+    initial = {
+        "control": pool.register(1),
+        "infinity": pool.register(1),
+        "x": pool.register(n + 1),
+        "y": pool.register(n + 1),
+    }
+    sim = BitSimulator()
+    sim.write(initial["control"], control)
+    sim.write(initial["infinity"], infinity)
+    sim.write(initial["x"], start[0] % p)
+    sim.write(initial["y"], start[1] % p)
+    regs, total = _apply_complete(p, a, point, sim, division, inverse)
+    data = {q for reg in regs.values() for q in reg}
+    leftover = [q for q in range(total) if q not in data and (sim.state >> q) & 1]
+    if leftover:
+        raise AssertionError(f"ancillas sucias al final: {leftover}")
+    if sim.read(regs["control"]) != control:
+        raise AssertionError("el control cambió")
+    return sim.read(regs["infinity"]), sim.read(regs["x"]), sim.read(regs["y"])
+
+
+def point_addition_complete_depth(
+    p: int,
+    a: int,
+    point: tuple[int, int],
+    *,
+    division: DivisionMethod = "bennett",
+    inverse: bool = False,
+) -> int:
+    """Profundidad Toffoli por orden ASAP de la suma exacta (:class:`DepthCounter`)."""
+    counter = DepthCounter()
+    _apply_complete(p, a, point, counter, division, inverse)
+    return counter.depth
+
+
+def evaluate_point_addition_complete_batch(  # noqa: PLR0913
+    p: int,
+    a: int,
+    point: tuple[int, int],
+    inputs: Sequence[tuple[int, int, int, int]],
+    *,
+    division: DivisionMethod = "bennett",
+    inverse: bool = False,
+) -> list[tuple[int, int, int, int, bool]]:
+    """Versión por lotes de :func:`evaluate_point_addition_complete` con
+    :class:`BatchSimulator`. ``inputs`` son ``(control, infinity, x, y)``; devuelve
+    ``(control, infinity, x, y, limpio)``."""
+    n = p.bit_length()
+    pool = QubitPool()
+    initial = {
+        "control": pool.register(1),
+        "infinity": pool.register(1),
+        "x": pool.register(n + 1),
+        "y": pool.register(n + 1),
+    }
+    sim = BatchSimulator(len(inputs))
+    for key, column in zip(
+        ("control", "infinity", "x", "y"), zip(*inputs, strict=True), strict=True
+    ):
+        values = [v % p if key in ("x", "y") else v for v in column]
+        sim.write(initial[key], values)
+    regs, total = _apply_complete(p, a, point, sim, division, inverse)
+    data = {q for reg in regs.values() for q in reg}
+    dirty = sim.dirty | sim.nonzero([q for q in range(total) if q not in data])
+    controls, infinities, xs, ys = (
+        sim.read(regs[key]) for key in ("control", "infinity", "x", "y")
+    )
+    return [
+        (c, inf, x, y, not (dirty >> k) & 1)
+        for k, (c, inf, x, y) in enumerate(zip(controls, infinities, xs, ys, strict=True))
+    ]
 
 
 # --- Casos excepcionales en el algoritmo de Shor --------------------------------------------

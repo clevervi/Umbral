@@ -245,13 +245,34 @@ Con n = 16 la fracción exacta es 0,000385, casi el doble del 0,0002 de la muest
 
 #### Exacta frente a aproximada
 
-La suma es exacta en las entradas no excepcionales. La construcción completa es **aproximada con error acotado**: fidelidad ≥ 1 − ε, con E_s[ε] ≤ 4t/(r − 1) si el registro empieza en un múltiplo aleatorio de G. Una construcción exacta tendría que tratar las excepciones dentro del circuito, con las fórmulas completas proyectivas de Renes, Costello y Batina (EUROCRYPT 2016), que Roetteler et al. dejan como problema abierto, o detectando x₁ = x₂ y desviando a un doblado controlado. Las dos cambian los recuentos de esta página y quedan fuera de [#141](https://github.com/clevervi/Umbral/issues/141).
+La suma es exacta en las entradas no excepcionales. La construcción de [`point_add_constant`](../../src/umbral/research/reversible_ecc.py) es **aproximada con error acotado**: fidelidad ≥ 1 − ε, con E_s[ε] ≤ 4t/(r − 1) si el registro empieza en un múltiplo aleatorio de G. Una construcción exacta trata las excepciones dentro del circuito; la sección [Suma exacta con ancillas limpias](#suma-exacta-con-ancillas-limpias-223) da la elegida en [#223](https://github.com/clevervi/Umbral/issues/223), que no cambia las tablas de recursos anteriores.
+
+### Suma exacta con ancillas limpias (#223)
+
+[`umbral.research.reversible_ecc`](../../src/umbral/research/reversible_ecc.py) añade `point_add_complete` y sus envoltorios `build_point_addition_complete`, `count_point_addition_complete`, `evaluate_point_addition_complete(_batch)` y `point_addition_complete_depth`. Implementa exactamente
+
+$$|c\rangle|R\rangle|0\rangle \longrightarrow |c\rangle|R + c\,P\rangle|0\rangle$$
+
+para todos los puntos válidos de la curva, incluido el infinito, y ambos valores de `c`. La representación es `(infinity, x, y)`: el infinito es `infinity = 1, x = y = 0`; un punto afín es `infinity = 0` con `(x, y)` en la curva. El punto `P = (x_P, y_P)` es clásico, como en las sumas `2^j G` y `2^j Q` de Shor.
+
+**Arquitectura elegida y comparación.** Se evaluaron dos alternativas. (1) Fórmulas proyectivas completas (Renes, Costello y Batina, EUROCRYPT 2016): evitan las excepciones y la inversión, pero cambian la representación a coordenadas proyectivas no canónicas; para seguir usando la representación afín del registro de Shor haría falta normalizar (`Z = 1`) o aceptar un espacio de estados no canónico, y además cada suma incorpora varias multiplicaciones que en la aritmética actual cuestan ~16n² Toffoli cada una. (2) Detección reversible de excepciones sobre la suma afín existente: como `P` es clásico, las excepciones válidas son solo los puntos fijos `P`, `−P`, `−2P` y el infinito. Se comparan las coordenadas con esos puntos usando banderas reversibles, se ejecuta una sola vez la suma genérica, se aplican correcciones controladas por las banderas para la salida y para el λ que queda sucio (incluido el factor `2^{-(n-1)}` que introduce la inversa de `mod_mul`), y se descomputan las banderas comprobando el punto de salida, porque la traslación por `P` es una biyección. El coste añadido es **lineal**: `k` banderas (`k ≤ 4`, las que realmente necesitan corrección más la del infinito), `8n + 4` Toffoli por bandera y un qubit `infinity` adicional; es la opción elegida para la suma de punto clásico en Shor. La alternativa proyectiva queda sin implementar y sin recuento propio en este issue.
+
+**Casos cubiertos** (todos exactos, con ancillas limpias): `c = 0` deja cualquier punto válido igual; `c = 1` hace `O → P`, `P → 2P`, `−P → O`, `−2P → −P` y la cuerda/tangente para el resto. El cociente `y/x` con denominador nulo se define como 0 como antes, pero su efecto residual se corrige exactamente. No se usa la probabilidad de que aparezcan excepciones: el circuito es correcto aunque ocurran, y se prueba así en campos pequeños.
+
+**Recursos.** El recuento exacto de `count_point_addition_complete` para un punto y un primo dados es
+
+- Toffoli: `T_base(n, división) + k·(8n + 4)`;
+- qubits: `Q_base(n, división) + 1 + k`;
+
+con `T_base`/`Q_base` de la tabla anterior (`616n² + 331n + 8` / `14n + 10` con Bennett, `352n² + 227n + 8` / `13n + 9` con la división fusionada) y `k ≤ 4`. A 256 bits, con `k = 4`, el límite superior es **40 463 128 Toffoli y 3599 qubits** con Bennett y **23 135 000 Toffoli y 3342 qubits** con la división fusionada; el sobrecoste sobre la suma aproximada es de 8208 Toffoli y 5 qubits, frente a las multiplicaciones extra de las fórmulas proyectivas. Son recuentos `simulated` del generador de circuitos; la profundidad medida hasta 31 bits y el T-count/T-depth a 256 bits no se han calculado todavía (el T-count con 7 T por Toffoli es una estimación, no una síntesis).
+
+**Evidencia.** *Exhaustiva* en todas las curvas no singulares sobre F_5 y F_7 (todo par `(a, b)`, todo punto `P` y todo estado `R`, incluido el infinito, con `c = 0` y `c = 1`), y en curvas sintéticas de 7, 11, 13 y 17 bits con todos sus puntos y ambas divisiones; *muestreada* a 8 bits (p = 251); inversa restauradora comprobada en todos los estados válidos de p = 11 y 13. El oráculo es la ley de grupo clásica de `EllipticCurve`, independiente del circuito. La limpieza de ancillas y la correspondencia circuito/contador se comprueban en `tests/unit/test_reversible_ecc_complete.py`. La unidad de todo el espacio de bits (incluidos estados fuera de la curva) es la de una permutación de puertas `x`/`cx`/`ccx`; la garantía de ancillas limpias se enuncia para el subespacio de estados válidos de la curva. La integración de esta suma exacta en el circuito de Shor y en las tablas de recursos de 256 bits es trabajo posterior.
 
 #### Lo que queda sin demostrar
 
 - **Corrección a nivel de puertas para todo n.** La secuencia de siete pasos está demostrada algebraicamente, pero que el circuito implemente cada operación modular para todo n solo está probado exhaustivamente para p ≤ 31 (aritmética) y p ≤ 17 (suma de puntos), y muestreado hasta 256 bits. La cota de 2n iteraciones de Kaliski es un teorema conocido, pero su implementación concreta no tiene prueba formal. Todas las cotas de esta sección suponen que esa corrección vale.
 - **Orden de una curva de 256 bits.** Las cotas se enuncian en función de r = ord(G); aquí no se instancia ninguna curva de 256 bits de orden conocido.
-- **Valor sucio de λ** en los casos R = −P y R = −2P (ver arriba).
+- **Valor sucio de λ** en los casos R = −P y R = −2P de `point_add_constant` (ver arriba); `point_add_complete` lo limpia en el subespacio válido.
 
 ## Validación de la aritmética
 
