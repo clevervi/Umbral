@@ -164,7 +164,12 @@ class BaseAdapter(ABC):
         return self._capability(env)
 
     def estimate(self, circuit: Circuit, opts: EngineOptions) -> ResourceEstimate:
-        """Memoria prevista y si cabe; no ejecuta nada."""
+        """Memoria prevista y si cabe; no ejecuta nada.
+
+        Raises:
+            UnsupportedCircuitError: el motor no tiene el método o la precisión pedidos.
+        """
+        self._check_options(opts)
         memory = self._memory_bytes(circuit.num_qubits, opts)
         if self.max_qubits is not None and circuit.num_qubits > self.max_qubits:
             return ResourceEstimate(
@@ -186,15 +191,17 @@ class BaseAdapter(ABC):
         if not self.available():
             missing = ", ".join(self.requires)
             raise EngineUnavailableError(self.name, f"no disponible: falta alguno de {missing}")
+        estimate = self.estimate(circuit, opts)
+        if not estimate.feasible:
+            raise CapacityExceededError(self.name, estimate.reason or "no cabe")
+        return self._execute(circuit, opts, seed)
+
+    def _check_options(self, opts: EngineOptions) -> None:
         cap = self._capability({})
         if opts.method not in cap.methods:
             raise UnsupportedCircuitError(self.name, f"método no soportado: {opts.method}")
         if opts.precision not in cap.precisions:
             raise UnsupportedCircuitError(self.name, f"precisión no soportada: {opts.precision}")
-        estimate = self.estimate(circuit, opts)
-        if not estimate.feasible:
-            raise CapacityExceededError(self.name, estimate.reason or "no cabe")
-        return self._execute(circuit, opts, seed)
 
     # --- A implementar por cada motor ----------------------------------------------------------
 

@@ -75,6 +75,7 @@ _RULE_KEYS: Final[frozenset[str]] = frozenset(
         "clifford",
         "min_qubits",
         "max_qubits",
+        "time_max_qubits",
         "min_depth",
         "max_depth",
         "require_shots",
@@ -112,12 +113,18 @@ def extract_features(circuit: Circuit) -> CircuitFeatures:
 
 @dataclass(frozen=True, slots=True)
 class SelectionConstraints:
-    """Restricciones opcionales del llamador sobre método, precisión, shots y memoria."""
+    """Restricciones opcionales del llamador sobre método, precisión, shots, memoria y tiempo.
+
+    ``apply_time_ceilings=False`` ignora los ``time_max_qubits`` de las reglas: los techos medidos
+    en 90 segundos en un runner estándar (#13). La memoria sigue limitando, igual que los
+    ``max_qubits`` de las reglas y los topes de cada motor.
+    """
 
     shots: int | None = None
     method: Method | None = None
     precision: Precision | None = None
     memory_limit_bytes: int | None = None
+    apply_time_ceilings: bool = True
 
     def __post_init__(self) -> None:
         if self.shots is not None and (isinstance(self.shots, bool) or self.shots < 1):
@@ -130,11 +137,20 @@ class SelectionConstraints:
             isinstance(self.memory_limit_bytes, bool) or self.memory_limit_bytes < 0
         ):
             raise ValueError("memory_limit_bytes debe ser entero >= 0 o None")
+        if not isinstance(self.apply_time_ceilings, bool):  # pyright: ignore[reportUnnecessaryIsInstance]
+            raise ValueError("apply_time_ceilings debe ser bool")
 
 
 @dataclass(frozen=True, slots=True)
 class SelectionRule:
-    """Una fila de la tabla declarativa de decisión en TOML."""
+    """Una fila de la tabla declarativa de decisión en TOML.
+
+    ``max_qubits`` acota el dominio de la regla (a qué circuitos se aplica) y siempre cuenta.
+    ``time_max_qubits`` es el techo medido para ese motor y modo: el mayor número de qubits
+    resuelto en 90 segundos en un runner estándar (#13, #204). Se puede desactivar con
+    :attr:`SelectionConstraints.apply_time_ceilings`, por ejemplo en una máquina más rápida o
+    sin límite de tiempo; la memoria sigue comprobándose aparte.
+    """
 
     name: str
     engine: str
@@ -147,6 +163,7 @@ class SelectionRule:
     min_depth: int | None = None
     max_depth: int | None = None
     require_shots: bool | None = None
+    time_max_qubits: int | None = None
 
     def __post_init__(self) -> None:
         if not self.name.strip() or not self.engine.strip() or not self.rationale.strip():
@@ -161,6 +178,12 @@ class SelectionRule:
             and self.min_qubits > self.max_qubits
         ):
             raise ValueError(f"regla {self.name!r}: min_qubits > max_qubits")
+        if (
+            self.min_qubits is not None
+            and self.time_max_qubits is not None
+            and self.min_qubits > self.time_max_qubits
+        ):
+            raise ValueError(f"regla {self.name!r}: min_qubits > time_max_qubits")
         if (
             self.min_depth is not None
             and self.max_depth is not None
@@ -179,6 +202,10 @@ class SelectionRule:
             self.require_shots is None or ((shots is not None) is self.require_shots),
         )
         return all(checks)
+
+    def within_time_ceiling(self, features: CircuitFeatures) -> bool:
+        """``True`` si el circuito no supera el techo medido ``time_max_qubits`` (si lo hay)."""
+        return self.time_max_qubits is None or features.num_qubits <= self.time_max_qubits
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +272,7 @@ def _parse_rule(idx: int, item: Any) -> SelectionRule:
         clifford=_opt_bool(name, "clifford", raw.get("clifford")),
         min_qubits=_opt_int(name, "min_qubits", raw.get("min_qubits"), minimum=1),
         max_qubits=_opt_int(name, "max_qubits", raw.get("max_qubits"), minimum=1),
+        time_max_qubits=_opt_int(name, "time_max_qubits", raw.get("time_max_qubits"), minimum=1),
         min_depth=_opt_int(name, "min_depth", raw.get("min_depth"), minimum=0),
         max_depth=_opt_int(name, "max_depth", raw.get("max_depth"), minimum=0),
         require_shots=_opt_bool(name, "require_shots", raw.get("require_shots")),
@@ -301,6 +329,12 @@ def _prefilter_rule(
 ) -> CandidateEvaluation | None:
     if not rule.matches(features, shots=constraints.shots):
         return _reject(rule, "condiciones no cumplidas")
+    if constraints.apply_time_ceilings and not rule.within_time_ceiling(features):
+        return _reject(
+            rule,
+            f"{features.num_qubits} qubits superan el techo medido de {rule.time_max_qubits} "
+            "en 90 s en un runner estándar (#13); se puede desactivar",
+        )
     if constraints.method is not None and rule.method != constraints.method:
         return _reject(rule, f"método {rule.method} distinto del pedido {constraints.method}")
     if constraints.precision is not None and rule.precision != constraints.precision:

@@ -25,8 +25,9 @@ from numpy.typing import NDArray
 
 from umbral.core.contracts import Capability, EngineOptions, EngineOutput, Environment, Method
 from umbral.core.contracts import Circuit as CircuitProtocol
-from umbral.engines.base import BaseAdapter, UnsupportedCircuitError, statevector_bytes
+from umbral.engines.base import BaseAdapter, UnsupportedCircuitError
 from umbral.engines.ir import GATES, Circuit
+from umbral.engines.memory import measured_dense_bytes
 from umbral.engines.statevector import check_terminal_measurements, output_from_probabilities
 
 __all__ = ["AER_MAX_QUBITS", "AER_METHODS", "AerEngine"]
@@ -107,11 +108,8 @@ class AerEngine(BaseAdapter):
         )
 
     def _memory_bytes(self, num_qubits: int, opts: EngineOptions) -> int:
-        # Las probabilidades de salida (float64) se calculan con cualquier método.
-        probs = (2**num_qubits) * 8 * 2
-        if opts.method == "statevector":
-            return statevector_bytes(num_qubits, opts.precision) + probs
-        return probs
+        # Las 2ⁿ probabilidades se devuelven con cualquier método: coste medido en #13.
+        return measured_dense_bytes(self.name, num_qubits, opts)
 
     def _execute(self, circuit: CircuitProtocol, opts: EngineOptions, seed: int) -> EngineOutput:
         if not isinstance(circuit, Circuit):
