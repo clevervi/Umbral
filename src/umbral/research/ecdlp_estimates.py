@@ -33,6 +33,7 @@ from umbral.research.resources import PUBLISHED_ECDLP_256
 from umbral.research.reversible_arithmetic import toffoli_formula
 from umbral.research.reversible_ecc import (
     DivisionMethod,
+    MultiplicationMethod,
     point_addition_qubits,
     toffoli_point_addition,
 )
@@ -46,8 +47,12 @@ __all__ = [
     "component_markdown",
     "component_rows",
     "ecdlp_estimate",
+    "ecdlp_exact_estimate",
+    "ecdlp_exact_markdown",
+    "ecdlp_exact_rows",
     "ecdlp_markdown",
     "ecdlp_rows",
+    "ecdlp_variants_markdown",
     "literature_markdown",
     "point_additions",
 ]
@@ -87,6 +92,10 @@ class EcdlpEstimate:
     additions: int
     logical_qubits: int
     toffoli: int
+    division: DivisionMethod = "bennett"
+    multiplication: MultiplicationMethod = "standard"
+    exact: bool = False
+    flags: int = 0
 
     @property
     def t_gates(self) -> int:
@@ -104,6 +113,7 @@ def ecdlp_estimate(n: int, division: DivisionMethod = "bennett") -> EcdlpEstimat
         additions,
         point_addition_qubits(n, division),
         additions * toffoli_point_addition(n, division),
+        division=division,
     )
 
 
@@ -111,6 +121,53 @@ def ecdlp_rows(
     bits: Sequence[int] = ESTIMATE_BITS, division: DivisionMethod = "bennett"
 ) -> list[EcdlpEstimate]:
     return [ecdlp_estimate(n, division) for n in bits]
+
+
+def ecdlp_exact_estimate(
+    n: int,
+    *,
+    division: DivisionMethod = "fused",
+    multiplication: MultiplicationMethod = "direct",
+    flags: int = 4,
+) -> EcdlpEstimate:
+    """Estimación con la suma exacta de #223 (``+1`` qubit de infinito y ``flags`` banderas,
+    ``1 <= flags <= 4``; por defecto la cota superior 4) y el producto elegido de #233.
+
+    El coste por suma es ``toffoli_point_addition(n, division, multiplication) +
+    flags·(8n + 4)`` Toffoli y ``point_addition_qubits(n, division) + 1 + flags`` qubits.
+    Como en la línea base, se asumen ``2(n + 1)`` sumas y QFT semiclásica de un control."""
+    if n < 2:
+        raise ValueError(f"n debe ser ≥ 2; recibido {n}")
+    if not 1 <= flags <= 4:
+        raise ValueError(f"flags debe estar entre 1 y 4; recibido {flags}")
+    additions = point_additions(n)
+    toffoli = additions * (
+        toffoli_point_addition(n, division, multiplication) + flags * (8 * n + 4)
+    )
+    qubits = point_addition_qubits(n, division) + 1 + flags
+    return EcdlpEstimate(
+        n,
+        additions,
+        qubits,
+        toffoli,
+        division=division,
+        multiplication=multiplication,
+        exact=True,
+        flags=flags,
+    )
+
+
+def ecdlp_exact_rows(
+    bits: Sequence[int] = ESTIMATE_BITS,
+    *,
+    division: DivisionMethod = "fused",
+    multiplication: MultiplicationMethod = "direct",
+    flags: int = 4,
+) -> list[EcdlpEstimate]:
+    return [
+        ecdlp_exact_estimate(n, division=division, multiplication=multiplication, flags=flags)
+        for n in bits
+    ]
 
 
 def _log2(n: int) -> float:
@@ -196,6 +253,59 @@ def ecdlp_markdown(rows: Sequence[EcdlpEstimate]) -> str:
         f"{_sci(r.t_gates)} |"
         for r in rows
     ]
+    return "\n".join(lines)
+
+
+def ecdlp_exact_markdown(rows: Sequence[EcdlpEstimate]) -> str:
+    lines = [
+        "| n | Sumas de puntos | Qubits lógicos | Toffoli | T (7 por Toffoli) |",
+        "|---:|---:|---:|---:|---:|",
+    ]
+    lines += [
+        f"| {r.field_bits} | {r.additions} | {r.logical_qubits} | {_sci(r.toffoli)} | "
+        f"{_sci(r.t_gates)} |"
+        for r in rows
+    ]
+    return "\n".join(lines)
+
+
+def ecdlp_variants_markdown(n: int = 256) -> str:
+    """Comparación a n bits entre línea base, suma exacta y producto directo (#237)."""
+    rows: list[tuple[str, EcdlpEstimate]] = [
+        ("Línea base #47", ecdlp_estimate(n, "bennett")),
+        ("Fusionada #142", ecdlp_estimate(n, "fused")),
+        (
+            "Exacta + producto directo #223/#233",
+            ecdlp_exact_estimate(n, division="fused", multiplication="direct"),
+        ),
+        (
+            "Exacta, producto estándar, fusionada",
+            ecdlp_exact_estimate(n, division="fused", multiplication="standard"),
+        ),
+        (
+            "Exacta + producto directo, Bennett",
+            ecdlp_exact_estimate(n, division="bennett", multiplication="direct"),
+        ),
+    ]
+    base = rows[1][1].toffoli
+    lines = [
+        "| Variante | División | Producto | Banderas | Qubits lógicos | Toffoli | T | "
+        "Toffoli / fusionada #142 |",
+        "|---|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for label, estimate in rows:
+        flags = str(estimate.flags) if estimate.exact else "—"
+        ratio = estimate.toffoli / base
+        ratio_text = (
+            "1"
+            if not estimate.exact and estimate.division == "fused"
+            else (f"{ratio:.2f}".replace(".", ","))
+        )
+        lines.append(
+            f"| {label} | `{estimate.division}` | `{estimate.multiplication}` | {flags} | "
+            f"{estimate.logical_qubits} | {_sci(estimate.toffoli)} | {_sci(estimate.t_gates)} | "
+            f"{ratio_text} |"
+        )
     return "\n".join(lines)
 
 

@@ -12,13 +12,26 @@ from umbral.research.ecdlp_estimates import (
     component_markdown,
     component_rows,
     ecdlp_estimate,
+    ecdlp_exact_estimate,
+    ecdlp_exact_markdown,
+    ecdlp_exact_rows,
     ecdlp_markdown,
     ecdlp_rows,
+    ecdlp_variants_markdown,
     literature_markdown,
     point_additions,
 )
-from umbral.research.reversible_arithmetic import count_operation, largest_prime_below
-from umbral.research.reversible_ecc import count_point_addition
+from umbral.research.ecdlp_toy import synthetic_curve
+from umbral.research.reversible_arithmetic import (
+    count_operation,
+    largest_prime_below,
+    toffoli_formula,
+)
+from umbral.research.reversible_ecc import (
+    count_point_addition,
+    count_point_addition_complete,
+    point_addition_qubits,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "research" / "reversible-arithmetic.md"
@@ -58,8 +71,42 @@ def test_invalid_size() -> None:
         ecdlp_estimate(1)
 
 
+@pytest.mark.parametrize("bits", [4, 8])
+def test_exact_estimate_matches_generated_complete_point_addition(bits: int) -> None:
+    p = largest_prime_below(bits)
+    curve, generator = synthetic_curve(p, 0)
+    count = count_point_addition_complete(
+        p, curve.a, generator, division="fused", multiplication="direct"
+    )
+    flags = count.qubits - point_addition_qubits(bits, "fused") - 1
+    estimate = ecdlp_exact_estimate(bits, division="fused", multiplication="direct", flags=flags)
+    assert estimate.additions == point_additions(bits)
+    assert estimate.logical_qubits == count.qubits
+    assert estimate.toffoli == estimate.additions * count.toffoli
+    assert estimate.exact
+    assert estimate.flags == flags
+    assert estimate.t_gates == 7 * estimate.toffoli
+
+
+def test_exact_estimate_values_and_validation() -> None:
+    estimate = ecdlp_exact_estimate(256)
+    assert estimate.additions == 514
+    assert estimate.logical_qubits == 3342
+    expected_per_addition = 316 * 256 * 256 + 189 * 256 - 4 + 4 * (8 * 256 + 4)
+    assert estimate.toffoli == 514 * expected_per_addition
+    assert toffoli_formula("mod_mul", 256) == 16 * 256 * 256 + 4 * 256 - 4
+    with pytest.raises(ValueError, match="n debe"):
+        ecdlp_exact_estimate(1)
+    with pytest.raises(ValueError, match="flags"):
+        ecdlp_exact_estimate(8, flags=0)
+    with pytest.raises(ValueError, match="flags"):
+        ecdlp_exact_estimate(8, flags=5)
+
+
 def test_published_tables_are_current() -> None:
     text = DOC.read_text(encoding="utf-8")
     assert ecdlp_markdown(ecdlp_rows()) in text
+    assert ecdlp_exact_markdown(ecdlp_exact_rows()) in text
+    assert ecdlp_variants_markdown() in text
     assert component_markdown(component_rows()) in text
     assert literature_markdown() in text
