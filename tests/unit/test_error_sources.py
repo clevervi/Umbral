@@ -21,12 +21,17 @@ from umbral.hardware.experiments import (
     submission_limits,
 )
 from umbral.research.error_sources import (
+    COHERENCE_DELAYS_S,
     CZ_COUNTS,
+    CZ_PHASE_COUNTS,
     DURATIONS_S,
     EDGES,
+    FOLLOWUP_EXPERIMENT_ID,
     GATES_EXPERIMENT_ID,
     IDLE_EXPERIMENT_ID,
     SX_LAYERS,
+    followup_circuits,
+    followup_params,
     gate_circuits,
     gate_params,
     idle_circuits,
@@ -111,22 +116,31 @@ def test_gate_batch_has_16_circuits_and_amplification_counts() -> None:
     ]
 
 
-def test_error_sources_are_approved() -> None:
-    assert not CANDIDATES
+def test_error_sources_approved_and_followup_is_prediction_only() -> None:
+    assert list(CANDIDATES) == ["error_sources_followup"]
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
+    followup = CANDIDATES["error_sources_followup"]
     assert PREDICTABLE["error_sources_idle"] is idle
     assert PREDICTABLE["error_sources_gates"] is gates
+    assert PREDICTABLE["error_sources_followup"] is followup
     assert idle.experiment_id == IDLE_EXPERIMENT_ID
     assert gates.experiment_id == GATES_EXPERIMENT_ID
+    assert followup.experiment_id == FOLLOWUP_EXPERIMENT_ID
     assert idle.approved
     assert gates.approved
-    for experiment in (idle, gates):
+    assert not followup.approved
+    for experiment in (idle, gates, followup):
         assert not experiment.readout_mitigation
         assert experiment.max_qubits == 5
         assert experiment.max_shots == 4096
         assert get_predictable(experiment.key) is experiment
-        assert get_experiment(experiment.key) is experiment
+    assert get_experiment("error_sources_idle") is idle
+    assert get_experiment("error_sources_gates") is gates
+    with pytest.raises(ValueError, match="no permitido"):
+        get_experiment("error_sources_followup")
+    with pytest.raises(PlanNotAllowedError, match="es candidato"):
+        submission_limits(followup, 2048)
 
 
 def test_error_sources_reject_readout_mitigation_when_approved() -> None:
@@ -145,13 +159,48 @@ def test_error_sources_reject_readout_mitigation_when_approved() -> None:
 def test_gates_experiment_uses_full_chain_layout_reference() -> None:
     idle = EXPERIMENTS["error_sources_idle"]
     gates = EXPERIMENTS["error_sources_gates"]
+    followup = CANDIDATES["error_sources_followup"]
     assert idle.layout_reference is None
     assert gates.layout_reference == 4
     reference = gates.circuits()[gates.layout_reference]
     edges = {tuple(sorted(op.qubits)) for op in reference.operations if op.gate == "cz"}
     assert edges == set(EDGES)
+    assert followup.layout_reference == 12
+    assert followup.circuits()[12].name == "layout_chain"
     with pytest.raises(ValueError, match="layout_reference"):
         replace(idle, layout_reference=24)
+
+
+def test_followup_batch_has_coherence_and_phase_circuits() -> None:
+    items = followup_circuits()
+    assert len(items) == 25
+    assert len({item.name for item in items}) == 25
+    coherence = [item for item in items if item.family == "coherence"]
+    assert len(coherence) == 12
+    assert [item.name for item in coherence[:4]] == [
+        f"ramsey_x_{delay * 1e6:g}us" for delay in COHERENCE_DELAYS_S
+    ]
+    assert [item.name for item in coherence[8:]] == [
+        f"echo_x_{delay * 1e6:g}us" for delay in COHERENCE_DELAYS_S
+    ]
+    phase = [item for item in items if item.family == "cz_phase"]
+    assert len(phase) == len(EDGES) * len(CZ_PHASE_COUNTS)
+    for item in phase:
+        edge = int(item.detail["edge"])
+        count = int(item.detail["cz_count"])
+        assert count % 2 == 0
+        assert count in CZ_PHASE_COUNTS
+        assert sum(1 for op in item.circuit.operations if op.gate == "cz") == count
+        assert tuple(
+            sorted(next(op.qubits for op in item.circuit.operations if op.gate == "cz"))
+        ) == tuple(sorted(EDGES[edge]))
+        assert reference_probabilities(item.circuit) == {item.ideal: 1.0}
+    for item in items:
+        assert reference_probabilities(item.circuit) == {item.ideal: 1.0}
+        assert from_qasm(to_qasm3(item.circuit), name=item.name) == item.circuit
+    assert [entry["name"] for entry in followup_params()["circuits"]] == [  # type: ignore[index]
+        item.name for item in items
+    ]
 
 
 def test_reference_and_stim_ignore_delay_and_barrier() -> None:
