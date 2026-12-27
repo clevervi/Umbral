@@ -45,11 +45,15 @@ def _strict(fake_props: Callable[[int], dict[str, Any]]) -> dict[str, Any]:
 
 def test_published_records_keep_the_previous_form() -> None:
     paths = sorted(RUNS_DIR.glob("hardware-run-*.json"))
-    assert len(paths) >= 9
+    assert len(paths) >= 10
     for path in paths:
         record = json.loads(path.read_text(encoding="utf-8"))
         validate_hardware_run_dict(record)
-        assert "format" not in (record["calibration"] or {}), path.name
+        calibration = record["calibration"] or {}
+        if record["timestamps"]["prepared"] < "2026-12-13":
+            assert "format" not in calibration, path.name
+        else:
+            assert calibration.get("format") == ibm.CALIBRATION_FORMAT, path.name
 
 
 def test_qubit_and_gate_contract_is_the_prediction_one() -> None:
