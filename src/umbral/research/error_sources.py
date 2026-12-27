@@ -20,19 +20,25 @@ from umbral.engines.ir import Circuit, CircuitBuilder
 
 __all__ = [
     "COHERENCE_DELAYS_S",
+    "COHERENCE_GROUPS",
     "CZ_COUNTS",
     "CZ_PHASE_COUNTS",
     "DURATIONS_S",
+    "ECHO_DELAYS_S",
     "EDGES",
     "FOLLOWUP_EXPERIMENT_ID",
     "GATES_EXPERIMENT_ID",
     "IDLE_EXPERIMENT_ID",
     "QUBITS",
+    "RAMSEY_DELAYS_S",
+    "RAMSEY_EXPERIMENT_ID",
     "RB_EXPERIMENT_ID",
     "RB_LENGTHS",
     "RB_TRIALS",
     "SX_LAYERS",
     "ErrorSourceCircuit",
+    "coherence_circuits",
+    "coherence_params",
     "followup_circuits",
     "followup_params",
     "gate_circuits",
@@ -66,6 +72,7 @@ IDLE_EXPERIMENT_ID: Final = "error_sources_idle.v1"
 GATES_EXPERIMENT_ID: Final = "error_sources_gates.v1"
 FOLLOWUP_EXPERIMENT_ID: Final = "error_sources_followup.v1"
 RB_EXPERIMENT_ID: Final = "error_sources_rb.v1"
+RAMSEY_EXPERIMENT_ID: Final = "error_sources_ramsey.v1"
 
 COHERENCE_DELAYS_S: Final[tuple[float, ...]] = (0.0, 10e-6, 20e-6, 40e-6)
 """Duración total de la espera en los circuitos de coherencia (Ramsey y eco)."""
@@ -79,16 +86,41 @@ RB_LENGTHS: Final[tuple[int, ...]] = (1, 8, 32, 64)
 RB_TRIALS: Final = 6
 """Secuencias aleatorias independientes por longitud en 1Q RB."""
 
+RAMSEY_DELAYS_S: Final[tuple[float, ...]] = (
+    0.0,
+    2e-6,
+    5e-6,
+    8e-6,
+    12e-6,
+    16e-6,
+    20e-6,
+    25e-6,
+    30e-6,
+    40e-6,
+)
+"""Duración total de la espera de Ramsey para el ajuste de T2*."""
+
+ECHO_DELAYS_S: Final[tuple[float, ...]] = (0.0, 10e-6, 20e-6, 40e-6, 60e-6)
+"""Duración total de la espera del eco de Hahn."""
+
+COHERENCE_GROUPS: Final[tuple[tuple[int, ...], ...]] = ((0, 1, 2), (3, 4))
+"""Grupos activos por circuito: los qubits inactivos quedan en |0> y validan el lote."""
+
 
 @dataclass(frozen=True, slots=True)
 class ErrorSourceCircuit:
-    """Un circuito del lote de caracterización con su resultado ideal determinista."""
+    """Un circuito del lote de caracterización con su resultado ideal determinista.
+
+    ``successes`` es el conjunto de cadenas aceptadas por el validador cuando la validación
+    no debe depender de la fase de los qubits activos; si está vacío se usa ``ideal``.
+    """
 
     name: str
     family: str
     ideal: str
     detail: dict[str, str | int | float]
     circuit: Circuit
+    successes: tuple[str, ...] = ()
 
 
 def _measure_all(builder: CircuitBuilder) -> None:
@@ -473,6 +505,90 @@ def rb_circuits() -> tuple[ErrorSourceCircuit, ...]:
     return tuple(_rb_circuit(length, trial) for length in RB_LENGTHS for trial in range(RB_TRIALS))
 
 
+def _accepted_active_strings(group: tuple[int, ...]) -> tuple[str, ...]:
+    accepted: list[str] = []
+    for mask in range(1 << len(group)):
+        bits = ["0"] * QUBITS
+        for index, qubit in enumerate(group):
+            if mask >> index & 1:
+                bits[qubit] = "1"
+        accepted.append("".join(bits))
+    return tuple(accepted)
+
+
+def _group_label(group: tuple[int, ...]) -> str:
+    return "".join(str(qubit) for qubit in group)
+
+
+def _ramsey_t2star_circuit(group: tuple[int, ...], delay_s: float) -> ErrorSourceCircuit:
+    label = f"{delay_s * 1e6:g}us"
+    group_label = _group_label(group)
+    name = f"ramsey_{group_label}_{label}"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    for qubit in group:
+        b.h(qubit)
+    b.barrier(*range(QUBITS))
+    if delay_s > 0.0:
+        for qubit in group:
+            b.delay(qubit, delay_s)
+        b.barrier(*range(QUBITS))
+    for qubit in group:
+        b.h(qubit)
+    _measure_all(b)
+    return ErrorSourceCircuit(
+        name,
+        "coherence",
+        "00000",
+        {"kind": "ramsey_t2star", "group": group_label, "delay_s": delay_s},
+        b.build(),
+        successes=_accepted_active_strings(group),
+    )
+
+
+def _echo_t2star_circuit(group: tuple[int, ...], delay_s: float) -> ErrorSourceCircuit:
+    label = f"{delay_s * 1e6:g}us"
+    group_label = _group_label(group)
+    name = f"echo_{group_label}_{label}"
+    b = CircuitBuilder(QUBITS, QUBITS, name=name)
+    for qubit in group:
+        b.h(qubit)
+    b.barrier(*range(QUBITS))
+    if delay_s > 0.0:
+        for qubit in group:
+            b.delay(qubit, delay_s / 2.0)
+        b.barrier(*range(QUBITS))
+    for qubit in group:
+        b.x(qubit)
+    b.barrier(*range(QUBITS))
+    if delay_s > 0.0:
+        for qubit in group:
+            b.delay(qubit, delay_s / 2.0)
+        b.barrier(*range(QUBITS))
+    for qubit in group:
+        b.h(qubit)
+    _measure_all(b)
+    return ErrorSourceCircuit(
+        name,
+        "coherence",
+        "00000",
+        {"kind": "hahn_echo_t2star", "group": group_label, "delay_s": delay_s},
+        b.build(),
+        successes=_accepted_active_strings(group),
+    )
+
+
+def coherence_circuits() -> tuple[ErrorSourceCircuit, ...]:
+    """P7e: Ramsey a 10 retrasos y eco de Hahn a 5 en dos grupos de qubits (30 circuitos)."""
+    circuits: list[ErrorSourceCircuit] = []
+    for delay_s in RAMSEY_DELAYS_S:
+        for group in COHERENCE_GROUPS:
+            circuits.append(_ramsey_t2star_circuit(group, delay_s))
+    for delay_s in ECHO_DELAYS_S:
+        for group in COHERENCE_GROUPS:
+            circuits.append(_echo_t2star_circuit(group, delay_s))
+    return tuple(circuits)
+
+
 def _params(circuits: tuple[ErrorSourceCircuit, ...]) -> dict[str, JSONValue]:
     return {
         "criterion": "error_sources.v1",
@@ -506,3 +622,8 @@ def followup_params() -> dict[str, JSONValue]:
 def rb_params() -> dict[str, JSONValue]:
     """Parámetros públicos del lote de 1Q RB."""
     return _params(rb_circuits())
+
+
+def coherence_params() -> dict[str, JSONValue]:
+    """Parámetros públicos del lote de Ramsey y eco para T2*."""
+    return _params(coherence_circuits())
