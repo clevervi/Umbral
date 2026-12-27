@@ -16,8 +16,9 @@ como ``candidate`` aunque lo esté: solo se pueden predecir con ruido (``umbral 
 hasta que un PR los pase a :data:`EXPERIMENTS` con su predicción publicada, como ``ghz_parity``
 (#104) con la del run 48702537154, ``qft_qpe`` (#89) con la del run 48723892632 y
 ``ecdlp_toy`` (#91) con la del run 48778395580 y ``reversible_pieces`` (#135) con la del run
-48915674143. Hoy hay dos candidatos reales, los lotes de P7 de #140 (``error_sources_idle`` y
-``error_sources_gates``), pendientes de autorización y predicción.
+48915674143. ``error_sources_idle`` (#140/#214) se aprobó con la predicción del run
+52104459901; queda un candidato real, ``error_sources_gates``, pendiente de autorización y
+predicción para enviar.
 
 Con mitigación de lectura (#101), un ``mitigated_analyzer`` opcional calcula las métricas del
 experimento con las cuasiprobabilidades mitigadas de todo el lote, sin veredicto: el veredicto
@@ -616,8 +617,9 @@ def _error_sources(  # noqa: PLR0913 - lote, parámetros y referencia de layout 
     params: Mapping[str, JSONValue],
     *,
     layout_reference: int | None = None,
+    candidate: bool = True,
 ) -> HardwareExperiment:
-    """Candidato de P7 (#140): lote determinista de caracterización por fuente de error."""
+    """Experimento de P7 (#140): lote determinista de caracterización por fuente de error."""
 
     def build(item: ErrorSourceCircuit) -> Circuit:
         return item.circuit
@@ -636,7 +638,7 @@ def _error_sources(  # noqa: PLR0913 - lote, parámetros y referencia de layout 
         description=description,
         batch=batch,
         max_qubits=MAX_QUBITS,
-        candidate=True,
+        candidate=candidate,
         readout_mitigation=False,
         layout_reference=layout_reference,
     )
@@ -738,20 +740,21 @@ EXPERIMENTS: Final[Mapping[str, HardwareExperiment]] = _registry(
             "Piezas de la aritmética reversible por evaluación parcial: duplicación modular con "
             "p = 3 y suma entera de 2 bits (6 circuitos de 5 a 8 qubits, sin mitigación)",
         ),
+        "error_sources_idle": _error_sources(
+            "error_sources_idle",
+            IDLE_EXPERIMENT_ID,
+            "P7 de #140: SPAM/crosstalk, reposo (|0⟩, |1⟩, |+⟩, |+i⟩ por duraciones a/b/c) y eco "
+            "de Hahn en 24 circuitos, sin mitigación",
+            idle_circuits(),
+            idle_params(),
+            candidate=False,
+        ),
     },
 )
 """Experimentos que se pueden enviar a la QPU: claves de ``qpu.yml`` (input ``experiment``)."""
 
 CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
     approved=False,
-    error_sources_idle=_error_sources(
-        "error_sources_idle",
-        IDLE_EXPERIMENT_ID,
-        "P7 de #140: SPAM/crosstalk, reposo (|0⟩, |1⟩, |+⟩, |+i⟩ por duraciones a/b/c) y eco "
-        "de Hahn en 24 circuitos, sin mitigación",
-        idle_circuits(),
-        idle_params(),
-    ),
     error_sources_gates=_error_sources(
         "error_sources_gates",
         GATES_EXPERIMENT_ID,
@@ -762,7 +765,8 @@ CANDIDATES: Final[Mapping[str, HardwareExperiment]] = _registry(
     ),
 )
 """Experimentos candidatos (solo ``predict`` hasta que un PR publique su predicción y los
-apruebe): los dos lotes de P7 de #140, sin autorización de ejecución todavía."""
+apruebe): queda ``error_sources_gates`` de P7 de #140; ``error_sources_idle`` se aprobó con su
+predicción del run 52104459901."""
 
 PREDICTABLE: Final[Mapping[str, HardwareExperiment]] = MappingProxyType(
     {**EXPERIMENTS, **CANDIDATES}
