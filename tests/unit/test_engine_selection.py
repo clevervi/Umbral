@@ -296,3 +296,172 @@ def test_extract_features_and_rules_validation() -> None:
     assert SelectionConstraints(precision=bad_prec).precision == "complex128"
     with pytest.raises(ValueError, match="shots"):
         SelectionConstraints(shots=0)
+
+
+# --- Máximos medidos en la campaña del techo de qubits (#13, #204) -------------------------------
+
+_HUGE: Environment = {"memory_available_bytes": 2**80}
+"""Presupuesto ilimitado: aquí solo deciden los máximos de las reglas."""
+
+
+def _deep(n: int) -> Circuit:
+    return _non_clifford(n, depth_layers=12)
+
+
+@pytest.mark.parametrize(
+    ("circuit", "shots", "expected_rule"),
+    [
+        # Vector de estado exacto: 25 en Aer y qsim.
+        (_deep(25), None, "statevector_aer"),
+        (_deep(26), None, None),
+        # Vector de estado con muestreo: 26 en Aer, 28 en qsim.
+        (_deep(26), 1024, "statevector_aer_shots"),
+        (_deep(27), 1024, "statevector_qsim_shots"),
+        (_deep(28), 1024, "statevector_qsim_shots"),
+        (_deep(29), 1024, None),
+        # Contracción, poco profundo: 24 en ambos modos; por encima, el vector de estado.
+        (_non_clifford(24), None, "shallow_large_tn"),
+        (_non_clifford(25), None, "statevector_aer"),
+        (_non_clifford(26), None, None),
+        (_non_clifford(24), 1024, "shallow_large_tn"),
+        (_non_clifford(25), 1024, "statevector_aer_shots"),
+        # Clifford exacto: 20 en Stim, 24 en Aer stabilizer, 25 en el vector de estado de Aer.
+        (_clifford(20), None, "clifford_stim"),
+        (_clifford(21), None, "clifford_aer_stabilizer"),
+        (_clifford(24), None, "clifford_aer_stabilizer"),
+        (_clifford(25), None, "statevector_aer"),
+        (_clifford(26), None, None),
+        # Clifford con muestreo: Stim hasta 1216.
+        (_clifford(1216), 1024, "clifford_large_stim"),
+        (_clifford(1217), 1024, None),
+    ],
+    ids=lambda v: v if isinstance(v, str) else None,
+)
+def test_default_rules_stop_at_the_measured_maxima(
+    circuit: Circuit, shots: int | None, expected_rule: str | None
+) -> None:
+    constraints = SelectionConstraints(shots=shots)
+    if expected_rule is None:
+        with pytest.raises(NoFeasibleEngineError, match="ningún motor factible"):
+            select_backend(
+                circuit, registry=_full_fake_registry(), env=_HUGE, constraints=constraints
+            )
+        return
+    decision = select_backend(
+        circuit, registry=_full_fake_registry(), env=_HUGE, constraints=constraints
+    )
+    assert decision.rule_name == expected_rule
+
+
+@pytest.mark.parametrize(("shots", "n"), [(None, 23), (1024, 23)])
+def test_mps_and_reference_fallbacks_stop_at_their_maxima(shots: int | None, n: int) -> None:
+    """Sin vector de estado de Aer ni qsim: MPS de Aer llega a 23 y el de quimb a 24."""
+    registry = EngineRegistry(
+        [
+            RegistryEntry("aer", f"{__name__}:_FakeAer"),
+            RegistryEntry("tn", f"{__name__}:_FakeTN"),
+            RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine"),
+        ]
+    )
+    statevector_free = tuple(
+        r
+        for r in default_selection_rules()
+        if not (r.engine == "aer" and r.method == "statevector")
+    )
+    constraints = SelectionConstraints(shots=shots)
+
+    def pick(qubits: int) -> str:
+        return select_backend(
+            _deep(qubits),
+            registry=registry,
+            env=_HUGE,
+            rules=statevector_free,
+            constraints=constraints,
+        ).rule_name
+
+    assert pick(n) == "mps_aer"
+    assert pick(n + 1) == "mps_tn"
+    with pytest.raises(NoFeasibleEngineError):
+        pick(n + 2)
+
+
+def test_reference_fallback_stops_at_23_qubits() -> None:
+    """Solo con el motor de referencia: hasta 20 la regla pequeña, hasta 23 el respaldo."""
+    registry = EngineRegistry(
+        [RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine")]
+    )
+
+    def pick(qubits: int) -> str:
+        return select_backend(_deep(qubits), registry=registry, env=_HUGE).rule_name
+
+    assert pick(20) == "statevector_reference_small"
+    assert pick(21) == "statevector_reference_fallback"
+    assert pick(23) == "statevector_reference_fallback"
+    with pytest.raises(NoFeasibleEngineError):
+        pick(24)
+
+
+# --- Techos de tiempo (time_max_qubits) separados de la memoria ---------------------------------
+
+
+def test_time_ceiling_can_be_disabled_but_memory_still_limits() -> None:
+    """El techo medido de 23 qubits del respaldo se puede desactivar; la memoria no."""
+    registry = EngineRegistry(
+        [RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine")]
+    )
+    no_ceiling = SelectionConstraints(apply_time_ceilings=False)
+
+    with pytest.raises(NoFeasibleEngineError, match="techo medido de 23"):
+        select_backend(_deep(24), registry=registry, env=_HUGE)
+    chosen = select_backend(_deep(24), registry=registry, env=_HUGE, constraints=no_ceiling)
+    assert chosen.rule_name == "statevector_reference_fallback"
+
+    tight = SelectionConstraints(apply_time_ceilings=False, memory_limit_bytes=2**20)
+    with pytest.raises(NoFeasibleEngineError, match="presupuesto"):
+        select_backend(_deep(24), registry=registry, env=_HUGE, constraints=tight)
+
+
+def test_disabling_time_ceilings_keeps_rule_domains() -> None:
+    """max_qubits sigue acotando el dominio: la regla de circuitos pequeños no crece."""
+    registry = EngineRegistry(
+        [RegistryEntry("reference", "umbral.engines.reference:ReferenceEngine")]
+    )
+    no_ceiling = SelectionConstraints(apply_time_ceilings=False)
+    pick = select_backend(_deep(21), registry=registry, env=_HUGE, constraints=no_ceiling)
+    assert pick.rule_name == "statevector_reference_fallback"
+
+
+def test_default_rules_split_domains_from_measured_ceilings() -> None:
+    """Los techos de #13 están en time_max_qubits; max_qubits queda para dominios y topes."""
+    rules = {r.name: r for r in default_selection_rules()}
+    expected_ceilings = {
+        "clifford_large_stim": 1216,
+        "clifford_aer_stabilizer": 24,
+        "clifford_aer_stabilizer_shots": 25,
+        "statevector_aer": 25,
+        "statevector_qsim": 25,
+        "statevector_aer_shots": 26,
+        "statevector_qsim_shots": 28,
+        "mps_aer": 23,
+        "statevector_reference_fallback": 23,
+    }
+    for name, ceiling in expected_ceilings.items():
+        assert rules[name].time_max_qubits == ceiling, name
+        assert rules[name].max_qubits is None, name
+    assert rules["clifford_stim"].max_qubits == 20  # tope del código de Stim exacto
+    assert rules["shallow_large_tn"].max_qubits == 24  # tope del código de quimb
+    assert rules["statevector_reference_small"].time_max_qubits is None
+
+
+def test_time_max_qubits_is_validated() -> None:
+    base = (
+        '[[rule]]\nname = "r"\nengine = "reference"\nmethod = "statevector"\n'
+        'precision = "complex128"\nrationale = "x"\n'
+    )
+    assert loads_selection_rules(base + "time_max_qubits = 5\n")[0].time_max_qubits == 5
+    with pytest.raises(ValueError, match="time_max_qubits"):
+        loads_selection_rules(base + "time_max_qubits = 0\n")
+    with pytest.raises(ValueError, match="min_qubits > time_max_qubits"):
+        loads_selection_rules(base + "min_qubits = 6\ntime_max_qubits = 5\n")
+    with pytest.raises(ValueError, match="apply_time_ceilings"):
+        SelectionConstraints(apply_time_ceilings=1)  # type: ignore[arg-type]
