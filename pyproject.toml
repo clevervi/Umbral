@@ -43,11 +43,11 @@ umbral = "umbral.__main__:main"
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.170",
+    "hypothesis>=6.177.3",
     "pyright>=1.1.414",
     "pytest>=9.2",
-    "types-jsonschema>=4.26.0.20261006",
-    "ruff>=0.17.6",
+    "types-jsonschema>=4.26.0.20261223",
+    "ruff>=0.17.8",
     "coverage>=7.18",
 ]
 
